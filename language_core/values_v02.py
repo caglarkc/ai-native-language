@@ -642,11 +642,12 @@ class Heap:
                 if not configurable: self._js_object(backing)['extensible']=False
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
+    _JS_OBJECT_STATIC_NAMES=('assign','create','defineProperties','entries','freeze','fromEntries','getOwnPropertyDescriptor','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','getPrototypeOf','groupBy','hasOwn','is','isExtensible','isFrozen','isSealed','keys','preventExtensions','seal','setPrototypeOf','values')
+
     def _js_reject_missing_object_static(self,ref,key):
         value=self._js_function_backing_values.get(ref)
         if value is None or not isinstance(value.value,JSBuiltinPlaceholder) or value.value.name!='global.Object': return
-        names=('assign','create','defineProperties','entries','freeze','fromEntries','getOwnPropertyDescriptor','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','getPrototypeOf','groupBy','hasOwn','is','isExtensible','isFrozen','isSealed','keys','preventExtensions','seal','setPrototypeOf','values')
-        if any(key.units==tuple(map(ord,name)) for name in names): fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
+        if any(key.units==tuple(map(ord,name)) for name in self._JS_OBJECT_STATIC_NAMES): fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
 
     def js_function_own_get(self,function,key):
         backing=self._js_function_own_backing(function)
@@ -1770,6 +1771,7 @@ class Heap:
             obj=self._js_object(cursor)
             self._js_check_intrinsic_key(obj,key)
             if key.units in obj['properties']: found=True;break
+            self._js_reject_missing_object_static(cursor,key)
             cursor=None if own else obj['prototype']
         self._log(('js_property_has',ref.object_id,key.units,own));return found
     def js_object_set(self,ref,key,value,*,_depth=0):
@@ -1932,7 +1934,9 @@ class Heap:
             self._js_check_intrinsic_symbol(obj,raw)
             old=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
             attrs=obj['symbol_descriptors'].get(raw,(True,True,True))
-        if old is None: return DynamicValue(Type('jsundefined'),None)
+        if old is None:
+            if kind=='text': self._js_reject_missing_object_static(ref,raw)
+            return DynamicValue(Type('jsundefined'),None)
         if isinstance(old,JSProtoAccessor): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic accessor identity')
         fields=[]
         if isinstance(old,JSForwardAccessor):
@@ -2213,6 +2217,10 @@ class Heap:
         return True
     def js_keys_iterator(self,ref,*,all_keys=False):
         obj=self._js_object(ref)
+        if all_keys:
+            for name in self._JS_OBJECT_STATIC_NAMES:
+                key=Text.from_string(name)
+                if key.units not in obj['properties']: self._js_reject_missing_object_static(ref,key)
         if obj.get('intrinsic') is not None and obj.get('intrinsic')!='Date': fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
         keys=[key for key in obj['properties'] if all_keys or key not in obj['non_enumerable']]
         if obj.get('intrinsic')=='Date' and all_keys:

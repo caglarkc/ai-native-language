@@ -580,7 +580,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             lines[i]=line;date_builtin_inserted=True
     if not date_builtin_inserted: fail('INVALID_PROGRAM','JavaScript Date builtin insertion')
     heap_end=lines.index('  };',heap_start)
-    lines.insert(heap_end,',   jsRejectMissingObjectStatic(o,key) { const value=jsFunctionBackingValues.get(o); if(!value || value.value?.name!=="global.Object") return; const names=["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"]; if(names.some(name=>Array.from(name,c=>c.charCodeAt(0)).join(",")==key.join(","))) throw new Error("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); }')
+    lines.insert(heap_end,',   jsRejectMissingObjectStatic(o,key) { const value=jsFunctionBackingValues.get(o); if(!value || value.value?.name!=="global.Object" || jsObjects.get(o).properties.has(key.join(","))) return; const names=["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"]; if(names.some(name=>Array.from(name,c=>c.charCodeAt(0)).join(",")==key.join(","))) throw new Error("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); }')
     for i,line in enumerate(lines):
         if 'jsIntrinsicCallable(name)' in line:
             line=line.replace('["Object","Symbol"].includes(name)', '["Object","Symbol","Object.defineProperty"].includes(name)')
@@ -595,6 +595,15 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             line=line.replace('const p=obj.properties.get(k); if(!p) continue;', 'const p=obj.properties.get(k); if(!p) { this.jsRejectMissingObjectStatic(x,key); continue; }',1)
         if 'jsObjectGet(o,key,depth=0)' in line:
             line=line.replace('const p=jsObjects.get(x).properties; if(p.has(k))', 'const p=jsObjects.get(x).properties; if(!p.has(k)) this.jsRejectMissingObjectStatic(x,key); if(p.has(k))',1)
+        if 'jsObjectHas(o,key,own=false)' in line:
+            line=line.replace('jsObjectHas(o,key,own=false) { if(!jsObjects.has(o)) throw new TypeError("invalid JavaScript object");', 'jsObjectHas(o,key,own=false) { if(!jsObjects.has(o)) throw new TypeError("invalid JavaScript object"); this.jsRejectMissingObjectStatic(o,key);',1)
+        if 'jsObjectOwnPropertyDescriptor(o,key)' in line:
+            line=line.replace('property=obj.properties.get(k); attrs=property ?', 'property=obj.properties.get(k); if(!property) this.jsRejectMissingObjectStatic(o,raw); attrs=property ?',1)
+        if 'jsObjectKeys(o,all=false)' in line:
+            marker='if(!obj) throw new TypeError("invalid JavaScript object");'
+            setup=' if(all) for(const name of ["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"]) this.jsRejectMissingObjectStatic(o,Array.from(name,c=>c.charCodeAt(0)));'
+            start=line.find('jsObjectKeys(o,all=false)');pos=line.find(marker,start)
+            if pos>=0: line=line[:pos]+line[pos:].replace(marker,marker+setup,1)
         if 'jsCallBuiltin(fn,receiver,args)' in line:
             marker='if(f.name==="global.Reflect.apply")'
             setup='if(f.name==="global.Object.defineProperty") { const result=this.jsCallBuiltin(this.jsIntrinsicCallable("Reflect.defineProperty"),undef(),args); if(result.value!==true) throw new VMThrow("javascript.TypeError"); return args[0]; } '
