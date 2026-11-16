@@ -17,7 +17,7 @@ def emit_rust_project(collection):
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
-    manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
+    manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();host_wrappers=[]
     pending=[collection['modules']]; operations=set()
     while pending:
         node=pending.pop()
@@ -46,6 +46,11 @@ def emit_rust_project(collection):
                 marker='let heap=project.heap.clone();'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','Rust project lifecycle layout')
                 tail=tail.replace(marker,'if project.initialization_state.get()!=0 { return Outcome {result:Err("CONFLICT: project initialization unavailable".into()),events:vec![]} } '+marker,1)
+            if module['name']+'::'+entry['name'] not in internal_entries:
+                signature=re.search(r'pub fn '+re.escape(public)+r'\((.*?)\) -> Outcome',tail)
+                if not signature: fail('INVALID_PROGRAM','Rust public entry signature')
+                _,ops=materialize(program);call_args=['_v'+op['id'] for op in ops if op['op']=='input']+['project']
+                host_wrappers.append('pub fn '+public+'_host('+signature.group(1)+')->(Outcome,Option<JSHostHandle>) { let outcome='+public+'('+', '.join(call_args)+'); let handle=match &outcome.result { Ok(Value::Dynamic(d)) if project.heap.borrow().js_kind(d).is_ok() => Some(js_host_wrap(project,d.clone())), _=>None }; (outcome,handle) }')
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -154,4 +159,4 @@ def emit_rust_project(collection):
     if guard_lifecycle:
         init='\nstruct _ProjectInitGuard<\'a>(&\'a std::cell::Cell<u8>); impl Drop for _ProjectInitGuard<\'_> { fn drop(&mut self) { if self.0.get()==1 { self.0.set(2) } } }\n'+init
         init=init.replace('let p=new_project(initial)?; if let Some(f)=setup { f(&p)?; }','let p=new_project(initial)?; p.initialization_state.set(1); let guard=_ProjectInitGuard(&p.initialization_state); if let Some(f)=setup { f(&p)?; }',1).replace('  Ok(p)\n}','  p.initialization_state.set(0); drop(guard); Ok(p)\n}',1)
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+'\n'.join(host_wrappers)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

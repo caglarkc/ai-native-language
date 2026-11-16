@@ -3390,3 +3390,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C/C++ `Result` kaynak proje nesil kimliği taşır; `projectJSResult` başka proje veya kapatılmış/eski nesil sonuçlarını handle yapmadan reddeder. İki canlı proje arasında temel C kontrolü geçti; kapanış/adres tekrar kullanımı ve kapsamlı ömür kontrolleri henüz doğrulanmadı.
 
 - C ortak proje dinamik handle yolu üzerinden AMD64 SysV çoklu giriş assembly üretimi temel kontrolü geçti; assembly çalıştırılmadı ve ABI/ömür davranışı doğrulanmadı.
+
+- Rust proje public girişleri için `_host` sarmalayıcıları aynı çağrıdan dönen JS-kind dinamik sonuçları doğrudan projenin zayıf sahiplikli handle'ına bağlar; ham Outcome farklı projeye sonradan ilişkilendirilmez. Temel kaynak üretimi kontrol edildi; derleyici yokluğu nedeniyle derleme/çalıştırma ve geniş callback/ömür doğrulaması açık.
