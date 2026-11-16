@@ -1201,13 +1201,21 @@ class Heap:
                 handler=self.js_object_get_property_receiver(regexp.value,self.js_symbol_well_known(method),regexp)
                 return self.js_call(handler,regexp,[DynamicValue(Type('text'),text)])
             if method in ('toUpperCase','toLowerCase'):
-                converted=[]
-                for index,unit in enumerate(units):
-                    if unit>127 and not 0xd800<=unit<=0xdfff: fail('UNSUPPORTED_FEATURE','JavaScript Unicode case mapping')
-                    if 0xd800<=unit<=0xdbff and index+1<length and 0xdc00<=units[index+1]<=0xdfff: fail('UNSUPPORTED_FEATURE','JavaScript Unicode case mapping')
-                    if method=='toUpperCase' and 97<=unit<=122: unit-=32
-                    elif method=='toLowerCase' and 65<=unit<=90: unit+=32
-                    converted.append(unit)
+                from .javascript_unicode_case_v02 import UPPER, LOWER, UNASSIGNED_RANGES, UPPER_VERSION_DRIFT
+                from bisect import bisect_right
+                mapping=UPPER if method=='toUpperCase' else LOWER
+                converted=[];index=0
+                while index<length:
+                    unit=units[index];index+=1;point=unit;original=(unit,)
+                    if 0xd800<=unit<=0xdbff and index<length and 0xdc00<=units[index]<=0xdfff:
+                        low=units[index];index+=1;point=0x10000+((unit-0xd800)<<10)+(low-0xdc00);original=(unit,low)
+                    range_index=bisect_right(UNASSIGNED_RANGES,(point,0x110000))-1
+                    if range_index>=0 and point<=UNASSIGNED_RANGES[range_index][1]: fail('UNSUPPORTED_FEATURE','JavaScript Unicode version mismatch')
+                    if method=='toUpperCase' and point in UPPER_VERSION_DRIFT: fail('UNSUPPORTED_FEATURE','JavaScript Unicode version mismatch')
+                    if method=='toLowerCase' and point==0x3a3: fail('UNSUPPORTED_FEATURE','JavaScript contextual lowercase sigma')
+                    mapped=mapping.get(point,original)
+                    if len(converted)+len(mapped)>1000000: fail('RESOURCE_LIMIT','JavaScript case mapping length')
+                    converted.extend(mapped)
                 return DynamicValue(Type('text'),Text(tuple(converted)))
             def integer(value):
                 number=self.js_to_number(value).to_float()

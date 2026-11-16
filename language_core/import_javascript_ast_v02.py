@@ -544,6 +544,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         nonlocal returns, allowed_decls, fn_strict, mutable, captured_mutables, lexical_names
         if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
         k=node.get('type')
+        if k=='NewExpression' and any(arg.get('type')=='SpreadElement' for arg in node.get('arguments',[])):
+            # Build the argument list after resolving the constructor, just as
+            # ordinary spread calls do; invoke the intrinsic independently of
+            # a user-replaced global Reflect binding.
+            constructor,kind=expression(node.get('callee',{}),region,scope,depth+1);constructor=dynamic_value(constructor,kind,region)
+            arguments=node.get('arguments',[])
+            if len(arguments)>1000: fail('RESOURCE_LIMIT','JavaScript constructor spread arguments')
+            array_node={'type':'ArrayExpression','elements':arguments};dynamic_literal_ids.add(id(array_node));array,kind=expression(array_node,region,scope,depth+1);array=dynamic_value(array,kind,region)
+            intrinsic,receiver,result=(ident() for _ in range(3));region.extend([{'op':'jsIntrinsicCallable','id':intrinsic,'name':'Reflect.construct'},{'op':'jsUndefined','id':receiver},{'op':'jsCallBuiltin','id':result,'function':intrinsic,'receiver':receiver,'args':[constructor,array]}]);return result,'dynamic'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='ChainExpression':
             return expression(dict(node['callee'],_continuationCall=node),region,scope,depth+1)
         if k=='CallExpression' and any(arg.get('type')=='SpreadElement' for arg in node.get('arguments',[])):
@@ -2444,6 +2453,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if item.get('type')=='AssignmentExpression' and item.get('operator') in ('&&=','||=','??='):
                 target=item.get('left',{});base=target.get('object',{}) if target.get('type')=='MemberExpression' else {}
                 if base.get('type')=='Identifier': dynamic_names.add(base['name'])
+            if item.get('type')=='SpreadElement' and item.get('argument',{}).get('type')=='Identifier':
+                dynamic_names.add(item['argument']['name'])
             if item.get('type')=='ArrayExpression':
                 # Values embedded in an ordinary JS array must retain object
                 # identity instead of becoming internal typed P arrays/records.
