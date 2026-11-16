@@ -890,6 +890,7 @@ class Heap:
             metadata['global.parseInt']=('parseInt',2);metadata['global.parseFloat']=('parseFloat',1)
             for category in ('String','Number','Boolean'):
                 metadata[category+'#valueOf']=('valueOf',0);metadata[category+'#toString']=('toString',1 if category=='Number' else 0)
+            metadata.update({'Number.prototype.'+method:(method,1) for method in ('toFixed','toExponential','toPrecision')})
             metadata['global.Map.groupBy']=('groupBy',2)
             for collection in ('Map','Set'):
                 for method in ('get','set','add','has','delete','clear','keys','values','entries','forEach','union','intersection','difference','symmetricDifference','isSubsetOf','isSupersetOf','isDisjointFrom'):
@@ -1115,6 +1116,7 @@ class Heap:
         if name=='global.JSON.parse': return self.js_json_parse(args)
         if name=='global.JSON.stringify': return self.js_json_stringify(args)
         if name in ('global.parseInt','global.parseFloat'): return self.js_parse_number(name[7:],args)
+        if name in ('Number.prototype.toFixed','Number.prototype.toExponential','Number.prototype.toPrecision'): return self.js_number_format(name.rsplit('.',1)[1],receiver,args)
         if name in ('global.Number','global.Boolean'): return self.js_scalar_value(name[7:],args)
         if name in ('global.Number.isFinite','global.Number.isNaN','global.Number.isInteger','global.Number.isSafeInteger'):
             value=args[0] if args else DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(value)
@@ -3356,6 +3358,60 @@ class Heap:
         if not write(root,DynamicValue(Type('text'),Text(())),0): return undefined
         return DynamicValue(Type('text'),Text(tuple(result)))
 
+    def js_number_format(self,method,receiver,args):
+        kind,raw=self._js_value(receiver)
+        if kind=='jsobject':
+            boxed=self._js_object(raw).get('boxed')
+            if boxed is None: raise VMThrow('javascript.TypeError')
+            kind,raw=self._js_value(boxed)
+        if kind not in ('i32','f64'): raise VMThrow('javascript.TypeError')
+        value=float(raw) if kind=='i32' else raw.to_float();bits=Float64.from_float(value)
+        absent=not args or self._js_value(args[0])[0]=='jsundefined'
+        parameter=0
+        if not absent:
+            number=self.js_to_number(args[0]).to_float()
+            parameter=0 if math.isnan(number) or number==0 else number if math.isinf(number) else math.trunc(number)
+        if method=='toFixed' and not 0<=parameter<=100: raise VMThrow('javascript.RangeError')
+        if method=='toPrecision' and absent: return DynamicValue(Type('text'),Text.from_string(js_number_to_string(bits)))
+        if not math.isfinite(value): return DynamicValue(Type('text'),Text.from_string(js_number_to_string(bits)))
+        if method=='toExponential' and not absent and not 0<=parameter<=100 or method=='toPrecision' and not 1<=parameter<=100: raise VMThrow('javascript.RangeError')
+        sign='-' if value<0 else '';number=abs(value)
+        if method=='toFixed':
+            if number>=1e21: result=js_number_to_string(bits)
+            else:
+                numerator,denominator=number.as_integer_ratio();numerator*=10**parameter
+                whole,remainder=divmod(numerator,denominator)
+                if remainder*2>=denominator: whole+=1
+                digits=str(whole).rjust(parameter+1,'0')
+                result=sign+(digits if parameter==0 else digits[:-parameter]+'.'+digits[-parameter:])
+            return DynamicValue(Type('text'),Text.from_string(result))
+        if number==0.0: exponent=0
+        else:
+            numerator,denominator=number.as_integer_ratio();exponent=len(str(numerator))-len(str(denominator))
+            if exponent>=0 and numerator<denominator*10**exponent or exponent<0 and numerator*10**(-exponent)<denominator: exponent-=1
+        if method=='toExponential' and absent:
+            source=js_number_to_string(Float64.from_float(number)).lower()
+            mantissa,*exp=source.split('e');point=mantissa.find('.');point=len(mantissa) if point<0 else point
+            digits=mantissa.replace('.','');leading=len(digits)-len(digits.lstrip('0'));digits=digits.lstrip('0')
+            if not digits: digits='0';exponent=0
+            else:
+                exponent=(int(exp[0]) if exp else point-leading-1);digits=digits.rstrip('0') or '0'
+        else:
+            precision=parameter+1 if method=='toExponential' else parameter
+            numerator,denominator=number.as_integer_ratio();scale=precision-1-exponent
+            if scale>=0: numerator*=10**scale
+            else: denominator*=10**(-scale)
+            rounded,remainder=divmod(numerator,denominator)
+            if remainder*2>=denominator: rounded+=1
+            if rounded>=10**precision: rounded//=10;exponent+=1
+            digits=str(rounded).rjust(precision,'0')
+        if method=='toExponential' or exponent<-6 or exponent>=len(digits):
+            body=digits[0]+('.'+digits[1:] if len(digits)>1 else '')+'e'+('+' if exponent>=0 else '-')+str(abs(exponent))
+        else:
+            point=exponent+1
+            body='0.'+'0'*(-point)+digits if point<=0 else digits+'0'*(point-len(digits)) if point>=len(digits) else digits[:point]+'.'+digits[point:]
+        return DynamicValue(Type('text'),Text.from_string(sign+body))
+
     def js_parse_number(self,kind,args):
         undefined=DynamicValue(Type('jsundefined'),None);value=args[0] if args else undefined
         text=self.js_primitive_to_string(self.js_to_primitive(value,'string'))
@@ -3462,6 +3518,9 @@ class Heap:
             self._dict_key_units+=15
             if category in ('Number','Boolean'):
                 p['boxed']=DynamicValue(Type('f64'),Float64.from_float(0.0)) if category=='Number' else DynamicValue(Type('bool'),False)
+                if category=='Number':
+                    for method in ('toFixed','toExponential','toPrecision'):
+                        method_key=Text.from_string(method).units;builtin=JSBuiltinPlaceholder('Number.prototype.'+method,self._heap_id);self._js_builtin_functions[builtin.name]=builtin;p['properties'][method_key]=DynamicValue(Type('jsfunction'),builtin);p['data_descriptors'][method_key]=(True,False,True);p['non_enumerable'].add(method_key);self._dict_key_units+=len(method_key)
                 constructor_key=Text.from_string('constructor').units;p['properties'][constructor_key]=self.js_intrinsic_callable(category);p['data_descriptors'][constructor_key]=(True,False,True);p['non_enumerable'].add(constructor_key);self._dict_key_units+=len(constructor_key)
             if category=='String':
                 p['boxed']=DynamicValue(Type('text'),Text(()))

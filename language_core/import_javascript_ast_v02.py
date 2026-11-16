@@ -614,6 +614,27 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if not isinstance(parts,list) or not parts or len(parts)>4096: fail('UNSUPPORTED_FEATURE','JavaScript sequence expression')
             for part in parts: value,kind=expression(part,region,scope,depth+1)
             return value,kind
+        if (k=='AssignmentExpression' and node.get('operator')=='=' and node.get('left',{}).get('type')=='MemberExpression') or (k=='UpdateExpression' and node.get('operator') in ('++','--') and node.get('argument',{}).get('type')=='MemberExpression'):
+            target=node['left'] if k=='AssignmentExpression' else node['argument'];base=target.get('object',{});prop=target.get('property',{})
+            if target.get('optional') or prop.get('type')=='PrivateIdentifier' or base.get('type')=='Super': fail('UNSUPPORTED_FEATURE','JavaScript property assignment expression reference')
+            receiver,receiver_kind=expression(base,region,scope,depth+1);receiver=dynamic_value(receiver,receiver_kind,region)
+            if target.get('computed'): key,key_kind=expression(prop,region,scope,depth+1)
+            else: key=js_property_key(target,region,scope,depth+1);key_kind='text'
+            key=dynamic_value(key,key_kind,region)
+            # Assignment resolves the property key after evaluating its RHS;
+            # update reads the reference first, then performs ToNumeric once.
+            if k=='AssignmentExpression':
+                value,value_kind=expression(node['right'],region,scope,depth+1);result=value;result_kind=value_kind;value=dynamic_value(value,value_kind,region)
+            obj=ident();converted=ident();region.extend([{'op':'jsPropertyBase','id':obj,'value':receiver},{'op':'jsToPropertyKeyValue','id':converted,'value':key}]);key=converted
+            if k=='UpdateExpression':
+                old=ident();numeric=ident();is_big=ident();region.extend([{'op':'jsObjectGetPropertyReceiver','id':old,'object':obj,'key':key,'receiver':receiver},{'op':'jsToNumeric','id':numeric,'value':old},{'op':'dynamicIs','id':is_big,'value':numeric,'type':{'kind':'bigint'}}])
+                entry,yes,no,one=(ident() for _ in range(4));big,bb,small,sf,fb=(ident() for _ in range(5))
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_big,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':big,'type':{'kind':'bigint'},'value':'1'},{'op':'dynamicBox','id':bb,'value':big}],'term':{'kind':'yield','value':bb}},{'id':no,'params':[],'body':[{'op':'const','id':small,'type':{'kind':'i32'},'value':'1'},{'op':'i32ToF64','id':sf,'value':small},{'op':'dynamicBox','id':fb,'value':sf}],'term':{'kind':'yield','value':fb}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':one,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks})
+                value=dynamic_numeric_arithmetic(numeric,one,'+' if node['operator']=='++' else '-',region);result=value if node.get('prefix') else numeric;result_kind='dynamic'
+            applied=ident();region.append({'op':'jsObjectSetPropertyReceiver','id':applied,'object':obj,'receiver':receiver,'key':key,'value':value})
+            if fn_strict:
+                failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+            return result,result_kind
         if k=='AssignmentExpression' and node.get('operator')=='=' and node.get('left',{}).get('type')=='Identifier':
             target=node['left'];name=target['name'];binding=scope.get(name)
             if binding is not None and not binding[1].startswith('cell:'):
@@ -2363,6 +2384,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 # Values embedded in an ordinary JS array must retain object
                 # identity instead of becoming internal typed P arrays/records.
                 dynamic_names.update(x['name'] for x in item.get('elements',[]) if isinstance(x,dict) and x.get('type')=='Identifier')
+            if item.get('type') in ('AssignmentExpression','UpdateExpression'):
+                target=item.get('left') if item.get('type')=='AssignmentExpression' else item.get('argument')
+                base=target.get('object',{}) if isinstance(target,dict) and target.get('type')=='MemberExpression' else {}
+                if base.get('type')=='Identifier': dynamic_names.add(base['name'])
             if item.get('type')=='ThrowStatement' and item.get('argument',{}).get('type')=='Identifier': dynamic_names.add(item['argument']['name'])
             if item.get('type')=='CallExpression':
                 callee=item.get('callee',{});base=callee.get('object',{});prop=callee.get('property',{})
@@ -3032,7 +3057,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         else: fail('UNSUPPORTED_FEATURE','JavaScript for initializer')
                     if update is not None:
                         parts=update.get('expressions',[]) if update.get('type')=='SequenceExpression' else [update]
-                        if not parts or any(part.get('type')!='AssignmentExpression' for part in parts): fail('UNSUPPORTED_FEATURE','JavaScript for update')
+                        if not parts or any(part.get('type')!='AssignmentExpression' and not (part.get('type')=='UpdateExpression' and part.get('argument',{}).get('type')=='MemberExpression') for part in parts): fail('UNSUPPORTED_FEATURE','JavaScript for update')
                         post={'kind':'sequence','items':[{'kind':'local','source':{'type':'ExpressionStatement','expression':part}} for part in parts]}
                     if captured_for:
                         post={'kind':'sequence','items':[{'kind':'local','synthetic':'forCloneBindings','bindings':captured_for},post]}
