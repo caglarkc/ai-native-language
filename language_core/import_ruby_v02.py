@@ -169,6 +169,24 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
                     cleanup=spec[4][1];stateful=bool(writes(spec[1])|writes(cleanup))
                     output.append({'kind':'try','stateful':stateful,'body':cfg_items(spec[1],depth+1),'finally':cfg_items(cleanup,depth+1)});continue
                 if kind=='void_stmt' or not implicit and kind=='var_ref' and item[1][:2]==['@kw','nil']: continue
+                if kind=='case':
+                    if implicit and index==len(items)-1: fail('UNSUPPORTED_FEATURE','Ruby implicit case result')
+                    name='@case_'+ident();subject=item[1]
+                    if subject is None: fail('UNSUPPORTED_FEATURE','Ruby subjectless case')
+                    clause=item[2];cases=[]
+                    while clause is not None:
+                        if not isinstance(clause,list) or not clause: fail('UNSUPPORTED_FEATURE','Ruby case clause')
+                        if clause[0]=='else':
+                            if len(clause)!=2: fail('UNSUPPORTED_FEATURE','Ruby case else')
+                            cases.append({'condition':None,'body':{'kind':'sequence','items':[cfg_items(clause[1],depth+1),{'kind':'switchExit'}]}});break
+                        if clause[0]!='when' or len(clause)!=4 or not isinstance(clause[1],list) or not clause[1]: fail('UNSUPPORTED_FEATURE','Ruby case when')
+                        body={'kind':'sequence','items':[cfg_items(clause[2],depth+1),{'kind':'switchExit'}]}
+                        for position,value in enumerate(clause[1]):
+                            literal=isinstance(value,list) and (value[0]=='@int' or value[0]=='var_ref' and value[1][:2] in (['@kw','true'],['@kw','false']))
+                            if not literal: fail('UNSUPPORTED_FEATURE','Ruby case matcher')
+                            cases.append({'condition':{'synthetic':'rubyCaseEq','name':name,'value':value},'body':body if position+1==len(clause[1]) else {'kind':'sequence','items':[]}})
+                        clause=clause[3]
+                    output.extend([{'kind':'local','source':{'synthetic':'rubyCaseInit','name':name,'value':subject}},{'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}]);continue
                 if kind in ('while','until','while_mod','until_mod'):
                     if implicit and index==len(items)-1: fail('UNSUPPORTED_FEATURE','Ruby implicit loop result')
                     condition=['unary','!',item[1]] if kind in ('until','until_mod') else item[1]
@@ -195,6 +213,10 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
             return {'kind':'sequence','items':output}
         def cfg_leaf(item,local,depth):
             source=item['source']
+            if isinstance(source,dict) and source.get('synthetic')=='rubyCaseInit':
+                region=[];value,t=expression(source['value'],region,local,depth)
+                if t not in ('bool','i32'): fail('UNSUPPORTED_FEATURE','Ruby case subject')
+                local[source['name']]=(value,t);return region
             if item['kind']=='return': return result_statement([source],local,returns,depth)
             target=source[1]
             if not isinstance(target,list) or len(target)!=2 or target[0]!='var_field' or target[1][0]!='@ident': fail('UNSUPPORTED_FEATURE','Ruby CFG assignment')
@@ -203,13 +225,18 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
             region=[];value,t=expression(source[2],region,local,depth+1)
             if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','Ruby CFG assignment type')
             local[name]=(value,t);return region
+        def cfg_expression(node,region,local):
+            if isinstance(node,dict) and node.get('synthetic')=='rubyCaseEq':
+                left,t=local[node['name']];right,rt=expression(node['value'],region,local)
+                value=ident();region.append({'op':'eq','id':value,'left':left,'right':right} if t==rt else {'op':'const','id':value,'type':{'kind':'bool'},'value':False});return value,'bool'
+            return expression(node,region,local)
         pending=[node[3][1]];has_loop=False
         while pending:
             item=pending.pop()
             if isinstance(item,list):
-                if item and item[0] in ('while','until','while_mod','until_mod','begin'): has_loop=True;break
+                if item and item[0] in ('while','until','while_mod','until_mod','begin','case'): has_loop=True;break
                 pending.extend(item)
-        body=lower_cfg(cfg_items(node[3][1],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf) if has_loop else result_statement(node[3][1],scope,returns)
+        body=lower_cfg(cfg_items(node[3][1],implicit=True),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf) if has_loop else result_statement(node[3][1],scope,returns)
         functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
     fid,kinds,returns=signatures[entry_name];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[],'instructions':functions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
