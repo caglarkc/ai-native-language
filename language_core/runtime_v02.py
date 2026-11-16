@@ -56,7 +56,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if not isinstance(name,str) or not name or name in seen: fail('INVALID_PROGRAM','handler type')
             seen.add(name);result.append((name,entry['body'],True,entry.get('bind')))
         return result
-    cfg_stack=[];state_stack=[]
+    cfg_stack=[];state_stack=[];await_if_depth=[0]
     def check(region,scope,depth=0,expected_return=None):
         nonlocal count
         if not isinstance(region,list) or depth>128: fail('RESOURCE_LIMIT','region depth')
@@ -297,7 +297,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['key'])!=Type('dynamic') or op['prefix'] not in ('','get','set'): fail('INVALID_PROGRAM','JavaScript function name operands')
             elif kind=='jsAsyncAwait':
                 record(op,('op','value','callee','captures'))
-                if depth!=1 or expected_return!=Type('dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript await control context')
+                if depth!=1+await_if_depth[0] or expected_return!=Type('dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript await control context')
                 if resolve(scope,op['value'])!=Type('dynamic') or not isinstance(op['callee'],str) or op['callee'] not in functions or not isinstance(op['captures'],list) or len(op['captures'])>64: fail('INVALID_PROGRAM','JavaScript await operands')
                 fn=functions[op['callee']];expected=[Type('dynamic'),Type('bool')]+[resolve(scope,x) for x in op['captures']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript await continuation signature')
@@ -689,7 +689,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='if':
                 record(op,('op','condition','then','else'))
                 if resolve(scope,op['condition'])!=Type('bool'): fail('INVALID_PROGRAM','condition type')
-                check(op['then'],TypeScope(scope),depth+1,expected_return);check(op['else'],TypeScope(scope),depth+1,expected_return)
+                await_if_depth[0]+=1
+                try:
+                    check(op['then'],TypeScope(scope),depth+1,expected_return);check(op['else'],TypeScope(scope),depth+1,expected_return)
+                finally: await_if_depth[0]-=1
             elif kind=='jsIteratorGuard':
                 record(op,('op','iterator','continueTarget','body'))
                 if resolve(scope,op['iterator'])!=Type('jsiterator') or not isinstance(op['continueTarget'],str) or not any(op['continueTarget'] in blocks for blocks in cfg_stack): fail('INVALID_PROGRAM','JavaScript iterator completion guard')
@@ -773,7 +776,16 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     # Await-bearing bodies may only be entered through an async function or
     # an await continuation.  Legacy accessor/iterator callbacks execute
     # directly, so admitting those aliases would suspend an unrelated frame.
-    await_functions={fid for fid,fn in functions.items() if any(isinstance(op,dict) and op.get('op')=='jsAsyncAwait' for op in fn['body'])}
+    def contains_await(body):
+        pending=[body]
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                if item.get('op')=='jsAsyncAwait': return True
+                pending.extend(item.values())
+            elif isinstance(item,list): pending.extend(item)
+        return False
+    await_functions={fid for fid,fn in functions.items() if contains_await(fn['body'])}
     if await_functions:
         allowed=set();pending=list(instructions)
         while pending:

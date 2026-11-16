@@ -1119,18 +1119,29 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if rest_name is not None: fail('UNSUPPORTED_FEATURE','JavaScript async rest parameter profile')
                 async_body=node.get('body',{});async_items=async_body.get('body') if async_body.get('type')=='BlockStatement' else None
                 if async_body.get('type')=='AwaitExpression': async_items=[{'type':'ReturnStatement','argument':async_body}]
-                accepted_awaits=set()
-                if isinstance(async_items,list):
-                    for statement in async_items:
-                        candidate=None;kind=statement.get('type')
+                accepted_awaits=set();await_assigned_names=set();async_statement_ids=set()
+                def inspect_async(statements,in_branch=False):
+                    if not isinstance(statements,list): fail('INVALID_FORMAT','JavaScript async statements')
+                    for statement in statements:
+                        if not isinstance(statement,dict): fail('INVALID_FORMAT','JavaScript async statement')
+                        kind=statement.get('type');async_statement_ids.add(id(statement))
+                        if kind=='IfStatement':
+                            for arm in (statement.get('consequent'),statement.get('alternate')):
+                                if arm is not None: inspect_async(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True)
+                            continue
+                        candidate=None
                         if kind=='ReturnStatement': candidate=statement.get('argument')
                         elif kind=='ExpressionStatement':
                             candidate=statement.get('expression',{})
-                            if candidate.get('type')=='AssignmentExpression' and candidate.get('operator')=='=' and candidate.get('left',{}).get('type')=='Identifier': candidate=candidate.get('right')
+                            if candidate.get('type')=='AssignmentExpression' and candidate.get('operator')=='=' and candidate.get('left',{}).get('type')=='Identifier':
+                                if candidate.get('right',{}).get('type')=='AwaitExpression': await_assigned_names.add(candidate['left']['name'])
+                                candidate=candidate.get('right')
                         elif kind=='VariableDeclaration' and len(statement.get('declarations',[]))==1:
+                            if in_branch: continue
                             declaration=statement['declarations'][0]
                             if declaration.get('id',{}).get('type')=='Identifier': candidate=declaration.get('init')
                         if isinstance(candidate,dict) and candidate.get('type')=='AwaitExpression': accepted_awaits.add(id(candidate))
+                if isinstance(async_items,list): inspect_async(async_items)
                 pending_async=[node.get('body')]
                 while pending_async:
                     part=pending_async.pop()
@@ -1138,14 +1149,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if not isinstance(part,dict): continue
                     if part.get('type')=='AwaitExpression' and id(part) not in accepted_awaits: fail('UNSUPPORTED_FEATURE','JavaScript await continuation unavailable')
                     pending_async.extend(part.values())
-                await_assigned_names=set()
                 if accepted_awaits:
-                    for statement in async_items:
-                        expr=statement.get('expression',{}) if statement.get('type')=='ExpressionStatement' else {}
-                        if expr.get('type')=='AssignmentExpression' and expr.get('operator')=='=' and expr.get('left',{}).get('type')=='Identifier' and id(expr.get('right')) in accepted_awaits: await_assigned_names.add(expr['left']['name'])
                     if len(accepted_awaits)>64: fail('RESOURCE_LIMIT','JavaScript async continuation count')
-                    if any(stmt.get('type') not in ('VariableDeclaration','ExpressionStatement','ReturnStatement') for stmt in async_items): fail('UNSUPPORTED_FEATURE','JavaScript await structured control flow')
-                    if any(stmt.get('type')=='ReturnStatement' for stmt in async_items[:-1]): fail('UNSUPPORTED_FEATURE','JavaScript await early return')
+                    def validate_async_control(statements,in_branch=False):
+                        for stmt in statements:
+                            kind=stmt.get('type')
+                            if kind=='IfStatement':
+                                for arm in (stmt.get('consequent'),stmt.get('alternate')):
+                                    if arm is not None: validate_async_control(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True)
+                            elif kind not in ('VariableDeclaration','ExpressionStatement','ReturnStatement') or in_branch and kind=='VariableDeclaration': fail('UNSUPPORTED_FEATURE','JavaScript await structured control flow')
+                    validate_async_control(async_items)
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
             default_live_param_names=set()
             for i,default in enumerate(defaults):
@@ -1470,10 +1483,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if not node.get('_classDerived'): emit_instance_fields(node.get('_classFields',[]),prologue,dict(local),depth+1)
                 if is_async and accepted_awaits:
                     allowed_decls={id(item) for item in async_items if item.get('type')=='VariableDeclaration'}
+                    async_expansion=[0]
                     def lower_async_sequence(sequence,active_scope,active_mutable):
+                        async_expansion[0]+=1
+                        if async_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript async control expansion')
                         body=[]
                         for index,statement in enumerate(sequence):
                             kind=statement.get('type');await_node=None;target=None;declaration=None
+                            if kind=='IfStatement':
+                                condition,condition_kind=expression(statement['test'],body,active_scope,depth+1);condition=truthy(condition,condition_kind,body);tail=sequence[index+1:]
+                                yes_node=statement['consequent'];no_node=statement.get('alternate')
+                                yes_items=yes_node.get('body',[]) if yes_node.get('type')=='BlockStatement' else [yes_node]
+                                no_items=[] if no_node is None else no_node.get('body',[]) if no_node.get('type')=='BlockStatement' else [no_node]
+                                yes_body=lower_async_sequence(yes_items+tail,dict(active_scope),dict(active_mutable));no_body=lower_async_sequence(no_items+tail,dict(active_scope),dict(active_mutable));body.append({'op':'if','condition':condition,'then':yes_body,'else':no_body});return body
                             if kind=='ReturnStatement' and isinstance(statement.get('argument'),dict) and statement['argument'].get('type')=='AwaitExpression': await_node=statement['argument'];target='return'
                             elif kind=='ExpressionStatement':
                                 expr=statement.get('expression',{})
