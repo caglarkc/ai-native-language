@@ -4172,3 +4172,5 @@ The bounded dynamic ISO operation is also emitted for Ruby. One generated -1 ms 
 Bounded dynamic UTC ISO parsing now also emits for Dart and Kotlin. Generated Dart executed the -1 ms case; Kotlin source was generated but no compiler was available. Other forms, general Date parsing, UTC setters and remaining targets remain open.
 
 Bounded dynamic UTC ISO parsing source generation was added for Swift and C#. Generated Swift passed a syntax parse only; full Swift typechecking and C# compilation/execution are not available here. Both target paths remain unverified beyond generation/syntax, with the existing unsupported-form boundary.
+
+Bounded dynamic ISO parsing now emits for C, C++, and AMD64 through their shared C lowering. C and C++ generated source compiled, a direct C runtime -1 ms check passed, and AMD64 assembly was generated; cross-target execution and broader cases remain unverified.
