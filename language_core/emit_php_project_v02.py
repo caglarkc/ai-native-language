@@ -40,7 +40,7 @@ def emit_php_project(collection):
             if module['name']+'::'+entry['name'] in internal_entries:
                 marker='$_heap->jsRealmUsed=true;'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','PHP script initializer layout')
-                tail=tail.replace(marker,'$_heap->jsRealmUsed=true; if($_heap->jsScriptInitializerUsed) throw new RuntimeException("CONFLICT: script initializer already invoked"); $_heap->jsScriptInitializerUsed=true;',1)
+                tail=tail.replace(marker,'$_heap->jsRealmUsed=true; if(isset($_heap->jsScriptInitializers["'+suffix+'"])) throw new RuntimeException("CONFLICT: script initializer already invoked"); $_heap->jsScriptInitializers["'+suffix+'"]=true;',1)
             elif guard_lifecycle:
                 marker='$_heap=$project->heap;'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','PHP project lifecycle layout')
