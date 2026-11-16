@@ -2403,3 +2403,5 @@ JavaScript/TypeScript emission now lowers P primitive prototype lookup using a s
 Java emission now lowers primitive prototype lookup with the original receiver and shares prototype creation with boxing. A compiled P example with a strict inherited getter returned the original numeric receiver. Symbol wrappers, intrinsic descriptor mutation, remaining target lowerings and comprehensive behavior remain open.
 
 Go emission now lowers primitive prototype lookup with the original receiver and shares prototype creation with boxing. A compiled P example with a strict inherited getter returned the original numeric receiver. Symbol wrappers, intrinsic descriptor mutation, remaining target lowerings and comprehensive behavior remain open.
+
+Ruby emission now lowers primitive prototype lookup with the original receiver and shares prototype creation with boxing. A small P example with a strict inherited getter returned the original numeric receiver. Symbol wrappers, intrinsic descriptor mutation, remaining target lowerings and comprehensive behavior remain open.
