@@ -621,6 +621,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 x=node['argument'].get('value')
                 if type(x) is not int or not 1<=x<=1<<31: fail('UNSUPPORTED_FEATURE','JavaScript negative number')
                 out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':str(-x)});return out,'i32'
+            if node['operator']=='-':
+                value,t=expression(node['argument'],region,scope,depth+1)
+                if t!='bigint': fail('UNSUPPORTED_FEATURE','JavaScript negation operand')
+                zero=ident();out=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'sub','id':out,'left':zero,'right':value}]);return out,'bigint'
             if node['operator']=='~':
                 value,t=expression(node['argument'],region,scope,depth+1)
                 if t not in ('i32','bigint'): fail('UNSUPPORTED_FEATURE','JavaScript bitwise operand')

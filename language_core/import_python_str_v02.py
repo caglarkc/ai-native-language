@@ -326,10 +326,16 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if type(value) is int and -(1<<31)<=value<(1<<31): region.append({'op':'const','id':vid,'type':{'kind':'i32'},'value':str(value)});return vid,'i32'
             fail('UNSUPPORTED_FEATURE','Python literal')
         if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.USub) and isinstance(node.operand,ast.Constant) and type(node.operand.value) is int: return expr(ast.Constant(value=-node.operand.value),region,scope,depth+1)
-        if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.USub) and float_profile:
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.USub,ast.UAdd)):
             value,t=expr(node.operand,region,scope,depth+1)
-            if t!='f64': fail('UNSUPPORTED_FEATURE','Python negation')
-            result=ident();region.append({'op':'f64Neg','id':result,'value':value});return result,'f64'
+            if integer_profile=='bigint' and t=='bool': value=bool_as_integer(value,'bigint',region);t='bigint'
+            if t=='bigint':
+                if isinstance(node.op,ast.UAdd): return value,t
+                zero=ident();result=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'sub','id':result,'left':zero,'right':value}]);return result,t
+            if t=='f64' and float_profile:
+                if isinstance(node.op,ast.UAdd): return value,t
+                result=ident();region.append({'op':'f64Neg','id':result,'value':value});return result,t
+            fail('UNSUPPORTED_FEATURE','Python unary numeric operand')
         if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.Invert):
             if integer_profile!='bigint': fail('UNSUPPORTED_FEATURE','Python arbitrary integer complement')
             value,kind=expr(node.operand,region,scope,depth+1)
