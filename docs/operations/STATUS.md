@@ -4258,3 +4258,5 @@ Kotlin and C# now generate the bounded extended Date ISO parser. C# generated so
 C/C++ and AMD64 now generate the bounded extended Date ISO parser through the C lowering. Generated C/C++ compiled and executed one +01:00 offset check; AMD64 assembly was generated but not run. Other input forms and target conformance remain unverified.
 
 Swift now generates the bounded extended Date ISO parser. Full source passed syntax parsing; the parser helper was independently typechecked and executed on an offset example, but full Swift runtime typechecking still requires the unavailable BigInt module and remains unverified.
+
+PHP and R now generate the bounded extended Date ISO parser. PHP source passed tree-sitter syntax parsing; R source was generated without an available R parser or runtime. PHP/R execution, capture-group behavior and broad parsing correctness remain unverified.
