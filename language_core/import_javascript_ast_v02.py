@@ -271,7 +271,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             return scope['@this']
         if k=='Identifier':
             if node['name'] not in scope and node['name'] in global_bindings:
-                binding=global_bindings[node['name']];out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':{'kind':binding['kind']}});return out,binding['kind']
+                binding=global_bindings[node['name']]
+                if 'scriptProperty' in binding:
+                    prop=binding['scriptProperty']
+                    if binding.get('kind')!='dynamic' or not isinstance(prop,str) or not prop: fail('INVALID_FORMAT','JavaScript script global binding')
+                    raw=prop.encode('utf-16-le');obj=ident();key=ident();present=ident();missing=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':[raw[i] | raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'jsObjectHas','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]},{'op':'jsObjectGet','id':out,'object':obj,'key':key}]);return out,'dynamic'
+                out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':{'kind':binding['kind']}});return out,binding['kind']
             if node['name']=='globalThis' and node['name'] not in scope and unshadowed_builtin('globalThis',scope):
                 obj=ident();key=ident();present=ident();missing=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':list(map(ord,'globalThis'))},{'op':'jsObjectHas','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]},{'op':'jsObjectGet','id':out,'object':obj,'key':key}]);return out,'dynamic'
             if node['name']=='undefined' and node['name'] not in scope and unshadowed_builtin('undefined',scope):
@@ -1020,6 +1025,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         continue
                     if var in global_bindings and var not in scope:
                         binding=global_bindings[var]
+                        if 'scriptProperty' in binding:
+                            prop=binding['scriptProperty']
+                            if binding.get('kind')!='dynamic' or not isinstance(prop,str) or not prop: fail('INVALID_FORMAT','JavaScript script global binding')
+                            raw=prop.encode('utf-16-le');obj=ident();key=ident();present=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':[raw[i] | raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'jsObjectHas','id':present,'object':obj,'key':key}])
+                            value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
+                            if fn_strict:
+                                missing=ident();region.extend([{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]}])
+                            receiver=dynamic_value(obj,'jsobject',region);applied=ident();region.append({'op':'jsObjectSetReceiver','id':applied,'object':obj,'key':key,'value':value,'receiver':receiver})
+                            if fn_strict:
+                                failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+                            continue
                         if not binding['mutable']: fail('UNSUPPORTED_FEATURE','immutable JavaScript global')
                         value,t=expression(assignment['right'],region,scope)
                         if binding['kind']=='dynamic':
