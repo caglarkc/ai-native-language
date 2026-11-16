@@ -2697,3 +2697,5 @@ Ruby now generates stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities a
 Dart now generates stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and the corresponding non-enumerable Symbol prototype properties. A boxed Symbol-toStringTag example returned true. Other target emitters, descriptor mutation and general coercion remain incomplete.
 
 Swift now generates stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and the corresponding non-enumerable Symbol prototype properties. A boxed Symbol-toStringTag example compiled and returned true. Other target emitters, descriptor mutation and general coercion remain incomplete.
+
+C/C++ now generate stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and the corresponding non-enumerable Symbol prototype properties. A boxed Symbol-toStringTag example returned true in C; C++ compiled and AMD64 assembly generated but was not run. Try regions containing the new operation explicitly reject; descriptor mutation and general coercion remain incomplete.
