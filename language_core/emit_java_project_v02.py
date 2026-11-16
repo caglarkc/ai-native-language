@@ -18,6 +18,7 @@ def emit_java_project(collection):
     # emitted program so runtime helpers and address-field contracts agree.
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();contracts={}
     from .java_build_v02 import effect_manifest_from_build
     for module in collection['modules']:
@@ -53,6 +54,10 @@ def emit_java_project(collection):
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('public static Result run(', 'public static Result '+public+'(')
             if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('public static Result '+public+'(', 'private static Result '+public+'(',1)
+            elif guard_lifecycle:
+                marker='Heap _heap=project.heap; _heap.jsRealmUsed=true;'
+                if tail.count(marker)!=1: fail('INVALID_PROGRAM','Java project lifecycle layout')
+                tail=tail.replace(marker,'if(project.initializationState!=0) throw new IllegalStateException("CONFLICT: project initialization unavailable"); '+marker,1)
             source_manifest=entry.get('sourceManifest',{})
             if source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True:
                 _,instructions=materialize(program)
@@ -123,6 +128,7 @@ def emit_java_project(collection):
         startup.append('    { Result r='+call+'(p); if(!r.kind().equals("return")) { if(r.value() instanceof PException e) throw new PThrow(e); throw new PThrow((String)r.value()); } }')
     if startup: prefix=prefix.replace('public static Project newProject(', 'private static Project newProject(',1)
     init='  public static Project newInitializedProject() { return newInitializedProject(null); }\n  public static Project newInitializedProject(java.util.function.Consumer<Project> realmSetup) { java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    Project p=newProject(initial); if(realmSetup!=null) realmSetup.accept(p);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
+    if guard_lifecycle: init=init.replace('Project p=newProject(initial); if(realmSetup!=null) realmSetup.accept(p);','Project p=newProject(initial); p.initializationState=1; try { if(realmSetup!=null) realmSetup.accept(p);',1).replace('    return p;\n  }','    p.initializationState=0; return p; } catch(RuntimeException | Error failure) { p.initializationState=2; throw failure; }\n  }',1)
     result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
     if effect_manifest is not None: result['effectManifest']=effect_manifest
     return result

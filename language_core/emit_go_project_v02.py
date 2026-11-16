@@ -18,6 +18,7 @@ def emit_go_project(collection):
     # emitted program so runtime helpers and address-field contracts agree.
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state'])
     prefix=None;parts=[];names={};function_ids=set();shared_js=True
     pending=[collection['modules']]
@@ -43,6 +44,10 @@ def emit_go_project(collection):
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','Go runtime mismatch')
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('func Run(', 'func '+public+'(')
+            if guard_lifecycle and module['name']+'::'+entry['name'] not in internal_entries:
+                marker='_heap:=project.heap; _heap.jsRealmUsed=true;'
+                if tail.count(marker)!=1: fail('INVALID_PROGRAM','Go project lifecycle layout')
+                tail=tail.replace(marker,'if project.initializationState!=0 { panic("CONFLICT: project initialization unavailable") }; '+marker,1)
             source_manifest=entry.get('sourceManifest',{})
             if source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True:
                 _,instructions=materialize(program)
@@ -110,4 +115,5 @@ def emit_go_project(collection):
     if startup:
         prefix=prefix.replace('func NewProject(', 'func _newProject(',1);constructor='_newProject'
     init='\nfunc NewInitializedProject() *Project { return NewInitializedProjectWithRealm(nil) }\nfunc NewInitializedProjectWithRealm(setup func(*Project)) *Project { p:='+constructor+'(map[string]any{'+', '.join(values)+'}); if setup!=nil { setup(p) };'+startup+' return p }\n'
+    if guard_lifecycle: init=init.replace('if setup!=nil { setup(p) };','p.initializationState=1; defer func() { if failure:=recover(); failure!=nil { p.initializationState=2; panic(failure) } }(); if setup!=nil { setup(p) };',1).replace(' return p }\n',' p.initializationState=0; return p }\n',1)
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

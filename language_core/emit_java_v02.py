@@ -619,7 +619,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
         lines=[line.replace('if(kind.equals("dynamic"))',ref_checks+' if(kind.equals("dynamic"))') if line.startswith('  private static Object _dictionaryValue(') else line for line in lines]
         lines.append('  private static boolean _dictionaryKindAllowed(String kind) { return java.util.Set.of("bool","i32","i64","bigint","f64","unicode","dynamic"'+''.join(', '+java_string(repr(Type('ref',cid))) for cid in classes)+').contains(kind); }')
         lines.append('  public static String referenceKind(String nominal) { '+''.join('if(nominal.equals('+java_string(cid)+')) return '+java_string(repr(Type('ref',cid)))+'; ' for cid in classes)+'throw new IllegalArgumentException("unknown nominal"); }')
-        lines.extend(['  public static final class Project { private final Heap heap; private final String contract; private Project(Heap h,String c) { heap=h; contract=c; } }',
+        lines.extend(['  public static final class Project { private int initializationState=0; private final Heap heap; private final String contract; private Project(Heap h,String c) { heap=h; contract=c; } }',
           '  public static final class ArrayHandle { private final Heap heap; private final Arr value; private ArrayHandle(Heap heap,Arr value) { this.heap=heap; this.value=value; } }',
           '  public static final class AddressHandle { private final Heap heap; private final Addr value; private AddressHandle(Heap h,Addr v) { heap=h; value=v; } }',
           '  private static Addr ownedAddress(Project p,AddressHandle h) { if(p==null || h==null || h.heap!=p.heap || h.value.owner!=p.heap) throw new IllegalArgumentException("invalid address handle"); return h.value; }',

@@ -599,7 +599,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         allowed=['bool','i32','i64','unicode','dynamic']+(['bigint'] if has_bigint else [])+(['f64'] if has_f64 else [])+[repr(Type('ref',cid)) for cid in classes]
         allow_expr=' && '.join('kind!='+go_string(x) for x in allowed)
         lines.append('func ReferenceKind(nominal string) string { '+''.join('if nominal=='+go_string(cid)+' { return '+go_string(repr(Type('ref',cid)))+' }; ' for cid in classes)+'panic("unknown nominal") }')
-        lines.extend(['type Project struct { heap *Heap; contract string }',
+        lines.extend(['type Project struct { heap *Heap; contract string; initializationState int }',
           'type ArrayHandle struct { owner *Heap; value *Arr }', 'type AddressHandle struct { owner *Heap; value *Addr }',
           'func ownedAddress(p *Project,h *AddressHandle) *Addr { if p==nil || p.heap==nil || h==nil || h.owner!=p.heap || h.value==nil || h.value.owner!=p.heap { panic("invalid address handle") }; return h.value }',
           'func AddressRead(p *Project,h *AddressHandle) any { a:=ownedAddress(p,h); return _dictionaryValue(a.kind,p.heap.addressLoad(a)) }',
