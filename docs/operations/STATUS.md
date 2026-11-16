@@ -4188,3 +4188,5 @@ Ruby now emits the numeric UTC setter primitive using exact integer calendar ari
 Dart now emits numeric UTC setters with BigInt calendar intermediates and explicit host DateTime range rejection. A generated year setter was executed with an expected timestamp; broad behavior and source-level coercion/dispatch remain unverified.
 
 Kotlin source generation now supports the numeric UTC setter primitive with exact BigInteger calendar intermediates. No Kotlin compiler is available; tree-sitter reported pre-existing errors elsewhere in the full generated source, with no error at the newly generated setter line. Compilation, execution and source-level method behavior remain unverified.
+
+C# source generation now supports numeric UTC setters using BigInteger intermediate calendar calculations. Generated source passed tree-sitter syntax parsing; no C# compiler or runtime was available for verification.
