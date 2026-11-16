@@ -25,7 +25,7 @@ def emit_r_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            parts.append('  .entry_'+suffix+' <- '+emit_r(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph));names[module['name']+'::'+entry['name']]=public
+            parts.append('  .entry_'+suffix+' <- '+emit_r(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True));names[module['name']+'::'+entry['name']]=public
     values=[];keys=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];keys.append('rawToChar(as.raw(c('+', '.join(str(x) for x in name.encode('utf-8'))+')))')
