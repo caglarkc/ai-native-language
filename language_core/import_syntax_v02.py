@@ -1557,6 +1557,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 cleanup={'kind':'local','source':{'synthetic':'forCleanup','meta':meta}}
                 return {'kind':'sequence','items':[init,{'kind':'loop','condition':{'synthetic':'forCondition','meta':meta},'body':{'kind':'sequence','items':[sync,convert(body,depth+1)]},'post':update},cleanup]}
             if kind in ('while_statement','do_statement') and (kind!='do_statement' or language=='php'): return {'kind':'loop','condition':field(item,'condition'),'body':convert(loop_body(item),depth+1),'postTest':kind=='do_statement'}
+            if language=='lua' and kind=='repeat_statement':
+                body=loop_body(item);pending=[body]
+                while pending:
+                    candidate=pending.pop()
+                    if candidate['type']=='variable_declaration': fail('UNSUPPORTED_FEATURE','Lua repeat local condition scope')
+                    pending.extend(children(candidate))
+                return {'kind':'loop','condition':{'synthetic':'repeatUntil','source':field(item,'condition')},'body':convert(body,depth+1),'postTest':True}
             if kind=='if_statement':
                 alternatives=[x['node'] for x in item['children'] if x['field']=='alternative']
                 if len(alternatives)>1: fail('UNSUPPORTED_FEATURE','source CFG branch')
@@ -1644,6 +1651,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','source CFG assignment type')
             local[name]=(value,t);return region
         def condition(node,region,local):
+            if language=='lua' and node.get('synthetic')=='repeatUntil':
+                value,kind=expression(node['source'],region,local);truth=lua_truth(value,kind,region);result=ident();region.append({'op':'not','id':result,'value':truth});return result,'bool'
             if language=='lua' and node.get('synthetic')=='pairsUser': return local[node['meta']['user']]
             if language=='lua' and node.get('synthetic')=='pairsCondition':
                 meta=node['meta'];length=ident();test=ident();region.extend([{'op':'dictLength','id':length,'dict':local[meta['table']][0]},{'op':'lt','id':test,'left':local[meta['counter']][0],'right':length}]);return test,'bool'
@@ -1948,11 +1957,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if item['type'] in ('while_statement','do_statement','for_statement','try_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
-        elif language=='lua' and body['type']=='block' and any(item['type'] in ('variable_declaration','while_statement','if_statement','for_statement','function_call') for item in parts):
+        elif language=='lua' and body['type']=='block' and any(item['type'] in ('variable_declaration','while_statement','repeat_statement','if_statement','for_statement','function_call') for item in parts):
             pending=[body];has_control=False
             while pending:
                 item=pending.pop()
-                if item['type'] in ('while_statement','if_statement','for_statement'): has_control=True;break
+                if item['type'] in ('while_statement','repeat_statement','if_statement','for_statement'): has_control=True;break
                 pending.extend(children(item))
             lowered=dynamic_cfg(body,scope,returns) if has_control else lua_table_block(body,scope,returns)
         elif language=='php' and class_specs and body['type']=='compound_statement' and len(parts)>1 and all(x['type'] in ('expression_statement','return_statement') for x in parts):
@@ -1961,7 +1970,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type']=='while_statement' or language=='php' and item['type'] in ('do_statement','try_statement','if_statement'): has_loop=True;break
+                if item['type'] in ('while_statement','repeat_statement') or language=='php' and item['type'] in ('do_statement','try_statement','if_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=dynamic_cfg(body,scope,returns) if has_loop else return_region(body,scope,returns)
         else: lowered=return_region(body,scope,returns)

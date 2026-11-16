@@ -3538,3 +3538,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Clang-resolved C and C++ `do/while` now use shared post-tested CFG lowering. A false-condition loop with continue and assignment passed in P for both source languages; broader C/C++ lifetime, undefined behavior, cleanup and generated target behavior remain unverified.
 
 - The existing tree-sitter C#, Kotlin and PHP source profiles now lower supported block-bodied do/while forms through shared post-tested CFG, including continue-to-condition. One typed scalar example per source passed in P; these are closed syntax profiles, not complete language/type semantics, and native toolchain/target behavior remains unverified.
+
+- The closed Lua source profile now lowers `repeat ... until` with Lua truthiness and the shared post-tested CFG. Body-local declarations are explicitly rejected because their scope extends into the condition and is not yet modeled. One scalar example passed in P and the unsupported local form was rejected; native Lua and other target behavior remain unverified.
