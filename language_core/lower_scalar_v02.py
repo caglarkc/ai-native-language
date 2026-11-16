@@ -2,6 +2,7 @@
 import re
 import secrets
 import hashlib
+from .float_lower_v02 import i64_to_f64, unsigned_u64_to_f64
 from .codec import fail
 from .numeric_lower_v02 import signed_i64_to_bigint, bigint_to_signed_width
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, checked_shift_count, bigint_bit_binary, bigint_shift_dynamic, unsigned_shift_count
@@ -85,7 +86,20 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','Scalar variable')
             return scope[node['name']]
         if k=='literal':
-            out=ident();region.append({'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
+            out=ident();region.append({'op':'f64','id':out,'bits':node['bits']} if t=='f64' else {'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
+        if k=='castFloat':
+            value,kind=expression(node['value'],region,scope,depth+1)
+            if t!='f64': fail('INVALID_PROGRAM','float cast contract')
+            if kind=='f64': return value,t
+            if kind=='i64': return i64_to_f64(region,ident,value),t
+            if kind in ('u8','u16','u32','u64'): return unsigned_u64_to_f64(region,ident,value),t
+            if kind!='i32': fail('UNSUPPORTED_FEATURE','float cast operand')
+            out=ident();region.append({'op':'i32ToF64','id':out,'value':value});return out,t
+        if k=='floatUnary':
+            value,kind=expression(node['value'],region,scope,depth+1)
+            if kind!='f64' or t!='f64' or type(node.get('negative')) is not bool: fail('INVALID_PROGRAM','float unary contract')
+            if not node['negative']: return value,t
+            out=ident();region.append({'op':'f64Neg','id':out,'value':value});return out,t
         if k=='castInteger':
             value,kind=expression(node['value'],region,scope,depth+1)
             if t not in ('i32','i64','u8','u16','u32','u64') or kind not in ('i32','i64','u8','u16','u32','u64'): fail('INVALID_PROGRAM','integer cast contract')
@@ -343,6 +357,12 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
                 blocks.sort(key=lambda x:x['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
             right,rt=expression(node['right'],region,scope,depth+1)
             if lt!=rt: fail('INVALID_PROGRAM','Scalar operand types')
+            if lt=='f64':
+                operation={'add':'f64Add','sub':'f64Sub','mul':'f64Mul','div':'f64DivIEEE','eq':'f64Eq','ne':'f64Eq','lt':'f64Lt','le':'f64Le','gt':'f64Gt','ge':'f64Ge'}.get(op)
+                if operation is None or t!=('bool' if op in ('eq','ne','lt','le','gt','ge') else 'f64'): fail('UNSUPPORTED_FEATURE','Scalar float operation')
+                out=ident();region.append({'op':operation,'id':out,'left':left,'right':right})
+                if op=='ne': inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+                return out,t
             if lt in ('u8','u16','u32','u64'):
                 if op in ('bitAnd','bitOr','bitXor','bitAndNot'):
                     if t!=lt: fail('INVALID_PROGRAM','unsigned bitwise result')

@@ -10,6 +10,7 @@ import (
     "go/token"
     "go/types"
     "io"
+    "math"
     "os"
     "path"
     "strings"
@@ -33,7 +34,7 @@ func kind(t types.Type) string {
         }
     }
     if slice,ok:=t.(*types.Slice); ok { element:=kind(slice.Elem()); if element!="i32" && element!="i64" && element!="u8" && element!="u16" && element!="u32" && element!="u64" && element!="bool" && element!="bytes" { reject() }; return "slice:"+element }
-    switch { case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Uint8]): return "u8"; case types.Identical(t,types.Typ[types.Uint16]): return "u16"; case types.Identical(t,types.Typ[types.Uint32]): return "u32"; case types.Identical(t,types.Typ[types.Uint64]): return "u64"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
+    switch { case types.Identical(t,types.Typ[types.Float64]) || types.Identical(t,types.Typ[types.UntypedFloat]): return "f64"; case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Uint8]): return "u8"; case types.Identical(t,types.Typ[types.Uint16]): return "u16"; case types.Identical(t,types.Typ[types.Uint32]): return "u32"; case types.Identical(t,types.Typ[types.Uint64]): return "u64"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
 }
 // Address-taken struct locals keep a stable P heap cell across assignments.
 func (e *extractor) selfAppend(obj types.Object,x ast.Expr) int {
@@ -114,6 +115,7 @@ func zeroValue(t types.Type) map[string]any {
         return map[string]any{"kind":"structNew","type":k,"fields":fields,"fieldOrder":order}
     }
     if strings.HasPrefix(k,"slice:") { return map[string]any{"kind":"sliceNil","type":k} }
+    if k=="f64" { return map[string]any{"kind":"literal","type":k,"bits":"0000000000000000"} }
     if k=="bool" { return map[string]any{"kind":"literal","type":k,"value":false} }
     if k=="bytes" { return map[string]any{"kind":"literal","type":k,"value":[]int{}} }
     if k=="i32" || k=="i64" || k=="u8" || k=="u16" || k=="u32" || k=="u64" { return map[string]any{"kind":"literal","type":k,"value":"0"} }
@@ -124,6 +126,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
     if p,ok:=x.(*ast.ParenExpr); ok { return e.expr(p.X,depth+1) }
     t:=kind(e.info.TypeOf(x)); tv:=e.info.Types[x]
     if tv.Value!=nil {
+        if t=="f64" { value,_:=constant.Float64Val(tv.Value);if math.IsInf(value,0) || math.IsNaN(value) { reject() };return map[string]any{"kind":"literal","type":t,"bits":fmt.Sprintf("%016x",math.Float64bits(value))} }
         if t=="bool" { return map[string]any{"kind":"literal","type":t,"value":constant.BoolVal(tv.Value)} }
         if t=="bytes" { data:=[]int{}; for _,b:=range []byte(constant.StringVal(tv.Value)) { data=append(data,int(b)) }; return map[string]any{"kind":"literal","type":t,"value":data} }
         if t=="u8" || t=="u16" || t=="u32" || t=="u64" { value,ok:=constant.Uint64Val(tv.Value);if !ok { reject() };return map[string]any{"kind":"literal","type":t,"value":fmt.Sprint(value)} }
@@ -168,6 +171,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
             switch operand:=n.X.(type) { case *ast.CompositeLit: case *ast.Ident: if !e.frozen[e.info.Uses[operand]] { reject() };if _,ok:=e.vars[e.info.Uses[operand]];!ok { reject() };default: reject() }
             value:=e.expr(n.X,depth+1);if value["type"]!=strings.TrimPrefix(t,"ptr:") { reject() };return map[string]any{"kind":"addressStruct","type":t,"value":value}
         }
+        if t=="f64" && (n.Op==token.SUB || n.Op==token.ADD) { return map[string]any{"kind":"floatUnary","type":t,"negative":n.Op==token.SUB,"value":e.expr(n.X,depth+1)} }
         if n.Op==token.XOR && (t=="i32" || t=="i64" || t=="u8" || t=="u16" || t=="u32" || t=="u64") { return map[string]any{"kind":"bitNot","type":t,"value":e.expr(n.X,depth+1)} }
         if n.Op!=token.NOT || t!="bool" { reject() }; return map[string]any{"kind":"not","type":t,"value":e.expr(n.X,depth+1)}
     case *ast.BinaryExpr:
@@ -190,6 +194,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         return map[string]any{"kind":"binary","type":t,"op":op,"left":a,"right":b}
     case *ast.CallExpr:
         if info,ok:=e.info.Types[n.Fun];ok && info.IsType() {
+            if t=="f64" && len(n.Args)==1 && !n.Ellipsis.IsValid() { value:=e.expr(n.Args[0],depth+1);v,ok:=value["type"].(string);if !ok || (v!="i32" && v!="i64" && v!="u8" && v!="u16" && v!="u32" && v!="u64" && v!="f64") { reject() };return map[string]any{"kind":"castFloat","type":t,"value":value} }
             if len(n.Args)!=1 || n.Ellipsis.IsValid() || (t!="i32" && t!="i64" && t!="u8" && t!="u16" && t!="u32" && t!="u64") { reject() }
             value:=e.expr(n.Args[0],depth+1);v,ok:=value["type"].(string);if !ok || (v!="i32" && v!="i64" && v!="u8" && v!="u16" && v!="u32" && v!="u64") { reject() }
             return map[string]any{"kind":"castInteger","type":t,"value":value}
