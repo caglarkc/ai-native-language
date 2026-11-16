@@ -4596,3 +4596,5 @@ PHP source now generates Date builtin function name and length descriptors, incl
 Lua source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; parsing, local-variable limits, execution and other target metadata remain unverified or incomplete.
 
 R source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; parsing, execution and other target metadata remain unverified or incomplete.
+
+C/C++ generated heaps now materialize Date builtin name/length descriptors including UTC setter arities, alias names, static methods and constructor linkage when the constructor runtime is emitted. Generated C and C++ heaps compiled and passed setter/constructor length smokes; AMD64 assembly was generated but not executed. Constructor metadata remains explicitly unsupported when the constructor runtime was not emitted; broader source behavior remains incomplete.
