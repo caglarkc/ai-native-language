@@ -281,8 +281,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if binding.get('kind')!='dynamic' or not isinstance(flag,str) or not flag: fail('INVALID_FORMAT','JavaScript lexical binding')
                     ready=ident();missing=ident();region.extend([{'op':'globalLoad','id':ready,'name':flag,'type':{'kind':'bool'}},{'op':'not','id':missing,'value':ready},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]}])
                 out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':{'kind':binding['kind']}});return out,binding['kind']
-            if node['name']=='globalThis' and node['name'] not in scope and unshadowed_builtin('globalThis',scope):
-                obj=ident();key=ident();present=ident();missing=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':list(map(ord,'globalThis'))},{'op':'jsObjectHas','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]},{'op':'jsObjectGet','id':out,'object':obj,'key':key}]);return out,'dynamic'
+            if node['name'] in ('globalThis','NaN','Infinity') and node['name'] not in scope and unshadowed_builtin(node['name'],scope):
+                obj=ident();key=ident();present=ident();missing=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':list(map(ord,node['name']))},{'op':'jsObjectHas','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]},{'op':'jsObjectGet','id':out,'object':obj,'key':key}]);return out,'dynamic'
             if node['name']=='undefined' and node['name'] not in scope and unshadowed_builtin('undefined',scope):
                 out=ident();region.append({'op':'jsUndefined','id':out});return out,'dynamic'
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','JavaScript variable')

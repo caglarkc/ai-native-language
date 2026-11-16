@@ -145,6 +145,9 @@ class SharedProject:
         self.heap.js_object_define_data_descriptor(value.value,Text.from_string('globalThis'),value,True,False,True)
         from .values_v02 import DynamicValue
         self.heap.js_object_define_data_descriptor(value.value,Text.from_string('undefined'),DynamicValue(Type('jsundefined'),None),False,False,False)
+        from .values_v02 import Float64
+        for name,bits in (('NaN',0x7ff8000000000000),('Infinity',0x7ff0000000000000)):
+            self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),DynamicValue(Type('f64'),Float64(bits)),False,False,False)
         self.configure_javascript_global_this(value)
         return value
     def new_javascript_symbol(self,description=None):

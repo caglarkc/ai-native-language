@@ -36,7 +36,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
     functions=[];declarations=[];steps=[];names=set();lexical={};strict=False;directive=True
     def register_var(decl):
         target=decl.get('id',{});name=target.get('name')
-        if target.get('type')!='Identifier' or not isinstance(name,str) or name in ('globalThis','undefined','Object','Symbol','Reflect'):
+        if target.get('type')!='Identifier' or not isinstance(name,str) or name in ('globalThis','undefined','NaN','Infinity','Object','Symbol','Reflect'):
             fail('UNSUPPORTED_FEATURE','JavaScript script global name')
         if name in lexical: fail('CONFLICT','JavaScript script global lexical binding')
         names.add(name)
@@ -90,7 +90,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         declaration_kind=item['kind']
         for decl in item.get('declarations',[]):
             target=decl.get('id',{});name=target.get('name')
-            if target.get('type')!='Identifier' or not isinstance(name,str) or name in ('globalThis','undefined','Object','Symbol','Reflect'):
+            if target.get('type')!='Identifier' or not isinstance(name,str) or name in ('globalThis','undefined','NaN','Infinity','Object','Symbol','Reflect'):
                 fail('UNSUPPORTED_FEATURE','JavaScript script global name')
             if declaration_kind=='var':
                 if name in lexical: fail('CONFLICT','JavaScript script global lexical binding')
