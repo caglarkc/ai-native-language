@@ -2311,3 +2311,5 @@ Lua source generation now dispatches dynamic property keys to text or symbol ope
 R source generation now dispatches dynamic property keys to text or symbol operations, including callable accessors. A dynamic-symbol accessor example generated source; R parsing and execution remain unverified because its runtime was unavailable. Broader Symbol semantics and shared ABI remain open.
 
 Rust source generation now dispatches dynamic property keys to text or symbol operations, including callable accessors; get/set callbacks run outside mutable heap borrows. A dynamic-symbol accessor program generated source, but rustc was unavailable and borrow checking, compilation and execution remain unverified. Generic operations with try explicitly reject due to the existing error channel. Broader Symbol semantics and shared ABI remain open.
+
+The dynamic-symbol inherited-accessor example also generated AMD64 assembly via the C lowering. The assembly was not linked or executed; dynamic-key source generation alone does not establish full target or Symbol support.
