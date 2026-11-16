@@ -102,7 +102,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 fail('UNSUPPORTED_FEATURE','JavaScript mutable intrinsic binding requires realm lookup')
             if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='Object' and global_bindings.get('Object',{}).get('scriptIntrinsic'):
                 prop=item.get('property',{});name=prop.get('value') if item.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not item.get('computed') and prop.get('type')=='Identifier' else None
-                if isinstance(name,str) and name in {'entries','freeze','fromEntries','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','groupBy','isFrozen','isSealed','seal','values'}:
+                if isinstance(name,str) and name in {'freeze','fromEntries','getOwnPropertyDescriptors','groupBy','isFrozen','isSealed','seal'}:
                     fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
@@ -1770,7 +1770,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if item.get('type')=='BinaryExpression' and item.get('operator')=='in' and item.get('right',{}).get('type')=='Identifier': dynamic_names.add(item['right']['name'])
             if item.get('type')=='CallExpression':
                 callee=item.get('callee',{});base=callee.get('object',{});prop=callee.get('property',{})
-                if callee.get('type')=='MemberExpression' and base.get('type')=='Identifier' and base.get('name')=='Object' and prop.get('name') in ('create','getPrototypeOf','setPrototypeOf','hasOwn','assign','keys'):
+                if callee.get('type')=='MemberExpression' and base.get('type')=='Identifier' and base.get('name')=='Object' and prop.get('name') in ('create','getPrototypeOf','setPrototypeOf','hasOwn','assign','keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols'):
                     dynamic_names.update(arg['name'] for arg in item.get('arguments',[]) if arg.get('type')=='Identifier')
                 if callee.get('type')=='MemberExpression' and base.get('type')=='Identifier' and base.get('name')=='Reflect':
                     dynamic_names.update(arg['name'] for arg in item.get('arguments',[]) if arg.get('type')=='Identifier')
