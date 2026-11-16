@@ -2899,3 +2899,5 @@ Ruby now emits callable own-property backing and modeled function-property reads
 Dart now emits callable own-property backing and modeled reads; analysis reported warnings but no errors, and a generated project executed prototype.constructor identity successfully. General Function.prototype, accessors and constructor calls remain open.
 
 Swift now emits callable own-property backing and modeled reads; a generated project compiled and returned true for prototype.constructor identity. Ruby, Dart and Swift sloppy function receivers now retain callable identity instead of primitive boxing. General Function.prototype inheritance, function accessor descriptors and constructor calls remain open.
+
+Kotlin and C# now generate callable own-property backing and modeled reads, including sloppy function receiver preservation. Basic sources generated, but local compilers were unavailable, so syntax, shared execution and runtime behavior remain unverified. Function.prototype inheritance and constructor semantics remain open.
