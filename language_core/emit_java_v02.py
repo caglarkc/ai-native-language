@@ -30,7 +30,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=True,allow_binary32=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (x['type']['kind']=='ref' and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
@@ -678,7 +678,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
                 lines.append('      if (d.tag.equals('+java_string(repr(Type('jsobject')))+') || d.tag.equals('+java_string(repr(Type('jsfunction')))+') || d.tag.equals('+java_string(repr(Type('jssymbol')))+')) { heap.jsKind(d); return d; }')
                 lines.append('      if (d.tag.equals('+java_string(repr(Type('text')))+')) { if(!(d.value instanceof String)) throw new IllegalArgumentException("invalid text global"); return d; }')
                 lines.append('      Dynamic checked=_dynamicCheck(d); if(checked.value instanceof Obj o && o.owner!=heap) throw new IllegalArgumentException("foreign dynamic object"); if(checked.value instanceof Arr a && a.owner!=heap) throw new IllegalArgumentException("foreign dynamic array"); if(checked.value instanceof Dict dct && dct.owner!=heap) throw new IllegalArgumentException("foreign dynamic dictionary"); return checked;')
-            elif kind=='f64': lines.append('      if (!(value instanceof F64)) throw new IllegalArgumentException("invalid global value"); return value;')
+            elif kind=='f64':
+                check=' if (_f64RoundF32(x).bits()!=x.bits()) throw new IllegalArgumentException("binary32 global constraint");' if declaration.get('constraint')=='binary32' else ''
+                lines.append('      if (!(value instanceof F64 x)) throw new IllegalArgumentException("invalid global value");'+check+' return x;')
             elif kind=='bigint':
                 unsigned=declaration.get('constraint','');check=' if (b.signum()<0 || b.bitLength()>'+unsigned[10:]+') throw new IllegalArgumentException("unsigned global constraint");' if unsigned.startswith('unsigned:') else ''
                 lines.append('      if (!(value instanceof java.math.BigInteger b)) throw new IllegalArgumentException("invalid global value");'+check+' return _big(b);')
