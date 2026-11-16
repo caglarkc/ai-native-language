@@ -921,7 +921,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     guard=case.guard
                     if guard is not None: only_bool=False
                     pattern=case.pattern
-                    capture=None
+                    capture=None;after_match=False
+                    if isinstance(pattern,ast.MatchAs) and pattern.pattern is not None and pattern.name is not None:
+                        capture=pattern.name;pattern=pattern.pattern;after_match=True;only_bool=False
+                        if capture in global_bindings or isinstance(pattern,ast.MatchOr): fail('UNSUPPORTED_FEATURE','Python compound capture')
                     if isinstance(pattern,ast.MatchAs) and pattern.pattern is None:
                         capture=pattern.name
                         if guard is None:
@@ -941,14 +944,17 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         elif part=='guardCapture': condition={'synthetic':'pythonMatchGuardOnly','guard':guard}
                         elif isinstance(part,ast.MatchSingleton) and type(part.value) is bool:
                             if guard is None: bool_patterns.add(part.value)
-                            condition={'synthetic':'pythonMatchBool','name':name,'value':part.value,'guard':guard}
+                            condition={'synthetic':'pythonMatchBool','name':name,'value':part.value,'guard':None if after_match else guard}
                         elif isinstance(part,ast.MatchValue) and (isinstance(part.value,ast.Constant) and type(part.value.value) is int or isinstance(part.value,ast.UnaryOp) and isinstance(part.value.op,ast.USub) and isinstance(part.value.operand,ast.Constant) and type(part.value.operand.value) is int):
-                            only_bool=False;condition={'synthetic':'pythonMatchInt','name':name,'value':part.value,'guard':guard}
+                            only_bool=False;condition={'synthetic':'pythonMatchInt','name':name,'value':part.value,'guard':None if after_match else guard}
                         elif isinstance(part,ast.MatchValue) and isinstance(part.value,ast.Constant) and isinstance(part.value.value,str):
-                            only_bool=False;condition={'synthetic':'pythonMatchText','name':name,'value':part.value,'guard':guard}
+                            only_bool=False;condition={'synthetic':'pythonMatchText','name':name,'value':part.value,'guard':None if after_match else guard}
                         else: fail('UNSUPPORTED_FEATURE','Python match pattern')
                         record={'condition':condition,'body':body if position+1==len(patterns) else {'kind':'sequence','items':[]}}
                         if part=='guardCapture': record['prelude']={'kind':'local','synthetic':'pythonMatchCapture','name':capture,'subject':name,'existingOnly':True}
+                        if after_match:
+                            record['afterMatch']={'kind':'local','synthetic':'pythonMatchCapture','name':capture,'subject':name,'existingOnly':True}
+                            if guard is not None: record['guard']={'synthetic':'pythonMatchGuardOnly','guard':guard}
                         cases.append(record)
                 operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}
                 exhaustive=not wildcard and only_bool and bool_patterns=={True,False}
