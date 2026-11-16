@@ -3782,3 +3782,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift shared-project source generation now includes unsigned slice global nil/literal initialization, nominal heap ownership and full-capacity validation, claimed header/backing mutation guards, and bigint host array/global handles. Generated source passed `swiftc -frontend -parse`; type checking and execution were not performed because the Swift BigInt module is unavailable locally. Generated behavior, concurrency, retained restrictions and resource/event parity remain unverified; standalone emission still rejects this contract.
 
 - A local Tree-sitter syntax parse of the generated C# unsigned-slice example reported no syntax errors; it does not type-check or execute the program. The Kotlin parser marked the generated file as an error at the outer object, so Kotlin syntax remains unconfirmed (as does whether this is a grammar limitation).
+
+- The same Kotlin parser also flags a small generated scalar-global project at the outer object, so the unsigned-slice parse failure is not specific evidence of a new syntax error; neither source is compiler-validated.
