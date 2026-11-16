@@ -579,6 +579,19 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             line=line.replace('label=boxed ? labels[this.jsValue(boxed)[0]] : labels[rk]','label=object?.argumentsExotic ? "Arguments" : object && Object.hasOwn(object,"dateTime") ? "Date" : boxed ? labels[this.jsValue(boxed)[0]] : labels[rk]',1)
             lines[i]=line;date_builtin_inserted=True
     if not date_builtin_inserted: fail('INVALID_PROGRAM','JavaScript Date builtin insertion')
+    for i,line in enumerate(lines):
+        if 'jsIntrinsicCallable(name)' in line:
+            line=line.replace('["Object","Symbol"].includes(name)', '["Object","Symbol","Object.defineProperty"].includes(name)')
+        if 'jsFunctionOwnBacking(functionValue)' in line:
+            line=line.replace('"global.Date.parse":["parse",1]', '"global.Object":["Object",1],"global.Object.defineProperty":["defineProperty",3],"global.Date.parse":["parse",1]')
+            marker='if(f.name==="ThrowTypeError") jsObjects.get(backing).extensible=false;'
+            setup='if(f.name==="global.Object") { const text=s=>Array.from(s,c=>c.charCodeAt(0)); this.jsObjectDefineDataDescriptor(backing,text("prototype"),_dynamic('+q(repr(Type('jsobject')))+',this.jsObjectDefaultPrototype()),false,false,false); this.jsObjectDefineDataDescriptor(backing,text("defineProperty"),this.jsIntrinsicCallable("Object.defineProperty"),true,false,true); } '
+            line=line.replace(marker,setup+marker,1)
+        if 'jsCallBuiltin(fn,receiver,args)' in line:
+            marker='if(f.name==="global.Reflect.apply")'
+            setup='if(f.name==="global.Object.defineProperty") { const result=this.jsCallBuiltin(this.jsIntrinsicCallable("Reflect.defineProperty"),undef(),args); if(result.value!==true) throw new VMThrow("javascript.TypeError"); return args[0]; } '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     if global_manifest is not None:
         for i,line in enumerate(lines):
             if line.startswith('  function _dictValue('): lines[i]=line.replace('else if(kind==="bigint")', 'else if(kind==="dynamic") return _globalValue(value,{kind:"dynamic"}); else if(kind==="bigint")')
