@@ -1884,13 +1884,14 @@ class Heap:
         self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') not in (None,'Date','Array','String','Iterator','ArrayIterator','StringIterator'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') not in (None,'Date','Function','Array','String','Iterator','ArrayIterator','StringIterator'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             value=obj['iterator_symbol']
             if value is not None:
                 self._log(('js_iterator_symbol_get',ref.object_id))
                 if isinstance(value,JSForwardAccessor):
                     if value.getter is None: return DynamicValue(Type('jsundefined'),None)
-                    if isinstance(value.getter,(JSReceiverCallableAccessor,JSFunctionAccessor)): return value.getter.invoke(self,DynamicValue(Type('jsobject'),ref))
+                    if isinstance(value.getter,(JSReceiverCallableAccessor,JSFunctionAccessor)): return value.getter.invoke(self,self._js_function_backing_values.get(ref,DynamicValue(Type('jsobject'),ref)))
+                    if ref in self._js_function_backing_values: fail('UNSUPPORTED_FEATURE','legacy accessor function receiver')
                     if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                     return value.getter.invoke(ref)
                 return value
