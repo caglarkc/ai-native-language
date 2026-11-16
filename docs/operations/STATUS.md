@@ -4322,3 +4322,5 @@ Kotlin shared Date constructor source now includes `Date.UTC`; a shared source w
 C# shared Date constructor source now includes `Date.UTC`; a shared source was generated. Compilation, runtime behavior and coercion edge cases remain unverified because the C# compiler/runtime is unavailable.
 
 Swift shared Date constructor source now includes `Date.UTC`; the generated shared source passed Swift syntax parsing. Type checking and execution remain unverified because the required BigInt module is unavailable.
+
+PHP and Lua shared Date constructor sources now include `Date.UTC`, converting arguments before bounded arbitrary-precision calendar arithmetic. Shared source generation succeeded for both. Neither runtime is available locally; PHP GMP and Lua bint behavior, syntax and execution remain unverified. Lua requires bint and retains explicit rejection if unavailable.
