@@ -10,7 +10,7 @@ from .import_javascript_graph_v02 import import_javascript_graph
 
 
 def import_typescript_graph(manifest,sources,*,program_id=None,node=None,_collection=False):
-    required={'format','entryModule','entry','sources'};optional={'runtimeInitialization','runtimeRoot','numberProfile','numericCoercion'}
+    required={'format','entryModule','entry','sources'};optional={'runtimeInitialization','runtimeRoot','numberProfile','numericCoercion','dateProfile','effectManifest'}
     if not isinstance(manifest,dict) or not required<=set(manifest) or set(manifest)-required-optional or manifest['format']!='0.1': fail('INVALID_FORMAT','TypeScript graph manifest')
     numeric_coercion=manifest.get('numericCoercion','closed')
     if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','TypeScript numeric coercion profile')
@@ -47,7 +47,7 @@ def import_typescript_graph(manifest,sources,*,program_id=None,node=None,_collec
     transformed={'format':'0.1','entryModule':manifest['entryModule'],'entry':manifest['entry'],'sources':[{'path':p,'sha256':hashlib.sha256(js[p]).hexdigest()} for p in names],'signatures':signatures}
     if number_profile=='f64': transformed['numberProfile']='f64'
     if numeric_coercion=='extended': transformed['numericCoercion']='extended'
-    for key in ('runtimeInitialization','runtimeRoot'):
+    for key in ('runtimeInitialization','runtimeRoot','dateProfile','effectManifest'):
         if key in manifest: transformed[key]=manifest[key]
     result=import_javascript_graph(transformed,js,program_id=program_id,node=executable,_collection=_collection);result['sourceManifestHash']=hashlib.sha256(canonical(manifest)).hexdigest();return result
 
