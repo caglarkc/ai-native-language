@@ -8,7 +8,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
+def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -22,7 +22,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
-    reject_dynamic_inputs(instructions)
+    if not _project_dynamic: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Dart address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
@@ -606,7 +606,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             upper='65535' if kind=='text' else '255' if kind=='bytes' else '1114111'
             lines.append('  if ('+arg+'!=null && ('+arg+'.length>1000000 || '+arg+'.any((x) => x<0 || x>'+upper+'))) throw ArgumentError("invalid input");')
             lines.append('  if ('+arg+'!=null) '+arg+'=List<int>.unmodifiable('+arg+');')
-    if global_manifest is not None: lines.append('  if(projectState.contract!='+text(contract)+') throw ArgumentError("invalid project state"); _state=projectState; _heap=projectState.heap; _heap.jsRealmUsed=true; final eventStart=_heap.events.length;')
+    if global_manifest is not None: lines.append('  if(projectState.contract!='+text(contract)+') throw ArgumentError("invalid project state"); _state=projectState; _heap=projectState.heap; final eventStart=_heap.events.length;')
     else: lines.append('  _heap=Heap();')
     for op in inputs:
         if op['type'].kind=='ref':
@@ -621,6 +621,10 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     for op in inputs:
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('  if('+ (arg+'!=null && (' if op['type'].nullable else '(')+'!identical('+arg+'._owner,_heap) || !identical('+arg+'._value.owner,_heap) || !_heap._addresses.contains('+arg+'._value) || '+arg+'._value.kind!='+text(op['type'].element.kind)+')) throw ArgumentError("invalid address handle");')
+    if _project_dynamic:
+        for op in inputs:
+            if op['type'].kind=='dynamic': lines.append('  '+v(op['id'])+'=_jsHostValue(projectState,'+v(op['id'])+');')
+    if global_manifest is not None: lines.append('  _heap.jsRealmUsed=true;')
     if effect_manifest is not None: lines.append('  final previousEffects=_heap.effects; _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     if _owned_aggregate:
         roots=[v(op['id'])+'?._value' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]

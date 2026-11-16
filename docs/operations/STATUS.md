@@ -3360,3 +3360,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby paylaşılan projede dinamik girişler mevcut proje sözleşmesi ve heap üzerinden doğrulanır; temel script nesne kimliği ve foreign heap reddi kontrolü geçti. Bağımsız Ruby girişlerinde dinamik ABI halen açıkça reddedilir; kapsamlı doğrulama yapılmadı.
 
 - Java, Go ve Ruby ortak proje girişlerinde realm kullanım işareti, host giriş doğrulamasından sonraya taşındı; geçersiz giriş tek başına realm yapılandırmasını kilitlemez. Üç proje üretimi ve Ruby temel çalışması kontrol edildi; daha geniş durum geçişleri doğrulanmadı.
+
+- Dart ortak proje dinamik girişleri var olan host değer ve heap denetiminden geçirilir, realm işareti doğrulama sonrasına alınır. Script nesne kimliği ve foreign heap reddi temel Dart çalışmasında geçti; bağımsız üretimde dinamik girişler açıkça reddedilir ve kapsamlı doğrulama yapılmadı.

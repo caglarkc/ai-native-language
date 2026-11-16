@@ -26,7 +26,7 @@ def emit_dart_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_dart(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph);marker='class Program { late Heap _heap;'
+            source=emit_dart(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True);marker='class Program { late Heap _heap;'
             if source.count(marker)!=1: fail('INVALID_PROGRAM','Dart emitter layout')
             head,tail=source.split(marker,1)
             if prefix is None: prefix=head
@@ -36,7 +36,7 @@ def emit_dart_project(collection):
             if position<0: fail('INVALID_PROGRAM','Dart wrapper layout')
             tail=tail[:position]+tail[position:].replace(wrapper,'\nMap<String,Object?> '+public+'(',1).replace('=> Program().run(', '=> '+klass+'().run(',1)
             if guard_lifecycle and module['name']+'::'+entry['name'] not in internal_entries:
-                marker='_state=projectState; _heap=projectState.heap; _heap.jsRealmUsed=true;'
+                marker='_state=projectState; _heap=projectState.heap;'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','Dart project lifecycle layout')
                 tail=tail.replace(marker,'if(projectState.initializationState!=0) throw StateError("CONFLICT: project initialization unavailable"); '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
