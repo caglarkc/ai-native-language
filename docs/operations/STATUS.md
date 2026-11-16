@@ -4452,3 +4452,5 @@ Dart Date.prototype now generates prototype replacement, modeled enumerable stri
 C/C++ Date.prototype now generates prototype replacement, modeled enumerable string-key and Symbol property/own-symbol enumeration paths. Shared Reflect.setPrototypeOf/getPrototypeOf examples compiled and ran in C and C++; AMD64 assembly was generated only. Symbol operations, full own-string enumeration and broader descriptor/accessor cases remain unverified or guarded.
 
 Swift source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source passed syntax parsing only; compilation, execution and Symbol/descriptor behavior remain unverified, and full own-string enumeration remains guarded.
+
+Kotlin source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source generation succeeded; parser, compiler, execution and Symbol/descriptor behavior remain unverified. Full own-string enumeration remains guarded.
