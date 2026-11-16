@@ -2953,3 +2953,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Dart and Swift Reflect.defineProperty now separate descriptor conversion from application, returning false only for incompatible updates; function descriptor objects remain unsupported. One generated project smoke passed on each target; comprehensive tests are deferred.
 
 - Kotlin Reflect.defineProperty source generation now separates descriptor conversion and application; function descriptor objects remain unsupported. Only source generation was checked; Kotlin compilation and comprehensive tests are deferred.
+
+- C# Reflect.defineProperty source generation now separates descriptor conversion and application; function descriptor objects remain unsupported. Only source generation was checked; C# compilation and comprehensive tests are deferred.
