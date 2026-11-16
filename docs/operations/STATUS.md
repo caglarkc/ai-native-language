@@ -4486,3 +4486,5 @@ Ruby generated heaps now synthesize Date prototype own string names and preserve
 Dart generated heaps now synthesize Date prototype own string names and preserve modeled deletion/reinsertion order. A generated Dart runtime ran a basic initial-name and delete/reinsert smoke. Unmodeled standard methods/descriptors remain guarded; other target implementations are incomplete.
 
 Swift source now generates Date prototype own string names and modeled deletion/reinsertion ordering; generated Swift passed syntax parsing only. Type checking, execution, source integration and unmodeled descriptors remain unverified or guarded.
+
+C# source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; no C# compiler or runtime verification is claimed, and unmodeled descriptor access remains guarded.
