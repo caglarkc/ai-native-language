@@ -8,13 +8,24 @@ from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
 
-def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _sealed_dynamic=False):
+def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _sealed_dynamic=False, _allow_extra_effects=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if type(_sealed_dynamic) is not bool or _sealed_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or effect_manifest is not None): fail('INVALID_FORMAT','Lua sealed dynamic options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
-        validate_effect_manifest(program,effect_manifest)
+        if _allow_extra_effects:
+            if not isinstance(effect_manifest,dict) or not isinstance(effect_manifest.get('effects'),list): fail('INVALID_FORMAT','effect manifest')
+            used=set();pending=[program['instructions']]
+            while pending:
+                node=pending.pop()
+                if isinstance(node,dict):
+                    if node.get('op')=='effectCall': used.add(node['symbol'])
+                    pending.extend(node.values())
+                elif isinstance(node,list): pending.extend(node)
+            selected={'format':effect_manifest.get('format'),'effects':[item for item in effect_manifest['effects'] if isinstance(item,dict) and item.get('symbol') in used]}
+            validate_effect_manifest(program,selected)
+        else: validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
@@ -45,7 +56,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         import hashlib
         from .codec import canonical
         graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-        if effect_manifest is not None: fail('UNSUPPORTED_FEATURE','Lua shared effect callback context')
+        if effect_manifest is not None and has_js: fail('UNSUPPORTED_FEATURE','Lua shared JavaScript effect callback context')
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '_v'+key
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind

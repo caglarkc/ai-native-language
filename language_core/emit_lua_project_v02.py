@@ -17,6 +17,11 @@ def emit_lua_project(collection):
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);parts=[];names={};entry_inputs={};input_types={};input_specs={}
+    from .effects_v02 import project_effect_manifests
+    _,effect_union=project_effect_manifests(collection)
+    effect_manifest=effect_union if effect_union['effects'] else None
+    if effect_manifest is not None and unsigned_slice: fail('UNSUPPORTED_FEATURE','Lua sealed slice project effects')
+    if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','Lua effect initializer requires private lifecycle entries')
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -25,7 +30,7 @@ def emit_lua_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[i for i,op in enumerate(x for x in ops if x['op']=='input') if op['type'].kind=='dynamic'];input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];input_specs[module['name']+'::'+entry['name']]=[op['type'] for op in ops if op['op']=='input'];source=emit_lua(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_sealed_dynamic=unsigned_slice);
+            _,ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[i for i,op in enumerate(x for x in ops if x['op']=='input') if op['type'].kind=='dynamic'];input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];input_specs[module['name']+'::'+entry['name']]=[op['type'] for op in ops if op['op']=='input'];source=emit_lua(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_sealed_dynamic=unsigned_slice);
             if unsigned_slice:
                 marker='local _bint=require("bint")(32768)'
                 if source.count(marker)!=1: fail('INVALID_PROGRAM','Lua shared bigint runtime layout')
@@ -162,8 +167,15 @@ def emit_lua_project(collection):
     startup=[]
     for step in collection.get('initializers',[]):
         entry=names[step['module']+'::'+step['name']].removeprefix('run_')
-        startup.append('local r=_entry_'+entry+'.run(p); if r.kind~="return" then if type(r.value)=="table" then error({kind=r.value.type,payload=r.value},0) else error({kind=r.value},0) end end;')
+        bindings=',artifacts,adapters,permissions' if effect_manifest is not None else ''
+        startup.append('local r=_entry_'+entry+'.run(p'+bindings+'); if r.kind~="return" then if type(r.value)=="table" then error({kind=r.value.type,payload=r.value},0) else error({kind=r.value},0) end end;')
     first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function(realmSetup) local p=_entry_'+first+'.newProject({'+', '.join(values)+'}); _js_host_states[p]={heap=p.heap,handles=setmetatable({}, {__mode="k"}),count=0}; if realmSetup~=nil then if type(realmSetup)~="function" then error("invalid realm setup") end; realmSetup(p) end; '+ ' '.join(startup)+' return p end','newJSSymbol=newJSSymbol','jsIteratorSymbol=jsIteratorSymbol','newJSObject=newJSObject','configureJSGlobalThis=configureJSGlobalThis','bootstrapJSGlobalThis=bootstrapJSGlobalThis','jsBool=jsBool','jsText=jsText','jsGetProperty=jsGetProperty','jsHasProperty=jsHasProperty','jsSetProperty=jsSetProperty','jsDeleteProperty=jsDeleteProperty','jsReadBool=jsReadBool','jsWriteGlobal=jsWriteGlobal','jsReadGlobal=jsReadGlobal','newArray=newArray','arrayItems=arrayItems','arrayAddress=arrayAddress','fieldAddress=fieldAddress','addressRead=addressRead','addressWrite=addressWrite','addressAdvance=addressAdvance','invalidateAddress=invalidateAddress','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
+    if effect_manifest is not None and startup:
+        validation=['if type(artifacts)~="table" or type(adapters)~="table" or type(permissions)~="table" then error("invalid effect bindings") end; local ac,dc=0,0; for _ in pairs(artifacts) do ac=ac+1 end; for _ in pairs(adapters) do dc=dc+1 end; if ac~='+str(len(effect_manifest['effects']))+' or dc~='+str(len(effect_manifest['effects']))+' then error("invalid effect bindings") end; local digest=require("openssl.digest");']
+        for effect in effect_manifest['effects']:
+            symbol=lua(effect['symbol']);permission=lua(effect['permission']);digest=lua(effect['artifactSha256'])
+            validation.append('if permissions['+permission+']~=true or type(artifacts['+symbol+'])~="string" or type(adapters['+symbol+'])~="function" then error("invalid effect binding") end; local hash=digest.new("sha256"):final(artifacts['+symbol+']); hash=(hash:gsub(".",function(c) return string.format("%02x",string.byte(c)) end)); if hash~='+digest+' then error("invalid effect binding") end;')
+        fields[0]=fields[0].replace('newInitializedProject=function(realmSetup) local p=', 'newInitializedProjectWithEffects=function(artifacts,adapters,permissions,realmSetup) '+''.join(validation)+' local p=',1)
     fields.extend(['dynamicWriteGlobal=dynamicWriteGlobal','dynamicReadGlobal=dynamicReadGlobal'])
     fields.extend(['dynamicArray=dynamicArray','dynamicArrayHandle=dynamicArrayHandle','dynamicDictionary=dynamicDictionary','dynamicDictionaryHandle=dynamicDictionaryHandle'])
     private_globals=[d['name'] for d in manifest['globals'] if internal_entries and d['name'].startswith(('script::lexical::','script::lexical-init::'))]
@@ -175,5 +187,8 @@ def emit_lua_project(collection):
             target='_entry_'+public.removeprefix('run_')+'.run'
             checks=''.join(' a['+str(i+1)+']=_js_host_resolve(p,a['+str(i+1)+']);' for i in entry_inputs[key])
             lifecycle=' if _js_host_state(p).lifecycle~=0 then error("CONFLICT: project initialization unavailable") end;' if guard_lifecycle else ''
-            fields.append(public+'=function(...) local a=table.pack(...); local p=a[a.n];'+lifecycle+checks+' local r='+target+'(table.unpack(a,1,a.n)); if r.kind=="return" and type(r.value)=="table" and r.value.tag~=nil then if p.heap:collection_spec(r.value.tag) then p.heap:check_dynamic_collection(r.value) else p.heap:js_kind(r.value) end; r.value=_js_host_store(p,r.value) end; return r end')
-    return {'source':'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(fields)+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+            state_index='a.n-3' if effect_manifest is not None else 'a.n'
+            fields.append(public+'=function(...) local a=table.pack(...); local p=a['+state_index+'];'+lifecycle+checks+' local r='+target+'(table.unpack(a,1,a.n)); if r.kind=="return" and type(r.value)=="table" and r.value.tag~=nil then if p.heap:collection_spec(r.value.tag) then p.heap:check_dynamic_collection(r.value) else p.heap:js_kind(r.value) end; r.value=_js_host_store(p,r.value) end; return r end')
+    result={'source':'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(fields)+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    if effect_manifest is not None: result['effectManifest']=effect_manifest
+    return result
