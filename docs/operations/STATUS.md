@@ -2447,3 +2447,5 @@ P, Python and JavaScript/TypeScript now support Reflect get/set with a dynamic p
 Java emission now lowers explicit receiver property get/set for text and Symbol keys; a compiled Symbol example with distinct receiver set and subsequent get returned true. Receiver-aware Symbol accessor definitions, primitive Symbol prototype access and full descriptors remain unsupported or unverified.
 
 Go and Ruby emission now lower explicit receiver property get/set for text and Symbol keys; small examples setting a Symbol property on a different receiver and then reading it returned true in both. Receiver-aware Symbol accessor definitions, primitive Symbol prototype access and full descriptors remain unsupported or unverified.
+
+Dart and Swift emission now lower explicit receiver property get/set for text and Symbol keys. Small different-receiver Symbol set/get examples returned true in Dart and compiled Swift. Receiver-aware Symbol accessor definitions, primitive Symbol prototype access and full descriptors remain unsupported or unverified.
