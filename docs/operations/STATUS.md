@@ -4328,3 +4328,5 @@ PHP and Lua shared Date constructor sources now include `Date.UTC`, converting a
 R shared Date constructor source now includes `Date.UTC`, using GMP calendar arithmetic; source generation succeeded. The R parser, GMP integration and execution are not available locally and remain unverified.
 
 Rust Date constructor source now includes `Date.UTC` with numeric conversion before calendar arithmetic. A single-entry source was generated; the shared-project callback/error guard still rejects the tested source graph, and no Rust compiler is available to validate the new code.
+
+C/C++ shared Date constructors now expose `Date.UTC` with ordered numeric conversions and GMP calendar arithmetic; one shared-project example compiled and ran on both. AMD64 assembly generation succeeded after matching its freestanding GMP declarations; AMD64 execution and broader edge cases remain unverified. The implementation rejects platforms with less than 64-bit C `long`.
