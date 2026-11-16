@@ -2385,3 +2385,5 @@ JS/TS importer now lowers an explicit three-argument Reflect.get or four-argumen
 Java emission now implements text-key dynamic accessor receivers and explicit receiver get/set with strict/sloppy this handling. Compiled source examples passed strict primitive get, normal object get and sloppy primitive boxing. Symbol keys, nullish sloppy global this, intrinsic prototype mutation, full descriptors and other target lowerings remain open.
 
 Go emission now implements text-key dynamic accessor receivers and explicit receiver get/set with strict/sloppy this handling. Compiled strict primitive getter and sloppy boxing examples returned true. Symbol keys, nullish sloppy global this, intrinsic prototype mutation, general descriptors and remaining target lowerings remain open.
+
+Ruby emission now implements text-key dynamic accessor receivers and explicit receiver get/set with strict/sloppy this handling. Small strict primitive getter and sloppy boxing examples returned true. Symbol keys, nullish sloppy global this, intrinsic prototype mutation, general descriptors and remaining target lowerings remain open.
