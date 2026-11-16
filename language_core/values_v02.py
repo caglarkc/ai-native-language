@@ -498,6 +498,20 @@ class Heap:
         if kind in ('jsnull','jsundefined'): return 0
         if kind=='bool': return int(raw)
         if kind=='i32': return max(0,raw)
+        if kind=='jsobject':
+            exotic=self.js_object_get_symbol(raw,self.js_symbol_well_known('toPrimitive'))
+            exotic_kind,_=self._js_value(exotic)
+            if exotic_kind not in ('jsundefined','jsnull'):
+                if exotic_kind!='jsfunction': raise VMThrow('javascript.TypeError')
+                primitive=self.js_call(exotic,value,[DynamicValue(Type('text'),Text.from_string('number'))])
+                if self._js_value(primitive)[0] in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                return self._js_argument_length(primitive)
+            for name in ('valueOf','toString'):
+                method=self.js_object_get(raw,Text.from_string(name))
+                if self._js_value(method)[0]!='jsfunction': continue
+                primitive=self.js_call(method,value,[])
+                if self._js_value(primitive)[0] not in ('jsobject','jsfunction'): return self._js_argument_length(primitive)
+            raise VMThrow('javascript.TypeError')
         if kind=='f64': n=raw.to_float()
         elif kind=='text':
             # ECMAScript StringNumericLiteral whitespace is deliberately explicit.

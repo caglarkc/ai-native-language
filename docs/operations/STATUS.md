@@ -3009,3 +3009,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust runtime source now generates the bounded Reflect.apply array-like path; the shared callback/throw project profile still explicitly rejects the smoke example. Rust compilation and comprehensive verification are deferred.
 
 - Reflect.apply now converts primitive string lengths in P and JavaScript, including ECMAScript numeric literal forms and whitespace, within the existing resource bound. One P/Node shared-project smoke passed; object coercion and non-JavaScript target string conversion remain unsupported and broader verification is deferred.
+
+- P and JavaScript Reflect.apply length conversion now handles modeled ordinary objects through Symbol.toPrimitive or valueOf/toString, preserving getter/call order and receiver identity. One ordinary-object length smoke passed in P and Node. Function-object coercion and other targets remain unsupported; comprehensive validation is deferred.
