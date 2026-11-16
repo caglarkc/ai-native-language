@@ -294,7 +294,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
             if n.Tok!=token.ASSIGN { ops:=map[token.Token]string{token.ADD_ASSIGN:"add",token.SUB_ASSIGN:"sub",token.MUL_ASSIGN:"mul"};op,ok:=ops[n.Tok];if !ok || (fieldType!="i32" && fieldType!="i64") { reject() };value=map[string]any{"kind":"binary","type":fieldType,"op":op,"left":e.expr(index,0),"right":value} }
             return map[string]any{"kind":"arraySet","array":array,"index":offset,"value":value}
         }
-        compoundOps:=map[token.Token]string{token.ADD_ASSIGN:"add",token.SUB_ASSIGN:"sub",token.MUL_ASSIGN:"mul",token.AND_ASSIGN:"bitAnd",token.OR_ASSIGN:"bitOr",token.XOR_ASSIGN:"bitXor",token.AND_NOT_ASSIGN:"bitAndNot"}
+        compoundOps:=map[token.Token]string{token.ADD_ASSIGN:"add",token.SUB_ASSIGN:"sub",token.MUL_ASSIGN:"mul",token.QUO_ASSIGN:"div",token.REM_ASSIGN:"rem",token.AND_ASSIGN:"bitAnd",token.OR_ASSIGN:"bitOr",token.XOR_ASSIGN:"bitXor",token.AND_NOT_ASSIGN:"bitAndNot"}
         if op,ok:=compoundOps[n.Tok];ok {
             var obj types.Object
             switch target:=n.Lhs[0].(type) { case *ast.Ident: obj=e.info.Uses[target]; case *ast.SelectorExpr: obj=e.info.Uses[target.Sel]; default: reject() }
@@ -326,7 +326,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
             return map[string]any{"kind":"arraySet","array":array,"index":offset,"value":value}
         }
         id,ok:=n.X.(*ast.Ident); if !ok || (n.Tok!=token.INC && n.Tok!=token.DEC) { reject() }
-        obj:=e.info.Uses[id]; if obj==nil { reject() }; t:=kind(obj.Type()); if t!="i32" && t!="i64" { reject() }
+        obj:=e.info.Uses[id]; if obj==nil { reject() }; t:=kind(obj.Type()); if t!="i32" && t!="i64" && t!="u32" && t!="u64" { reject() }
         value:=map[string]any{"kind":"binary","type":t,"op":op,"left":e.expr(id,0),"right":map[string]any{"kind":"literal","type":t,"value":"1"}}
         if name,ok:=e.vars[obj]; ok { return map[string]any{"kind":"local","name":name,"type":t,"new":false,"value":value} }
         if name,ok:=e.globals[obj]; ok { return map[string]any{"kind":"globalSet","name":name,"type":t,"value":value} }
