@@ -2,7 +2,7 @@
 import re
 import secrets
 from .codec import fail
-from .bitwise_lower_v02 import bit_not, bit_binary
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
@@ -208,6 +208,11 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             value,kind=expression(node['value'],region,scope,depth+1)
             if not kind.startswith('slice:'): fail('INVALID_PROGRAM','Scalar capacity operand')
             out=ident();region.append({'op':'load','id':out,'object':value,'field':'capacity'});return out,'i32'
+        if k=='shiftConst':
+            value,kind=expression(node['value'],region,scope,depth+1);count=node.get('count');mode=node.get('mode')
+            if kind!=t or kind not in ('i32','i64') or type(count) is not int or not 0<=count<=(32 if kind=='i32' else 64) or mode not in ('left','right'): fail('INVALID_PROGRAM','Scalar shift contract')
+            count_id=ident();region.append({'op':'const','id':count_id,'type':{'kind':'i32'},'value':str(count)})
+            return bit_shift(region,ident,value,count_id,kind,mode),kind
         if k=='bitNot':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!=t: fail('INVALID_PROGRAM','Scalar bitwise type')

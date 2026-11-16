@@ -76,6 +76,11 @@ Map<String,Object?> expression(Expression expr,Map<Object,String> vars,Map<Objec
   }
   if(expr is BinaryExpression) {
     final operator=expr.operator.lexeme;
+    if(operator=='<<' || operator=='>>') {
+      final right=expr.rightOperand;if(type!='i64' || right is! IntegerLiteral || right.value==null || right.value!<0) reject();
+      final left=expression(expr.leftOperand,vars,functions,depth+1);if(left['type']!='i64') reject();
+      final n=right.value!;return {'kind':'shiftConst','type':'i64','value':left,'count':n>64?64:n,'mode':operator=='<<'?'left':'right'};
+    }
     const ops={'+':'add','-':'sub','*':'mul','==':'eq','!=':'ne','<':'lt','>':'gt','<=':'le','>=':'ge','&&':'and','||':'or','&':'bitAnd','|':'bitOr','^':'bitXor'};
     final op=ops[operator]; if(op==null || (expr.element==null && operator!='&&' && operator!='||')) reject();
     final left=expression(expr.leftOperand,vars,functions,depth+1), right=expression(expr.rightOperand,vars,functions,depth+1);
