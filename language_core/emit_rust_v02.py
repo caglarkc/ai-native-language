@@ -32,7 +32,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project,allow_binary32=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Rust shared global type')
     import json
@@ -653,6 +653,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='bigint':
                 unsigned=declaration.get('constraint','');bound=' && x>=&num_bigint::BigInt::from(0) && x<&(num_bigint::BigInt::from(1u8) << '+unsigned[10:]+'usize)' if unsigned.startswith('unsigned:') else ''
                 check='matches!(value,Value::Bigint(x) if x.to_string().trim_start_matches("-").len()<=4096'+bound+')'
+            elif kind=='f64' and declaration.get('constraint')=='binary32': check='matches!(value,Value::F64(x) if _f64_round_f32(*x)==*x)'
             elif kind in ('bool','i32','i64','f64'): pattern={'bool':'Bool','i32':'I32','i64':'I64','f64':'F64'}[kind];check='matches!(value,Value::'+pattern+'(_))'
             elif kind=='bytes': check='matches!(value,Value::Bytes(Some(x)) if x.len()<=1000000 && x.iter().all(|v| *v>=0 && *v<=255))'
             elif kind=='unicode': check='matches!(value,Value::Unicode(Some(x)) if x.len()<=1000000 && x.iter().all(|v| *v>=0 && *v<=1114111))'+(' || matches!(value,Value::Unicode(None))' if nullable else '')

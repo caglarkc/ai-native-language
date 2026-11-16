@@ -29,7 +29,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project,allow_guarded_dynamic=_sealed_dynamic)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project,allow_guarded_dynamic=_sealed_dynamic,allow_binary32=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
@@ -421,7 +421,9 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
                 lines.append('      if(tag=='+text(repr(Type('text')))+' && is.integer(value$value) && length(value$value)<=1000000L && !anyNA(value$value) && all(value$value>=0L & value$value<=65535L)) return(list(tag=tag,value=as.integer(value$value)))')
                 lines.append('      if(tag=='+text(repr(Type('bool')))+' && is.logical(value$value) && length(value$value)==1L && !is.na(value$value)) return(list(tag=tag,value=value$value)); if(tag %in% c('+text(repr(Type('i32')))+','+text(repr(Type('i64')))+') && inherits(value$value,"bigz") && length(value$value)==1L) { bits <- if(tag=='+text(repr(Type('i32')))+') 32L else 64L; if(value$value < -(gmp::as.bigz(2)^ (bits-1L)) || value$value >= gmp::as.bigz(2)^ (bits-1L)) stop("invalid global"); return(list(tag=tag,value=value$value)) }; stop("unsupported dynamic global")')
                 lines.append('    }');continue
-            elif kind=='f64': condition='!is.raw(value) || length(value)!=8L'
+            elif kind=='f64':
+                condition='!is.raw(value) || length(value)!=8L'
+                if declaration.get('constraint')=='binary32': condition+=' || !identical(.f64_round_f32(value),value)'
             elif kind=='bigint':
                 condition='!inherits(value,"bigz") || length(value)!=1L || nchar(as.character(abs(value)),type="bytes")>4096L'
                 unsigned=declaration.get('constraint','')

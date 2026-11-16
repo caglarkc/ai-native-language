@@ -33,7 +33,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=_project_dynamic,allow_unsigned_slice=_unsigned_slice_project,allow_primitive_dynamic=_primitive_project_dynamic,allow_guarded_dynamic=_shared_js and _unsigned_slice_project)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=_project_dynamic,allow_unsigned_slice=_unsigned_slice_project,allow_primitive_dynamic=_primitive_project_dynamic,allow_guarded_dynamic=_shared_js and _unsigned_slice_project,allow_binary32=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
@@ -576,7 +576,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         lines.insert(0,'#include <float.h>')
         lines.insert(1,'#ifdef __FAST_MATH__\n#error fast_math_not_supported\n#endif\n#if FLT_RADIX != 2 || DBL_MANT_DIG != 53 || DBL_MAX_EXP != 1024\n#error IEEE_binary64_required\n#endif')
     lines.extend(['typedef char _require_binary64_size[sizeof(double)==8 ? 1 : -1];', 'static Value _value_d(uint64_t x) { Value v=_zero(); v.tag=9; v.data.d=x; return v; }', 'static uint64_t _f64FromI32(int32_t v) { double x=(double)v; uint64_t bits; memcpy(&bits,&x,8); return bits; }', 'static uint64_t _f64Op(Context *c,uint64_t a,uint64_t b,const char *k) { double x,y,z; memcpy(&x,&a,8); memcpy(&y,&b,8); if(strcmp(k,"f64Div")==0 && y==0.0) { c->error="python.ZeroDivisionError"; return 0; } if(strcmp(k,"f64Add")==0) z=x+y; else if(strcmp(k,"f64Sub")==0) z=x-y; else if(strcmp(k,"f64Mul")==0) z=x*y; else if(strcmp(k,"f64Div")==0 || strcmp(k,"f64DivIEEE")==0) z=x/y; else abort(); if(strcmp(k,"f64DivIEEE")==0 && z!=z) return UINT64_C(0x7ff8000000000000); uint64_t r; memcpy(&r,&z,8); return r; }', 'static bool _f64Compare(Context *c,uint64_t a,uint64_t b,const char *k) { (void)c; double x,y; memcpy(&x,&a,8); memcpy(&y,&b,8); if(strcmp(k,"f64Eq")==0) return x==y; if(strcmp(k,"f64Lt")==0) return x<y; if(strcmp(k,"f64Le")==0) return x<=y; if(strcmp(k,"f64Gt")==0) return x>y; if(strcmp(k,"f64Ge")==0) return x>=y; abort(); }'])
-    if '"f64RoundF32"' in json.dumps(program,sort_keys=True):
+    if '"f64RoundF32"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x.get('constraint')=='binary32' for x in global_manifest['globals']):
         lines.insert(2,'#if FLT_MANT_DIG != 24 || FLT_MAX_EXP != 128\n#error IEEE_binary32_required\n#endif')
         lines.extend(['typedef char _require_binary32_size[sizeof(float)==4 ? 1 : -1];', 'static uint64_t _f64RoundF32(uint64_t a) { double x,y; uint64_t bits; memcpy(&x,&a,8); if(x!=x) return UINT64_C(0x7ff8000000000000); y=(double)(float)x; memcpy(&bits,&y,8); return bits; }'])
     if has_bigint:
@@ -672,6 +672,8 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             elif kind=='dynamic':
                 owned='return '+('strcmp(d->tag,'+c_string(repr(Type('jsobject')))+')==0 || strcmp(d->tag,'+c_string(repr(Type('jsnull')))+')==0 || strcmp(d->tag,'+c_string(repr(Type('jsundefined')))+')==0' if declaration.get('constraint')=='js-object-or-nullish' else 'true')+';'
                 lines.append('  case '+str(index)+': if(value.tag==20 || value.tag==21) return true; if(value.tag!=11 || !value.data.y) return false; for(Dynamic *d=ctx->dynamics;d;d=d->next) if(d==value.data.y) { '+owned+' } return false;')
+            elif kind=='f64' and declaration.get('constraint')=='binary32':
+                lines.append('  case '+str(index)+': return value.tag==9 && _f64RoundF32(value.data.d)==value.data.d;')
             elif kind=='bigint':
                 unsigned=declaration.get('constraint','');check=' && mpz_sgn(value.data.z->value)>=0 && mpz_sizeinbase(value.data.z->value,2)<='+unsigned[10:] if unsigned.startswith('unsigned:') else ''
                 lines.append('  case '+str(index)+': return value.tag==8 && value.data.z!=NULL'+check+';')

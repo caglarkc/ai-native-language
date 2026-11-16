@@ -31,7 +31,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project,allow_guarded_dynamic=_sealed_dynamic)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project,allow_guarded_dynamic=_sealed_dynamic,allow_binary32=True)
         global_manifest=parse(canonical(global_manifest))
         if any((x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:'))) or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
     import json
@@ -73,7 +73,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '_vars["'+key+'"]' if spill else '_v'+key
-    def declaration(): return '' if spill else 'local '
+    def _local_decl(): return '' if spill else 'local '
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
     def callback_call(fid,args):
         target='_f'+fid if global_manifest is None else '_heap.callback_dispatch['+text(fid)+']'
@@ -105,9 +105,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         for op in region:
             k=op['op']
             if k=='function': continue
-            if k=='input': scope[op['id']]=op['type'];out.append(indent+declaration()+v(op['id'])+' = _in'+str(inputs.index(op)));continue
+            if k=='input': scope[op['id']]=op['type'];out.append(indent+_local_decl()+v(op['id'])+' = _in'+str(inputs.index(op)));continue
             if k=='virtualCall':
-                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];sequence+=1;uid=str(sequence);out.append(indent+'local _class'+uid+' = _heap:object_class('+v(op['receiver'])+')');out.append(indent+declaration()+v(op['id'])+' = nil' if spill else indent+'local '+v(op['id']))
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];sequence+=1;uid=str(sequence);out.append(indent+'local _class'+uid+' = _heap:object_class('+v(op['receiver'])+')');out.append(indent+_local_decl()+v(op['id'])+' = nil' if spill else indent+'local '+v(op['id']))
                 for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
                     args=', '.join(v(x) for x in [op['receiver']]+op['args']);out.append(indent+('if' if i==0 else 'elseif')+' _class'+uid+' == '+text(nominal)+' then '+v(op['id'])+' = _f'+callee+'('+args+')')
                 out.extend([indent+'else error("invalid virtual target")',indent+'end']);scope[op['id']]=t;continue
@@ -327,17 +327,17 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k=='if': out.append(indent+'if '+v(op['condition'])+' then');out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'else');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'end');continue
             elif k=='loop':
                 local=dict(scope)
-                for item in op['state']: local[item['id']]=scope[item['initial']];out.append(indent+declaration()+v(item['id'])+' = '+v(item['initial']))
+                for item in op['state']: local[item['id']]=scope[item['initial']];out.append(indent+_local_decl()+v(item['id'])+' = '+v(item['initial']))
                 out.append(indent+'while true do');out.extend(lower(op['condition'],local,indent+'  '));out.append(indent+'  if not '+v(op['test'])+' then break end');out.extend(lower(op['body'],dict(local),indent+'  '))
                 if op['state']: out.append(indent+'  '+', '.join(v(x['id']) for x in op['state'])+' = '+', '.join(v(x) for x in op['next']))
                 out.append(indent+'end')
-                for item in op['state']: scope[item['result']]=local[item['id']];out.append(indent+declaration()+v(item['result'])+' = '+v(item['id']))
+                for item in op['state']: scope[item['result']]=local[item['id']];out.append(indent+_local_decl()+v(item['result'])+' = '+v(item['id']))
                 continue
             elif k in ('cfg','cfgUnit'):
                 sequence+=1;uid=str(sequence);blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])}
                 params=[p for b in op['blocks'] for p in b['params']]
                 if params and not spill: out.append(indent+'local '+', '.join(v(p['id']) for p in params))
-                if k=='cfg': out.append(indent+declaration()+v(op['id'])+' = nil' if spill else indent+'local '+v(op['id']))
+                if k=='cfg': out.append(indent+_local_decl()+v(op['id'])+' = nil' if spill else indent+'local '+v(op['id']))
                 def edge(target,args,level):
                     ps=blocks[target]['params'];lines=[]
                     if ps: lines.append(level+', '.join(v(p['id']) for p in ps)+' = '+', '.join(v(x) for x in args))
@@ -379,12 +379,12 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                         test='_matches(_error'+uid+'.payload or _error'+uid+'.kind, '+text(name)+')' if poly else '_error'+uid+'.kind == '+text(name)
                         out.append(indent+'  '+('if' if i==0 else 'elseif')+' '+test+' then');local=dict(scope)
                         if bind is not None:
-                            out.append(indent+'    if not _error'+uid+'.payload then error("exception payload unavailable") end');out.append(indent+'    '+declaration()+v(bind)+' = _error'+uid+'.payload');local[bind]=Type('exception')
+                            out.append(indent+'    if not _error'+uid+'.payload then error("exception payload unavailable") end');out.append(indent+'    '+_local_decl()+v(bind)+' = _error'+uid+'.payload');local[bind]=Type('exception')
                         out.append(indent+'    _ok'+uid+', _error'+uid+' = pcall(function()');out.extend(lower(body,local,indent+'      '));out.append(indent+'    end)')
                     out.extend([indent+'  end',indent+'end'])
                 out.append(indent+'local _final_ok'+uid+', _final_error'+uid+' = pcall(function()');out.extend(lower(op['finally'],dict(scope),indent+'  '));out.append(indent+'end)');out.append(indent+'if not _final_ok'+uid+' then error(_final_error'+uid+',0) end');out.append(indent+'if not _ok'+uid+' then error(_error'+uid+',0) end');continue
             else: fail('UNSUPPORTED_FEATURE','Lua 0.2 operation '+k)
-            scope[op['id']]=t;out.append(indent+declaration()+v(op['id'])+' = '+expr)
+            scope[op['id']]=t;out.append(indent+_local_decl()+v(op['id'])+' = '+expr)
         return out
 
     lines=(['local _jumpTag, _returnTag, _slotTag = {}, {}, {}','local function _return(value) error({tag=_returnTag,value=value},0) end','local function _resolve_slot(value) if type(value)=="table" and value.tag==_slotTag then return value.cell.value end; return value end'] if has_cfg_jump else [])+['if math.maxinteger ~= 9223372036854775807 then error("64-bit Lua integers required") end',
@@ -573,7 +573,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 helper.append('    if tag=='+text(repr(Type('jsobject')))+' or tag=='+text(repr(Type('jsfunction')))+' or tag=='+text(repr(Type('jssymbol')))+' then heap:js_kind(value); return {tag=tag,value=value.value} end')
                 helper.append('    if tag=='+text(repr(Type('text')))+' then local v=value.value; if type(v)~="table" or #v>1000000 then error("invalid dynamic text") end; local out={}; local count=0; for k,x in pairs(v) do if math.type(k)~="integer" or k<1 or k>#v or math.type(x)~="integer" or x<0 or x>65535 then error("invalid dynamic text") end; out[k]=x; count=count+1 end; if count~=#v then error("invalid dynamic text") end; return {tag=tag,value=out} end')
                 helper.append('    if tag=='+text(repr(Type('bool')))+' and type(value.value)=="boolean" or tag=='+text(repr(Type('i32')))+' and math.type(value.value)=="integer" and value.value>=-2147483648 and value.value<=2147483647 or tag=='+text(repr(Type('i64')))+' and math.type(value.value)=="integer" or tag=='+text(repr(Type('f64')))+' and type(value.value)=="string" and #value.value==8 then return {tag=tag,value=value.value} end; error("unsupported dynamic global")')
-            elif kind=='f64': helper.append('    if type(value)~="string" or #value~=8 then error("invalid global") end; return value')
+            elif kind=='f64':
+                check=' if _f64_round_f32(value)~=value then error("binary32 global constraint") end;' if declaration.get('constraint')=='binary32' else ''
+                helper.append('    if type(value)~="string" or #value~=8 then error("invalid global") end;'+check+' return value')
             elif kind=='bigint':
                 unsigned=declaration.get('constraint','');check=' if v<_bint(0) or v>=_bint('+text(str(1 << int(unsigned[10:])))+') then error("unsigned global constraint") end;' if unsigned.startswith('unsigned:') else ''
                 helper.append('    local v=_big_parse(value);'+check+' return v')
