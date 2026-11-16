@@ -4428,3 +4428,5 @@ PHP source now generates modeled Date.prototype string property mutation and con
 Lua source now generates modeled Date.prototype string property mutation and constructor linkage with modeled-key tracking. Shared source generation succeeded; Lua syntax, local-variable limits, execution and Symbol/enumeration/prototype replacement semantics remain unverified locally.
 
 R source now generates modeled Date.prototype string property mutation and constructor linkage with modeled-key tracking. Shared source generation succeeded; R parsing, execution, Symbol/enumeration/prototype replacement and wider descriptor behavior remain unverified locally.
+
+Rust source now generates modeled Date.prototype string property mutation and constructor linkage with modeled-key tracking. A shared mutation-only graph generated successfully; source graphs combining callbacks and exception flow still explicitly reject. Rust compilation, borrow checking, execution and Symbol/enumeration/prototype replacement semantics remain unverified locally.
