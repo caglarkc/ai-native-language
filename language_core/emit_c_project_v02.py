@@ -18,7 +18,7 @@ def emit_c_project(collection,*,cpp=False):
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
-    manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();shared_js=False
+    manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);prefix=None;parts=[];names={};function_ids=set();shared_js=False
     pending=[collection['modules']]
     while pending:
         node=pending.pop()
@@ -34,7 +34,7 @@ def emit_c_project(collection,*,cpp=False):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','C emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -51,6 +51,8 @@ def emit_c_project(collection,*,cpp=False):
                 marker='if(!project || project->ctx.project!=project)'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','C project registry layout')
                 tail=tail.replace(marker,'if(!project || !_jsHostRegistered(project) || project->ctx.project!=project)',1)
+            if unsigned_slice:
+                tail=tail.replace('if(ctxp->exception) value=_value_e(ctxp->exception); Result result', 'if(ctxp->exception) value=_value_e(ctxp->exception); if(value.tag==6 || value.tag==7 || value.tag==10 || value.tag==11 || value.tag==13) { ctxp->error="UNSUPPORTED_FEATURE"; value=_zero(); } Result result',1)
             if shared_js:
                 tail=tail.replace('return result;', 'for(JSHostProject *host=_jsHostProjects;host;host=host->next) if(host->project==project) { result.project_id=host->id; break; } return result;',1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
@@ -64,6 +66,8 @@ def emit_c_project(collection,*,cpp=False):
         elif kind=='f64': expression='_value_d(UINT64_C(0x'+format(value.bits,'016x')+'))'
         elif kind=='bigint':
             name='_initial'+str(index);declarations.append('  BigInt '+name+'; mpz_init('+name+'.value); if(mpz_set_str('+name+'.value, "'+str(value)+'",10)!=0) abort();');cleanup.append('  mpz_clear('+name+'.value);');expression='_value_z(&'+name+')'
+        elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and isinstance(value,dict) and value.get('kind') in ('goUnsignedSliceNil','goUnsignedSliceLiteral'):
+            name='_initial'+str(index);items=value.get('values',[]);declarations.append('  const char *'+name+'_items[]={'+(', '.join('"'+x+'"' for x in items) if items else 'NULL')+'};');declarations.append('  SliceInitial '+name+'={'+str(len(items))+', '+str(value['kind']=='goUnsignedSliceNil').lower()+', '+name+'_items};');declarations.append('  Value '+name+'_value=_zero(); '+name+'_value.tag=23; '+name+'_value.data.t=(const Text*)&'+name+';');expression=name+'_value'
         elif kind in ('bytes','unicode'):
             units=value.units if kind=='bytes' else value.points;name='_initial'+str(index)
             declarations.append('  static uint32_t '+name+'[] = {'+(', '.join(str(x)+'u' for x in units) if units else '0u')+'};')
@@ -77,7 +81,7 @@ def emit_c_project(collection,*,cpp=False):
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
         startup.append('  { Result result='+call+'(p); if(result.error) { *failure=result; p->ctx.project=NULL; return p; } }')
-    if startup or any(d.get('constraint','').startswith('unsigned:') for d in manifest['globals']):
+    if startup or unsigned_slice or any(d.get('constraint','').startswith('unsigned:') for d in manifest['globals']):
         prefix=prefix.replace('extern "C" Project *newProject(', 'static Project *newProject(',1).replace('Project *newProject(', 'static Project *newProject(',1) if not cpp else prefix.replace('extern "C" Project *newProject(', 'static Project *newProject(',1)
     body=('  if(!failure) return NULL; memset(failure,0,sizeof *failure);\n' if startup else '')+('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n'+('  if(!p) return NULL;\n' if startup else '')+'\n'.join(startup)+'\n  return p;'
     classes={};class_mro={}
@@ -195,7 +199,27 @@ static bool _jsHostStore(JSHostProject *p,Dynamic *value,JSHostHandle *out) { if
           link+'bool projectDynamicDictionaryItem(uint64_t id,JSHostHandle handle,size_t index,uint32_t *key,size_t capacity,size_t *key_count,Value *scalar,JSHostHandle *nested) { JSHostProject *p=_jsHostProject(id); Dynamic *d=_jsHostResolve(p,handle); void *raw=NULL; if(!key_count || !_projectDynamicCollection(p,d,2,&raw)) return false; Dict *x=(Dict*)raw; if(index>=x->size) return false; const Text *k=x->entries[index].key; *key_count=k->size; if(capacity<k->size || (k->size && !key) || !_projectDynamicItem(p,x->entries[index].value,scalar,nested)) return false; if(k->size) memcpy(key,k->units,k->size*sizeof(uint32_t)); return true; }',
           link+'bool projectDynamicDictionaryKey(uint64_t id,JSHostHandle handle,size_t index,uint32_t *units,size_t capacity,size_t *count) { JSHostProject *p=_jsHostProject(id); Dynamic *d=_jsHostResolve(p,handle); void *raw=NULL; if(!count || !_projectDynamicCollection(p,d,2,&raw)) return false; Dict *x=(Dict*)raw; if(index>=x->size) return false; const Text *v=x->entries[index].key; *count=v->size; if(capacity<v->size || (v->size && !units)) return false; if(v->size) memcpy(units,v->units,v->size*sizeof(uint32_t)); return true; }',
           link+'bool projectDynamicDictionaryUnicode(uint64_t id,JSHostHandle handle,size_t index,uint32_t *units,size_t capacity,size_t *count) { JSHostProject *p=_jsHostProject(id); Dynamic *d=_jsHostResolve(p,handle); void *raw=NULL; if(!count || !_projectDynamicCollection(p,d,2,&raw)) return false; Dict *x=(Dict*)raw; if(index>=x->size || x->entries[index].value.tag!=5 || !x->entries[index].value.data.u) return false; const Text *v=x->entries[index].value.data.u; *count=v->size; if(capacity<v->size || (v->size && !units)) return false; if(v->size) memcpy(units,v->units,v->size*sizeof(uint32_t)); return true; }'])
+    if unsigned_slice:
+        registry=r"""typedef struct SliceProjectRecord { uint64_t id; Project *project; struct SliceProjectRecord *next; } SliceProjectRecord;
+static SliceProjectRecord *_sliceProjects=NULL; static uint64_t _sliceSerial=0;
+static bool _sliceRegister(Project *p) { if(!p || _sliceSerial==UINT64_MAX) return false; SliceProjectRecord *r=(SliceProjectRecord*)malloc(sizeof *r); if(!r) return false; r->id=++_sliceSerial; r->project=p; r->next=_sliceProjects; _sliceProjects=r; return true; }
+static void _sliceRelease(Project *p) { SliceProjectRecord **r=&_sliceProjects; while(*r && (*r)->project!=p) r=&(*r)->next; if(*r) { SliceProjectRecord *old=*r; *r=old->next; free(old); } }
+static Project *_sliceProject(uint64_t id) { for(SliceProjectRecord *r=_sliceProjects;r;r=r->next) if(r->id==id) return r->project; return NULL; }"""
+        prefix,n=re.subn(r'(typedef struct \{ Context ctx; Value slots\[\d+\]; \} Project;)',lambda m:m.group(1)+'\n'+registry,prefix,count=1)
+        if n!=1: fail('INVALID_PROGRAM','C slice registry layout')
+        prefix=prefix.replace('void project_release(Project *p) { if(!p) return;', 'void project_release(Project *p) { if(!p) return; _sliceRelease(p);',1)
+        api.append('static bool _sliceAccess(Project *p,int index,size_t item,Arr **array,size_t *offset) { if(!p || index<0 || p->slots[index].tag!=6 || !_sliceBind(&p->ctx,index,p->slots[index].data.o)) return false; Obj *o=p->slots[index].data.o; switch(index) {')
+        for index,d in enumerate(manifest['globals']):
+            if not d.get('constraint','').startswith('unsigned-slice:'): continue
+            fields=list(classes[d['type']['nominal']]);data=fields.index('data');length=fields.index('length');off=fields.index('offset')
+            api.append('  case '+str(index)+': if(item >= (size_t)o->fields['+str(length)+'].data.i) return false; *array=o->fields['+str(data)+'].data.a; *offset=(size_t)o->fields['+str(off)+'].data.i+item; return true;')
+        api.extend(['  default:return false; } }',
+          link+'uint64_t projectUnsignedContext(Project *p) { for(SliceProjectRecord *r=_sliceProjects;r;r=r->next) if(r->project==p) return r->id; return 0; }',
+          link+'bool projectUnsignedRead(uint64_t id,const char *name,size_t item,char *out,size_t capacity,size_t *needed) { Project *p=_sliceProject(id); if(!p || !name || !needed) return false; int index=_globalIndex(name); Arr *a=NULL; size_t offset=0; if(!_sliceAccess(p,index,item,&a,&offset)) return false; Value v=a->values[offset]; if(v.tag!=8 || !v.data.z) return false; char text[64]; mpz_get_str(text,10,v.data.z->value); size_t n=strlen(text)+1; *needed=n; if(!out || capacity<n) return false; memcpy(out,text,n); return true; }',
+          link+'bool projectUnsignedWrite(uint64_t id,const char *name,size_t item,const char *text) { Project *p=_sliceProject(id); if(!p || !name || !text) return false; int index=_globalIndex(name); Arr *a=NULL; size_t offset=0; if(!_sliceAccess(p,index,item,&a,&offset)) return false; size_t n=0; while(n<=20 && text[n]) { if(text[n]<48 || text[n]>57) return false; n++; } if(n==0 || n>20) return false; mpz_t z; mpz_init(z); bool valid=mpz_set_str(z,text,10)==0; if(valid) { BigInt value; mpz_init(value.value); mpz_set(value.value,z); Value v=_value_z(&value); valid=_unsignedRangeAllows(&p->ctx,a,offset,v); if(valid) { p->ctx.error=NULL; _array_store(&p->ctx,a,(int32_t)offset,v); valid=!p->ctx.error; } mpz_clear(value.value); } mpz_clear(z); return valid; }',
+          link+'bool projectUnsignedReplace(uint64_t id,const char *name,const char *const *values,size_t count,bool is_nil) { Project *p=_sliceProject(id); if(!p || !name) return false; int index=_globalIndex(name); if(index<0 || p->slots[index].tag!=6) return false; SliceInitial initial={count,is_nil,values}; p->ctx.error=NULL; Obj *o=_sliceConstruct(&p->ctx,index,&initial); if(!o || p->ctx.error) return false; _globalWrite(&p->ctx,name,_value_o(o)); return !p->ctx.error; }'])
     realm_body=('  if(!failure) return NULL; memset(failure,0,sizeof *failure);\n')+('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n  if(!p) return NULL;\n  if(setup && !setup(p,user)) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; *failure=bad; project_release(p); return NULL; }\n'+'\n'.join(startup)+'\n  return p;'
     if guard_lifecycle: realm_body=realm_body.replace('  if(!p) return NULL;\n','  if(!p) return NULL; p->ctx.initialization_state=1;\n',1).replace('  return p;','  p->ctx.initialization_state=0; return p;',1)
+    if unsigned_slice: realm_body=realm_body.replace('  if(!p) return NULL;', '  if(!p) return NULL; if(!_sliceRegister(p)) { project_release(p); return NULL; }',1)
     init='\n'+link+'Project *newInitializedProjectWithRealm(Result *failure,bool (*setup)(Project*,void*),void *user) {\n'+realm_body+'\n}\n'+link+'Project *newInitializedProject('+('Result *failure' if startup else 'void')+') { '+('return newInitializedProjectWithRealm(failure,NULL,NULL);' if startup else 'Result ignored={0}; return newInitializedProjectWithRealm(&ignored,NULL,NULL);')+' }\n' 
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

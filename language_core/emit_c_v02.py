@@ -11,7 +11,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None, _project_dynamic=False):
+def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None or type(_shared_js) is not bool: fail('INVALID_FORMAT','C emission options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -21,9 +21,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=_project_dynamic)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=_project_dynamic,allow_unsigned_slice=_unsigned_slice_project)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     import json
     pending=[program];has_js=False
@@ -475,7 +475,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             elif kind=='arrayStore':
                 t=scope[op['value']];out.extend([indent+'_array_store(_ctx, '+v(op['array'])+', '+v(op['index'])+', _value_'+variant(t)+'('+v(op['value'])+'));',guard(indent)]);continue
             elif kind=='alloc':
-                t=Type('ref',op['class']);fields=list(op['fields']);name='_fields'+op['id']
+                t=Type('ref',op['class']);fields=list(classes[op['class']]);name='_fields'+op['id']
                 if fields:
                     out.append(indent+'Value '+name+'[] = {'+', '.join('_value_'+variant(scope[op['fields'][f]])+'('+v(op['fields'][f])+')' for f in fields)+'};')
                 expression='_allocate(_ctx, '+c_string(op['class'])+', '+(name if fields else 'NULL')+', '+str(len(fields))+')';checked=True
@@ -630,10 +630,28 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         count=len(global_manifest['globals']);lines.append('typedef struct { Context ctx; Value slots['+str(max(1,count))+']; } Project;')
         lines.append('static int _globalIndex(const char *name) {')
         for index,declaration in enumerate(global_manifest['globals']): lines.append('  if(strcmp(name,'+c_string(declaration['name'])+')==0) return '+str(index)+';')
-        lines.extend(['  return -1;','}', 'static bool _globalValid(Context *ctx,int index,Value value) { switch(index) {'])
+        lines.extend(['  return -1;','}'])
+        slice_globals=[(i,d) for i,d in enumerate(global_manifest['globals']) if d.get('constraint','').startswith('unsigned-slice:')]
+        if slice_globals:
+            lines.extend(['typedef struct { size_t count; bool is_nil; const char *const *values; } SliceInitial;', 'static bool _sliceBind(Context *c,int index,Obj *o) { if(!o) return false; Obj *owned=c->objects; while(owned && owned!=o) owned=owned->next; if(!owned) return false; switch(index) {'])
+            for i,d in slice_globals:
+                nominal=d['type']['nominal'];fields=list(classes[nominal]);ix={name:fields.index(name) for name in ('data','length','capacity','offset','isNil')};width=d['constraint'][16:]
+                lines.append('  case '+str(i)+': { if(strcmp(o->kind,'+c_string(nominal)+') || o->size!='+str(len(fields))+' || o->fields['+str(ix['data'])+'].tag!=7 || o->fields['+str(ix['length'])+'].tag!=2 || o->fields['+str(ix['capacity'])+'].tag!=2 || o->fields['+str(ix['offset'])+'].tag!=2 || o->fields['+str(ix['isNil'])+'].tag!=1) return false; int32_t n=o->fields['+str(ix['length'])+'].data.i, cap=o->fields['+str(ix['capacity'])+'].data.i, off=o->fields['+str(ix['offset'])+'].data.i; if(n<0 || cap<n || off<0 || (o->fields['+str(ix['isNil'])+'].data.b && cap!=0)) return false; return _unsignedClaim(c,o,o->fields['+str(ix['data'])+'].data.a,(size_t)off,(size_t)cap,'+width+'); }')
+            lines.extend(['  default:return false; } }', 'static Obj *_sliceConstruct(Context *c,int index,const SliceInitial *input) { if(!input || input->count>1000000 || (input->count && !input->values) || (input->is_nil && input->count)) return NULL; unsigned width=0; const char *nominal=NULL; size_t count=0; switch(index) {'])
+            for i,d in slice_globals:
+                nominal=d['type']['nominal'];lines.append('  case '+str(i)+': width='+d['constraint'][16:]+'; nominal='+c_string(nominal)+'; count='+str(len(classes[nominal]))+'; break;')
+            lines.extend(['  default:return NULL; } mpz_t temp; mpz_init(temp); bool valid=true; for(size_t i=0;i<input->count;i++) { const char *s=input->values[i]; if(!s || !*s) { valid=false; break; } size_t digits=0; while(digits<=20 && s[digits]) { if(s[digits]<48 || s[digits]>57) { valid=false; break; } digits++; } if(!valid || digits>20) { valid=false; break; } if(!valid || mpz_set_str(temp,s,10)!=0 || mpz_sgn(temp)<0 || mpz_sizeinbase(temp,2)>width) { valid=false; break; } } mpz_clear(temp); if(!valid || c->sequence+2>10000 || c->elements+input->count>1000000 || c->event_count+input->count+2>100000) return NULL; Arr *a=_array_new(c,8,(int32_t)input->count); if(!a || c->error) return NULL; for(size_t i=0;i<input->count;i++) { Value v=_value_z(_bigParse(c,input->values[i])); _array_store(c,a,(int32_t)i,v); if(c->error) return NULL; } Value *fields=(Value*)_alloc(c,count*sizeof(Value)); for(size_t i=0;i<count;i++) fields[i]=_zero(); switch(index) {'])
+            for i,d in slice_globals:
+                fields=list(classes[d['type']['nominal']]);ix={name:fields.index(name) for name in ('data','length','capacity','offset','isNil')}
+                lines.append('  case '+str(i)+': fields['+str(ix['data'])+']=_value_a(a); fields['+str(ix['length'])+']=_value_i((int32_t)input->count); fields['+str(ix['capacity'])+']=_value_i((int32_t)input->count); fields['+str(ix['offset'])+']=_value_i(0); fields['+str(ix['isNil'])+']=_value_b(input->is_nil); break;')
+            lines.extend(['  default:return NULL; } Obj *o=_allocate(c,nominal,fields,count); if(!o || !_sliceBind(c,index,o)) return NULL; return o; }'])
+        lines.append('static bool _globalValid(Context *ctx,int index,Value value) { switch(index) {')
+
         for index,declaration in enumerate(global_manifest['globals']):
-            t=declaration['type'];kind=t['kind'];tag={'bool':1,'i32':2,'i64':3,'bigint':8,'f64':9,'text':4,'unicode':5,'bytes':5,'dynamic':11}[kind]
-            if kind=='dynamic':
+            t=declaration['type'];kind=t['kind'];tag={'bool':1,'i32':2,'i64':3,'bigint':8,'f64':9,'text':4,'unicode':5,'bytes':5,'dynamic':11,'ref':6}[kind]
+            if kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:'):
+                lines.append('  case '+str(index)+': return value.tag==23 || (value.tag==6 && _sliceBind(ctx,index,value.data.o));')
+            elif kind=='dynamic':
                 owned='return '+('strcmp(d->tag,'+c_string(repr(Type('jsobject')))+')==0 || strcmp(d->tag,'+c_string(repr(Type('jsnull')))+')==0 || strcmp(d->tag,'+c_string(repr(Type('jsundefined')))+')==0' if declaration.get('constraint')=='js-object-or-nullish' else 'true')+';'
                 lines.append('  case '+str(index)+': if(value.tag==20 || value.tag==21) return true; if(value.tag!=11 || !value.data.y) return false; for(Dynamic *d=ctx->dynamics;d;d=d->next) if(d==value.data.y) { '+owned+' } return false;')
             elif kind=='bigint':
@@ -649,7 +667,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
           'static void _globalWrite(Context *c,const char *name,Value value) { Project *p=(Project*)c->project; int i=_globalIndex(name); if(!p || i<0 || !_globalValid(c,i,value)) { c->error="INVALID_GLOBAL"; return; } value=_globalCopy(c,i,value); _log(c,"global_store",0,name,0); p->slots[i]=value; }',
           ('extern "C" ' if cpp else '')+('void project_release(Project *p) { if(!p) return; Allocation *a=p->ctx.allocations; while(a) { Allocation *next=a->info.next; if(a->info.cleanup) a->info.cleanup(a+1); free(a); a=next; } free(p); }' if has_bigint else 'void project_release(Project *p) { if(!p) return; Allocation *a=p->ctx.allocations; while(a) { Allocation *next=a->next; free(a); a=next; } free(p); }'),
           ('extern "C" ' if cpp else '')+'Project *newProject(const Value *initial,size_t n) { if(n!='+str(count)+' || (n && !initial)) return NULL; Project *p=(Project*)calloc(1,sizeof(Project)); if(!p) abort(); p->ctx.project=p; for(size_t i=0;i<n;i++) { if(!_globalValid(&p->ctx,(int)i,initial[i])) { project_release(p); return NULL; } p->slots[i]=_globalCopy(&p->ctx,(int)i,initial[i]); } return p; }'])
-    if global_manifest is not None and has_bigint: lines=[line.replace('(void)index;', '(void)index; if(value.tag==8) { value.data.z=_bigCopy(c,value.data.z); return value; }',1) if line.startswith('static Value _globalCopy(') else line for line in lines]
+    if global_manifest is not None and _unsigned_slice_project and any(d.get('constraint','').startswith('unsigned-slice:') for d in global_manifest['globals']):
+        lines=[line.replace('(void)index;', 'if(value.tag==23) { Obj *o=_sliceConstruct(c,index,(const SliceInitial*)value.data.t); if(!o) { c->error="INVALID_GLOBAL"; return _zero(); } return _value_o(o); }',1) if line.startswith('static Value _globalCopy(') else line.replace('if(!p || i<0 || !_globalValid', 'if(value.tag==23 || !p || i<0 || !_globalValid',1) if line.startswith('static void _globalWrite(') else line.replace('p->slots[i]=_globalCopy(&p->ctx,(int)i,initial[i]);', 'p->slots[i]=_globalCopy(&p->ctx,(int)i,initial[i]); if(p->ctx.error) { project_release(p); return NULL; }',1) if 'Project *newProject(' in line else line for line in lines]
+    if global_manifest is not None and has_bigint: lines=[line.replace('if(value.tag==20 || value.tag==21)', 'if(value.tag==8) { value.data.z=_bigCopy(c,value.data.z); return value; } if(value.tag==20 || value.tag==21)',1) if line.startswith('static Value _globalCopy(') else line for line in lines]
     if effect_manifest is not None:
         lines.append(('extern "C" ' if cpp else 'extern ')+'unsigned char *SHA256(const unsigned char *,size_t,unsigned char *);')
         lines.append('static const EffectBinding *_effect_find(Context *c,const char *symbol) { for(size_t i=0;i<c->effect_count;i++) if(strcmp(c->effects[i].symbol,symbol)==0) return &c->effects[i]; return NULL; }')
