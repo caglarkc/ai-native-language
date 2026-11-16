@@ -719,6 +719,7 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
+        if name=='ThrowTypeError': raise VMThrow('javascript.TypeError')
         if name=='Function.prototype': return DynamicValue(Type('jsundefined'),None)
         if name=='Date.prototype.toPrimitive':
             if receiver_kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
@@ -1098,6 +1099,10 @@ class Heap:
             symbol=self.js_symbol_iterator().value;obj['iterator_symbol']=iterator_value;obj['symbol_descriptors'][symbol]=(True,False,True);obj['symbol_order'].append(None);self._dict_key_units+=1
             obj['intrinsic']='Array';self._js_array_prototype=ref
         return self._js_array_prototype
+    def js_arguments_thrower(self):
+        name='ThrowTypeError'
+        if name not in self._js_builtin_functions: self._js_builtin_functions[name]=JSBuiltinPlaceholder(name,self._heap_id)
+        return DynamicValue(Type('jsfunction'),self._js_builtin_functions[name])
     def js_arguments_iterator(self):
         self.js_array_default_prototype()
         return DynamicValue(Type('jsfunction'),self._js_builtin_functions['Array.prototype.values'])

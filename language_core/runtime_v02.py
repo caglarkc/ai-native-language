@@ -303,7 +303,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('jsobject')
             elif kind in ('jsUndefined','jsNull','jsObjectNew','jsObjectDefaultPrototype','jsArrayNew'):
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject' if kind in ('jsObjectNew','jsObjectDefaultPrototype','jsArrayNew') else 'dynamic')
-            elif kind=='jsArgumentsIterator':
+            elif kind in ('jsArgumentsIterator','jsArgumentsThrower'):
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsArgumentsMap':
                 record(op,('op','object','key','cell'))
@@ -927,6 +927,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
                 elif kind=='jsArgumentsMap': heap.js_arguments_map(scope[op['object']],scope[op['key']],scope[op['cell']])
                 elif kind=='jsArgumentsIterator': scope[op['id']]=heap.js_arguments_iterator()
+                elif kind=='jsArgumentsThrower': scope[op['id']]=heap.js_arguments_thrower()
                 elif kind=='jsDateConstructor': scope[op['id']]=heap.js_date_constructor()
                 elif kind=='jsConstruct': scope[op['id']]=heap.js_construct(scope[op['function']],[scope[x] for x in op['args']])
                 elif kind=='jsDateEnableSetters': scope[op['id']]=heap.js_date_enable_setters()
