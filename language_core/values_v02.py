@@ -490,18 +490,40 @@ class Heap:
             if a=='bigint' and b in ('i32','f64'): return x==(y.to_float() if b=='f64' else y)
             if b=='bigint' and a in ('i32','f64'): return y==(x.to_float() if a=='f64' else x)
             if (a=='bigint' and b=='text') or (b=='bigint' and a=='text'):
-                raw=y if b=='text' else x; integer=x if a=='bigint' else y
-                text=''.join(map(chr,raw.units)).strip('\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
-                if not text: return integer==0
-                if not re.fullmatch(r'[+-]?[0-9]+|0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+',text): return False
-                if len(text)>4096: fail('RESOURCE_LIMIT','JavaScript BigInt string equality')
-                return integer==int(text,0 if text[:2].lower() in ('0x','0b','0o') else 10)
+                parsed=self.js_string_to_bigint(y if b=='text' else x)
+                return parsed is not None and (x if a=='bigint' else y)==parsed
             if a in ('jsobject','jsfunction') and b in ('text','i32','f64','bigint','jssymbol'):
                 left=self.js_to_primitive(left,'default'); continue
             if b in ('jsobject','jsfunction') and a in ('text','i32','f64','bigint','jssymbol'):
                 right=self.js_to_primitive(right,'default'); continue
             return False
         fail('RESOURCE_LIMIT','JavaScript equality coercion')
+
+    def js_string_to_bigint(self,value):
+        self._check(Type('text'),value)
+        text=''.join(map(chr,value.units)).strip('\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
+        if not text: return 0
+        if not re.fullmatch(r'[+-]?[0-9]+|0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+',text): return None
+        if len(text)>4096: fail('RESOURCE_LIMIT','JavaScript BigInt string conversion')
+        return int(text,0 if text[:2].lower() in ('0x','0b','0o') else 10)
+
+    def js_relational(self,left,right,operator):
+        if operator not in ('<','<=','>','>='): fail('INVALID_PROGRAM','JavaScript relational operator')
+        left=self.js_to_primitive(left,'number');right=self.js_to_primitive(right,'number')
+        a,x=self._js_value(left);b,y=self._js_value(right)
+        if a=='text' and b=='text': x,y=x.units,y.units
+        elif a=='bigint' and b=='text':
+            y=self.js_string_to_bigint(y)
+            if y is None: return False
+        elif a=='text' and b=='bigint':
+            x=self.js_string_to_bigint(x)
+            if x is None: return False
+        else:
+            left=self.js_to_numeric(left);right=self.js_to_numeric(right)
+            a,x=self._js_value(left);b,y=self._js_value(right)
+            if a=='f64': x=x.to_float()
+            if b=='f64': y=y.to_float()
+        return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
         if name not in ('Object', 'Symbol', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')

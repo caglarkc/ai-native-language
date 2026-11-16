@@ -311,6 +311,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript numeric coercion operand')
                 new_id(op['id']);scope[op['id']]=Type('f64' if kind=='jsToNumber' else 'text' if kind=='jsPrimitiveToString' else 'dynamic')
+            elif kind=='jsRelational':
+                record(op,('op','id','left','right','operator'))
+                if op['operator'] not in ('<','<=','>','>=') or resolve(scope,op['left'])!=Type('dynamic') or resolve(scope,op['right'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript relational operands')
+                new_id(op['id']);scope[op['id']]=Type('bool')
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsAbstractEqual','jsToPropertyKey'):
                 record(op,('op','id','left','right') if kind in ('jsStrictEqual','jsAbstractEqual') else ('op','id','value'))
                 if kind in ('jsStrictEqual','jsAbstractEqual'):
@@ -854,6 +858,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsToPropertyKey': scope[op['id']]=heap.js_to_property_key(scope[op['value']])
                 elif kind=='jsStrictEqual': scope[op['id']]=heap.js_strict_equal(scope[op['left']],scope[op['right']])
                 elif kind=='jsAbstractEqual': scope[op['id']]=heap.js_abstract_equal(scope[op['left']],scope[op['right']])
+                elif kind=='jsRelational': scope[op['id']]=heap.js_relational(scope[op['left']],scope[op['right']],op['operator'])
                 elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject'):
                     fn=functions[op['callee']]
                     def make_function(fn,call_depth):
