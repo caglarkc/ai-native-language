@@ -81,4 +81,20 @@ def bind_effects(manifest,artifacts,adapters,permissions):
         if item['permission'] not in permissions: fail('UNSUPPORTED_FEATURE','effect permission denied')
         if not isinstance(artifacts[symbol],bytes) or hashlib.sha256(artifacts[symbol]).hexdigest()!=item['artifactSha256']: fail('INTEGRITY_FAILURE','adapter artifact hash')
         if not callable(adapters[symbol]): fail('UNRESOLVED_BINDING','effect adapter')
-    return dict(adapters)
+    # The artifact hash and permission authorize a callable, but do not ensure
+    # that its Python return value satisfies the P signature.  Check both ends
+    # of every call, including callbacks invoked later through a shared heap.
+    from .values_v02 import Heap
+    checker=Heap()
+    wrapped={}
+    for item in manifest['effects']:
+        symbol=item['symbol'];callback=adapters[symbol]
+        params=tuple(_type(t) for t in item['params']);returns=_type(item['returns'])
+        def checked(*args,_callback=callback,_params=params,_returns=returns):
+            if len(args)!=len(_params): fail('INVALID_PROGRAM','effect argument count')
+            for typ,value in zip(_params,args): checker._check(typ,value)
+            value=_callback(*args)
+            checker._check(_returns,value)
+            return value
+        wrapped[symbol]=checked
+    return wrapped
