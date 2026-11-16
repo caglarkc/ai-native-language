@@ -291,6 +291,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript property key value')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsObjectPropertyIsEnumerable':
+                record(op,('op','id','object','key'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript property enumerable check')
+                new_id(op['id']);scope[op['id']]=Type('bool')
             elif kind in ('jsObjectGetProperty','jsObjectHasProperty','jsObjectHasOwnProperty','jsObjectDeleteProperty'):
                 record(op,('op','id','object','key'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript property key value')
@@ -354,6 +358,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','object','key'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text'): fail('INVALID_PROGRAM','JavaScript object operand')
                 new_id(op['id']);scope[op['id']]=Type('dynamic' if kind=='jsObjectGet' else 'bool')
+            elif kind=='jsObjectUpdatePropertyDataDescriptor':
+                record(op,('op','object','key','value','hasValue','writable','enumerable','configurable'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic') or resolve(scope,op['value'])!=Type('dynamic') or type(op['hasValue']) is not bool or not op['hasValue'] and op['writable'] is None or any(op[x] is not None and type(op[x]) is not bool for x in ('writable','enumerable','configurable')): fail('INVALID_PROGRAM','JavaScript partial property data descriptor')
             elif kind=='jsObjectUpdateDataDescriptor':
                 record(op,('op','object','key','value','hasValue','writable','enumerable','configurable'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['value'])!=Type('dynamic') or type(op['hasValue']) is not bool or not op['hasValue'] and op['writable'] is None or any(op[x] is not None and type(op[x]) is not bool for x in ('writable','enumerable','configurable')): fail('INVALID_PROGRAM','JavaScript partial data descriptor')
@@ -763,6 +770,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsSymbolNew': scope[op['id']]=heap.js_symbol_new(scope[op['description']])
                 elif kind=='jsSymbolIterator': scope[op['id']]=heap.js_symbol_iterator()
                 elif kind=='jsToPropertyKeyValue': scope[op['id']]=heap.js_to_property_key_value(scope[op['value']])
+                elif kind=='jsObjectPropertyIsEnumerable': scope[op['id']]=heap.js_object_property_is_enumerable(scope[op['object']],scope[op['key']])
                 elif kind in ('jsObjectGetProperty','jsObjectHasProperty','jsObjectHasOwnProperty','jsObjectDeleteProperty'):
                     obj,key=scope[op['object']],scope[op['key']]
                     scope[op['id']]=heap.js_object_get_property(obj,key) if kind=='jsObjectGetProperty' else heap.js_object_has_property(obj,key,own=kind=='jsObjectHasOwnProperty') if kind in ('jsObjectHasProperty','jsObjectHasOwnProperty') else heap.js_object_delete_property(obj,key)
@@ -782,6 +790,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectGet': scope[op['id']]=heap.js_object_get(scope[op['object']],scope[op['key']])
                 elif kind in ('jsObjectHas','jsObjectHasOwn'): scope[op['id']]=heap.js_object_has(scope[op['object']],scope[op['key']],own=kind=='jsObjectHasOwn')
                 elif kind=='jsObjectSet': heap.js_object_set(scope[op['object']],scope[op['key']],scope[op['value']])
+                elif kind=='jsObjectUpdatePropertyDataDescriptor': heap.js_object_update_property_data_descriptor(scope[op['object']],scope[op['key']],scope[op['value']],op['hasValue'],op['writable'],op['enumerable'],op['configurable'])
                 elif kind=='jsObjectUpdateDataDescriptor': heap.js_object_update_data_descriptor(scope[op['object']],scope[op['key']],scope[op['value']],op['hasValue'],op['writable'],op['enumerable'],op['configurable'])
                 elif kind=='jsObjectDefineDataDescriptor': heap.js_object_define_data_descriptor(scope[op['object']],scope[op['key']],scope[op['value']],op['writable'],op['enumerable'],op['configurable'])
                 elif kind=='jsObjectDefineData': heap.js_object_define_data(scope[op['object']],scope[op['key']],scope[op['value']])

@@ -354,6 +354,16 @@ class Heap:
         kind,value=self._js_value(key)
         if kind not in ('text','jssymbol'): fail('INVALID_PROGRAM','JavaScript property key value')
         return kind,value
+    def js_object_property_is_enumerable(self,ref,key):
+        kind,raw=self._js_property_key_value(key);obj=self._js_object(ref)
+        if kind=='text':
+            self._js_check_intrinsic_key(obj,raw);result=raw.units in obj['properties'] and raw.units not in obj['non_enumerable']
+        else:
+            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            value=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
+            attrs=obj['symbol_descriptors'].get(raw)
+            result=value is not None and (attrs is None or attrs[1])
+        self._log(('js_property_enumerable',ref.object_id));return result
     def js_object_get_property(self,ref,key):
         kind,value=self._js_property_key_value(key)
         return self.js_object_get_symbol(ref,key) if kind=='jssymbol' else self.js_object_get(ref,value)
@@ -467,7 +477,7 @@ class Heap:
             self._log(('js_property_has',receiver_value.object_id,key.units,True));return DynamicValue(Type('bool'),result)
         fail('UNSUPPORTED_FEATURE','JavaScript builtin function call')
     def js_object_new(self):
-        identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'symbol_properties':{},'symbol_order':[],'prototype':None,'non_enumerable':set(),'data_descriptors':{},'iterator_symbol':None};return Ref(self._heap_id,identifier)
+        identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'symbol_properties':{},'symbol_order':[],'prototype':None,'non_enumerable':set(),'data_descriptors':{},'symbol_descriptors':{},'iterator_symbol':None};return Ref(self._heap_id,identifier)
     def _js_symbol_key(self,key):
         kind,symbol=self._js_value(key)
         if kind!='jssymbol': fail('INVALID_PROGRAM','JavaScript symbol property key')
@@ -507,6 +517,7 @@ class Heap:
         if symbol==self._js_symbol_iterator:
             return self.js_object_define_iterator_symbol(ref,value) if define else self.js_object_set_iterator_symbol(ref,value)
         obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._check(Type('dynamic'),value);cursor=ref
+        if define: self._js_require_symbol_reconfigurable(obj,symbol)
         if not define:
             while cursor is not None:
                 candidate=self._js_object(cursor)
@@ -520,18 +531,24 @@ class Heap:
                         descriptor.setter.invoke(ref,value)
                     elif descriptor.setter is not None: self.js_object_set(ref,descriptor.setter,value)
                     return
-                if descriptor is not None: break
+                if descriptor is not None:
+                    attrs=candidate['symbol_descriptors'].get(symbol)
+                    if attrs is not None and not attrs[0]: return
+                    break
                 cursor=candidate['prototype']
         old=obj['symbol_properties'].get(symbol);fresh=old is None
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_symbol_define' if define else 'js_symbol_set',ref.object_id,symbol.symbol_id));obj['symbol_properties'][symbol]=value
+        if define: obj['symbol_descriptors'].pop(symbol,None)
         if fresh: self._dict_key_units+=1;obj['symbol_order'].append(symbol)
         elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
     def js_object_delete_symbol(self,ref,key):
         symbol=self._js_symbol_key(key)
         if symbol==self._js_symbol_iterator: return self.js_object_delete_iterator_symbol(ref)
         obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._log(('js_symbol_delete',ref.object_id,symbol.symbol_id))
-        old=obj['symbol_properties'].pop(symbol,None)
+        attrs=obj['symbol_descriptors'].get(symbol)
+        if attrs is not None and not attrs[2]: return False
+        obj['symbol_descriptors'].pop(symbol,None);old=obj['symbol_properties'].pop(symbol,None)
         if old is not None:
             obj['symbol_order'].remove(symbol);self._dict_key_units-=1
             if isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
@@ -539,7 +556,7 @@ class Heap:
     def js_object_define_callable_symbol_accessor(self,ref,key,mode,callback,captures):
         symbol=self._js_symbol_key(key)
         if symbol==self._js_symbol_iterator: return self.js_object_define_callable_iterator_accessor(ref,mode,callback,captures)
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj)
+        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._js_require_symbol_reconfigurable(obj,symbol)
         if mode not in ('get','set') or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript symbol accessor')
         old=obj['symbol_properties'].get(symbol);fresh=old is None
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
@@ -548,7 +565,7 @@ class Heap:
         descriptor=JSForwardAccessor(target if mode=='get' else getter,target if mode=='set' else setter)
         size=_js_accessor_size(descriptor.getter)+_js_accessor_size(descriptor.setter)
         if self._js_accessor_units-previous+size>1000000: fail('RESOURCE_LIMIT','JavaScript accessor limit')
-        self._log(('js_symbol_accessor',ref.object_id,symbol.symbol_id,mode));obj['symbol_properties'][symbol]=descriptor;self._js_accessor_units+=size-previous
+        self._log(('js_symbol_accessor',ref.object_id,symbol.symbol_id,mode));obj['symbol_descriptors'].pop(symbol,None);obj['symbol_properties'][symbol]=descriptor;self._js_accessor_units+=size-previous
         if fresh: self._dict_key_units+=1;obj['symbol_order'].append(symbol)
     def js_object_default_prototype(self):
         if self._js_default_prototype is None:
@@ -667,32 +684,38 @@ class Heap:
                         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                         descriptor.setter.invoke(ref,value)
                 return
-            if descriptor is not None: break
+            if descriptor is not None:
+                attrs=candidate['symbol_descriptors'].get(self._js_symbol_iterator)
+                if attrs is not None and not attrs[0]: return
+                break
             cursor=candidate['prototype']
         if obj['iterator_symbol'] is None and (len(obj['properties'])+len(obj['symbol_properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_iterator_symbol_set',ref.object_id))
         if obj['iterator_symbol'] is None: self._dict_key_units+=1;obj['symbol_order'].append(None)
         obj['iterator_symbol']=value
     def js_object_define_iterator_symbol(self,ref,value):
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._check(Type('dynamic'),value);old=obj['iterator_symbol']
+        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._js_require_symbol_reconfigurable(obj,self._js_symbol_iterator);self._check(Type('dynamic'),value);old=obj['iterator_symbol']
         if old is None and (len(obj['properties'])+len(obj['symbol_properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_iterator_symbol_define',ref.object_id))
         if old is None: self._dict_key_units+=1;obj['symbol_order'].append(None)
         elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
-        obj['iterator_symbol']=value
+        obj['symbol_descriptors'].pop(self._js_symbol_iterator,None);obj['iterator_symbol']=value
     def js_object_define_callable_iterator_accessor(self,ref,mode,callback,captures):
         if mode not in ('get','set') or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript symbol accessor')
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);old=obj['iterator_symbol'];fresh=old is None
+        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._js_require_symbol_reconfigurable(obj,self._js_symbol_iterator);old=obj['iterator_symbol'];fresh=old is None
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         getter=old.getter if isinstance(old,JSForwardAccessor) else None;setter=old.setter if isinstance(old,JSForwardAccessor) else None
         previous=_js_accessor_size(getter)+_js_accessor_size(setter);target=JSCallableAccessor(callback,captures)
         descriptor=JSForwardAccessor(target if mode=='get' else getter,target if mode=='set' else setter)
         size=_js_accessor_size(descriptor.getter)+_js_accessor_size(descriptor.setter)
         if self._js_accessor_units-previous+size>1000000: fail('RESOURCE_LIMIT','JavaScript accessor limit')
-        self._log(('js_iterator_symbol_accessor',ref.object_id,mode));obj['iterator_symbol']=descriptor;self._js_accessor_units+=size-previous
+        self._log(('js_iterator_symbol_accessor',ref.object_id,mode));obj['symbol_descriptors'].pop(self._js_symbol_iterator,None);obj['iterator_symbol']=descriptor;self._js_accessor_units+=size-previous
         if fresh: self._dict_key_units+=1;obj['symbol_order'].append(None)
     def js_object_delete_iterator_symbol(self,ref):
         obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._log(('js_iterator_symbol_delete',ref.object_id))
+        attrs=obj['symbol_descriptors'].get(self._js_symbol_iterator)
+        if attrs is not None and not attrs[2]: return False
+        obj['symbol_descriptors'].pop(self._js_symbol_iterator,None)
         old=obj['iterator_symbol']
         if old is not None:
             obj['iterator_symbol']=None;obj['symbol_order'].remove(None);self._dict_key_units-=1
@@ -909,6 +932,29 @@ class Heap:
         replacement=JSForwardAccessor(target if mode=='get' else descriptor.getter,target if mode=='set' else descriptor.setter)
         if iterator: obj['iterator_symbol']=replacement
         else: obj['symbol_properties'][raw]=replacement
+    def js_object_update_property_data_descriptor(self,ref,key,value,has_value,writable,enumerable,configurable):
+        kind,raw=self._js_property_key_value(key)
+        if kind=='text': return self.js_object_update_data_descriptor(ref,raw,value,has_value,writable,enumerable,configurable)
+        if type(has_value) is not bool or not has_value and writable is None or any(x is not None and type(x) is not bool for x in (writable,enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript partial data descriptor')
+        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._check(Type('dynamic'),value);iterator=raw==self._js_symbol_iterator
+        old=obj['iterator_symbol'] if iterator else obj['symbol_properties'].get(raw);fresh=old is None
+        attrs=(False,False,False) if fresh else obj['symbol_descriptors'].get(raw,(True,True,True))
+        current=old if isinstance(old,DynamicValue) else DynamicValue(Type('jsundefined'),None)
+        w=(isinstance(old,DynamicValue) and attrs[0]) if writable is None else writable
+        e=attrs[1] if enumerable is None else enumerable;c=attrs[2] if configurable is None else configurable
+        if not fresh and not attrs[2]:
+            if c or e!=attrs[1] or isinstance(old,JSForwardAccessor): raise VMThrow('javascript.TypeError')
+            if not attrs[0] and (w or not self._js_same_value(old,value if has_value else current)): raise VMThrow('javascript.TypeError')
+        if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
+        self._log(('js_symbol_define',ref.object_id,raw.symbol_id));new=value if has_value else current
+        if iterator: obj['iterator_symbol']=new
+        else: obj['symbol_properties'][raw]=new
+        obj['symbol_descriptors'][raw]=(w,e,c)
+        if fresh: self._dict_key_units+=1;obj['symbol_order'].append(None if iterator else raw)
+        elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
+    def _js_require_symbol_reconfigurable(self,obj,symbol):
+        attrs=obj['symbol_descriptors'].get(symbol)
+        if attrs is not None and not attrs[2]: raise VMThrow('javascript.TypeError')
     def js_object_get_property_receiver(self,ref,key,receiver):
         kind,raw=self._js_value(key)
         if kind=='text': return self.js_object_get_receiver(ref,raw,receiver)
@@ -951,12 +997,22 @@ class Heap:
                     setter.invoke(receiver.value,value)
                 else: self.js_object_set(receiver.value,setter,value)
                 return True
-            if descriptor is not None: break
+            if descriptor is not None:
+                attrs=obj['symbol_descriptors'].get(raw)
+                if attrs is not None and not attrs[0]: return False
+                break
             cursor=obj['prototype']
         if receiver.type.kind!='jsobject': return False
         target=self._js_object(receiver.value)
         existing=target['iterator_symbol'] if raw==self._js_symbol_iterator else target['symbol_properties'].get(raw)
         if isinstance(existing,JSForwardAccessor): return False
+        attrs=target['symbol_descriptors'].get(raw)
+        if attrs is not None:
+            if not attrs[0]: return False
+            self._log(('js_symbol_set',receiver.value.object_id,raw.symbol_id))
+            if raw==self._js_symbol_iterator: target['iterator_symbol']=value
+            else: target['symbol_properties'][raw]=value
+            return True
         self.js_object_set_symbol(receiver.value,key,value,define=True);return True
     def _js_same_value(self,left,right):
         a,x=self._js_value(left);b,y=self._js_value(right)

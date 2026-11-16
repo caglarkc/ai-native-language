@@ -156,9 +156,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         symbol_iterator=ident();region.append({'op':'jsObjectSymbolKeys','id':symbol_iterator,'object':source})
         iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident();present=ident()
         region.append({'op':'jsObjectKeys','id':iterator,'object':source})
-        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectHasOwn','id':present,'object':source,'key':key},{'op':'if','condition':present,'then':[{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'else':[]}],'next':[]})
+        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},({'op':'jsObjectPropertyIsEnumerable','id':present,'object':source,'key':item} if has_define_property else {'op':'jsObjectHasOwn','id':present,'object':source,'key':key}),{'op':'if','condition':present,'then':[{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'else':[]}],'next':[]})
         item_symbol=ident();done_symbol=ident();test_symbol=ident();present_symbol=ident();symbol_value=ident()
-        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item_symbol,'iterator':symbol_iterator},{'op':'jsIteratorDone','id':done_symbol,'iterator':symbol_iterator},{'op':'not','id':test_symbol,'value':done_symbol}],'test':test_symbol,'body':[{'op':'jsObjectHasOwnSymbol','id':present_symbol,'object':source,'key':item_symbol},{'op':'if','condition':present_symbol,'then':[{'op':'jsObjectGetSymbol','id':symbol_value,'object':source,'key':item_symbol},{'op':'jsObjectDefineSymbolData' if define else 'jsObjectSetSymbol','object':target,'key':item_symbol,'value':symbol_value}],'else':[]}],'next':[]})
+        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item_symbol,'iterator':symbol_iterator},{'op':'jsIteratorDone','id':done_symbol,'iterator':symbol_iterator},{'op':'not','id':test_symbol,'value':done_symbol}],'test':test_symbol,'body':[({'op':'jsObjectPropertyIsEnumerable','id':present_symbol,'object':source,'key':item_symbol} if has_define_property else {'op':'jsObjectHasOwnSymbol','id':present_symbol,'object':source,'key':item_symbol}),{'op':'if','condition':present_symbol,'then':[{'op':'jsObjectGetSymbol','id':symbol_value,'object':source,'key':item_symbol},{'op':'jsObjectDefineSymbolData' if define else 'jsObjectSetSymbol','object':target,'key':item_symbol,'value':symbol_value}],'else':[]}],'next':[]})
     def copy_text_data(target,source,region,*,define=False):
         zero=ident();one=ident();length=ident();index=ident();last=ident();test=ident();item=ident();item_box=ident();key_box=ident();key=ident();next_index=ident()
         region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'length','id':length,'text':source},
@@ -617,7 +617,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     fields[name]=item.get('value',{})
                 if 'value' in fields or 'writable' in fields or not any(name in fields for name in ('get','set')):
                     if 'value' not in fields and 'writable' not in fields: fail('UNSUPPORTED_FEATURE','JavaScript generic descriptor')
-                    if property_key or any(name in fields for name in ('get','set')): fail('UNSUPPORTED_FEATURE','JavaScript data descriptor key or mixed fields')
+                    if any(name in fields for name in ('get','set')): fail('UNSUPPORTED_FEATURE','JavaScript mixed descriptor fields')
                     flags={}
                     for flag in ('writable','enumerable','configurable'):
                         node_flag=fields.get(flag)
@@ -628,7 +628,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         value,vt=expression(fields['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
                     else:
                         value=ident();region.append({'op':'jsUndefined','id':value})
-                    if all(x is not None for x in flags.values()) and 'value' in fields: region.append({'op':'jsObjectDefineDataDescriptor','object':target,'key':key,'value':value,**flags})
+                    if property_key: region.append({'op':'jsObjectUpdatePropertyDataDescriptor','object':target,'key':key,'value':value,'hasValue':'value' in fields,**flags})
+                    elif all(x is not None for x in flags.values()) and 'value' in fields: region.append({'op':'jsObjectDefineDataDescriptor','object':target,'key':key,'value':value,**flags})
                     else: region.append({'op':'jsObjectUpdateDataDescriptor','object':target,'key':key,'value':value,'hasValue':'value' in fields,**flags})
                     return target,'jsobject'
                 if any(fields.get(flag,{}).get('type')!='Literal' or fields[flag].get('value') is not True for flag in ('enumerable','configurable')) or not any(name in fields for name in ('get','set')): fail('UNSUPPORTED_FEATURE','JavaScript descriptor attributes')

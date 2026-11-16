@@ -157,6 +157,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 scope[op['id']]=Type('dynamic' if kind=='jsObjectGet' else 'bool');method={'jsObjectGet':'js_object_get','jsObjectHas':'js_object_has','jsObjectHasOwn':'js_object_has','jsObjectDelete':'js_object_delete'}[kind]
                 lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+v(op['object'])+', '+v(op['key'])+(', own=True' if kind=='jsObjectHasOwn' else '')+')')
             elif kind=='jsObjectSet': lines.append(prefix+'_heap.js_object_set('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')')
+            elif kind=='jsObjectUpdatePropertyDataDescriptor': lines.append(prefix+'_heap.js_object_update_property_data_descriptor('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+', '+repr(op['hasValue'])+', '+repr(op['writable'])+', '+repr(op['enumerable'])+', '+repr(op['configurable'])+')')
             elif kind=='jsObjectUpdateDataDescriptor': lines.append(prefix+'_heap.js_object_update_data_descriptor('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+', '+repr(op['hasValue'])+', '+repr(op['writable'])+', '+repr(op['enumerable'])+', '+repr(op['configurable'])+')')
             elif kind=='jsObjectDefineDataDescriptor': lines.append(prefix+'_heap.js_object_define_data_descriptor('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+', '+repr(op['writable'])+', '+repr(op['enumerable'])+', '+repr(op['configurable'])+')')
             elif kind=='jsObjectDefineData': lines.append(prefix+'_heap.js_object_define_data('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')')
@@ -170,6 +171,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectDefineReceiverAccessor':
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
                 lines.append(prefix+'_heap.js_object_define_receiver_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+', '+repr(op['thisMode'])+')')
+            elif kind=='jsObjectPropertyIsEnumerable':
+                scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = _heap.js_object_property_is_enumerable('+v(op['object'])+', '+v(op['key'])+')')
             elif kind=='jsObjectGetPropertyReceiver':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_object_get_property_receiver('+v(op['object'])+', '+v(op['key'])+', '+v(op['receiver'])+')')
             elif kind=='jsObjectSetPropertyReceiver':
