@@ -2653,3 +2653,5 @@ Java now boxes Symbol primitives with a stable Symbol prototype and retains desc
 Go now boxes Symbol primitives with a stable Symbol prototype and retains descriptions for the modeled `valueOf`/`toString` methods. An `Object(Symbol("x")).toString()` example returned true. Symbol intrinsic descriptors, other targets and broad validation remain open.
 
 Ruby now boxes Symbol primitives with a stable Symbol prototype and retains descriptions for the modeled `valueOf`/`toString` methods. An `Object(Symbol("x")).toString()` example returned true. Symbol intrinsic descriptors, other targets and broad validation remain open.
+
+Dart now boxes Symbol primitives with a stable Symbol prototype and retains descriptions for the modeled `valueOf`/`toString` methods. An `Object(Symbol("x")).toString()` example returned true. Symbol intrinsic descriptors, other targets and broad validation remain open.
