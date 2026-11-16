@@ -598,7 +598,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('Map', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+name
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -886,9 +886,10 @@ class Heap:
             metadata.update({'String.prototype.'+method:(method,2 if method in ('slice','substring') else 1) for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd')})
             metadata.update({'String.prototype.'+method:(method,0) for method in ('trim','trimStart','trimEnd')});metadata['String.prototype.codePointAt']=('codePointAt',1);metadata['String.prototype.charCodeAt']=('charCodeAt',1);metadata.update({'String.prototype.'+method:(method,2) for method in ('split','replace','replaceAll')})
             metadata['global.String.fromCharCode']=('fromCharCode',1);metadata['global.String.fromCodePoint']=('fromCodePoint',1);metadata['global.String.raw']=('raw',1);metadata['global.JSON.parse']=('parse',2);metadata['global.JSON.stringify']=('stringify',3)
+            metadata['global.Map.groupBy']=('groupBy',2)
             for collection in ('Map','Set'):
-                for method in ('get','set','add','has','delete','clear','keys','values','entries','forEach'):
-                    metadata[collection+'.prototype.'+method]=(method,2 if method=='set' else 1 if method in ('get','add','has','delete','forEach') else 0)
+                for method in ('get','set','add','has','delete','clear','keys','values','entries','forEach','union','intersection','difference','symmetricDifference','isSubsetOf','isSupersetOf','isDisjointFrom'):
+                    metadata[collection+'.prototype.'+method]=(method,2 if method=='set' else 1 if method in ('get','add','has','delete','forEach','union','intersection','difference','symmetricDifference','isSubsetOf','isSupersetOf','isDisjointFrom') else 0)
                 metadata[collection+'.prototype.size']=('get size',0);metadata[collection+'Iterator.prototype.next']=('next',0);metadata[collection+'.species']=('get [Symbol.species]',0)
             metadata['Array.prototype.push']=('push',1);metadata['Array.prototype.pop']=('pop',0)
             metadata['Array.prototype.at']=('at',1);metadata['Array.prototype.includes']=('includes',1)
@@ -1100,6 +1101,7 @@ class Heap:
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
         if name=='ThrowTypeError': raise VMThrow('javascript.TypeError')
+        if name=='global.Map.groupBy': return self.js_map_group_by(args)
         if name in ('global.Map','global.Set'): raise VMThrow('javascript.TypeError')
         if name.startswith(('Map.prototype.','Set.prototype.')): return self.js_collection_call(name,receiver,args)
         if name in ('MapIterator.prototype.next','SetIterator.prototype.next'): return self.js_collection_iterator_next(receiver,name.startswith('Map'))
@@ -2350,7 +2352,7 @@ class Heap:
         if kind in self._js_collection_prototypes: return self._js_collection_prototypes[kind]
         ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
         obj=self._js_object(ref);self._js_collection_prototypes[kind]=ref
-        methods=('get','set','has','delete','clear','keys','values','entries','forEach') if kind=='Map' else ('add','has','delete','clear','values','entries','forEach')
+        methods=('get','set','has','delete','clear','keys','values','entries','forEach') if kind=='Map' else ('add','has','delete','clear','values','entries','forEach','union','intersection','difference','symmetricDifference','isSubsetOf','isSupersetOf','isDisjointFrom')
         values={}
         for method in methods:
             name=kind+'.prototype.'+method;builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin
@@ -2372,9 +2374,9 @@ class Heap:
         if raw in self._js_function_backings: return function
         backing=self.js_object_new();self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
         self.js_object_set_prototype(backing,self.js_function_default_prototype())
-        if kind=='Map': self._js_object(backing)['map_static_pending']=True
         for key,value,writable,configurable in (('length',DynamicValue(Type('i32'),0),False,True),('name',DynamicValue(Type('text'),Text.from_string(kind)),False,True),('prototype',DynamicValue(Type('jsobject'),prototype),False,False)):
             self.js_object_define_data_descriptor(backing,Text.from_string(key),value,writable,False,configurable)
+        if kind=='Map': self.js_object_define_data_descriptor(backing,Text.from_string('groupBy'),self.js_intrinsic_callable('Map.groupBy'),True,False,True)
         getter=JSBuiltinPlaceholder(kind+'.species',self._heap_id);self._js_builtin_functions[getter.name]=getter
         self.js_object_update_accessor_value_descriptor(backing,self.js_symbol_well_known('species'),getter=DynamicValue(Type('jsfunction'),getter),setter=DynamicValue(Type('jsundefined'),None),enumerable=False,configurable=True)
         return function
@@ -2432,6 +2434,7 @@ class Heap:
     def js_collection_call(self,name,receiver,args):
         kind,method=name.split('.prototype.',1);ref,obj=self._js_collection_receiver(receiver,kind)
         undefined=DynamicValue(Type('jsundefined'),None);key_value=args[0] if args else undefined
+        if kind=='Set' and method in ('union','intersection','difference','symmetricDifference','isSubsetOf','isSupersetOf','isDisjointFrom'): return self.js_set_algebra(receiver,obj,method,key_value)
         if method=='size': return DynamicValue(Type('i32'),len(obj['collection_index']))
         if method in ('keys','values','entries'): return self.js_collection_iterator_new(receiver,kind,method)
         if method=='clear':
@@ -2465,6 +2468,105 @@ class Heap:
                 old=obj['collection_entries'][index];obj['collection_entries'][index]=(token,old[1],value)
             return receiver
         fail('UNSUPPORTED_FEATURE','JavaScript collection method')
+
+    def js_set_algebra(self,receiver,obj,method,other):
+        other_kind,other_ref=self._js_value(other)
+        if other_kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+        if other_kind!='jsobject' or self._js_object(other_ref).get('collection_kind')!='Set': fail('UNSUPPORTED_FEATURE','custom set-like object')
+        other_obj=self._js_object(other_ref);key=lambda text:DynamicValue(Type('text'),Text.from_string(text))
+        number=self.js_to_number(self.js_object_get_property_receiver(other_ref,key('size'),other)).to_float()
+        if math.isnan(number): raise VMThrow('javascript.TypeError')
+        if number<0: raise VMThrow('javascript.RangeError')
+        size=number if math.isinf(number) else math.trunc(number)
+        has=self.js_object_get_property_receiver(other_ref,key('has'),other)
+        if self._js_value(has)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+        keys=self.js_object_get_property_receiver(other_ref,key('keys'),other)
+        if self._js_value(keys)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+        if size!=len(other_obj['collection_index']) or has.value is not self._js_builtin_functions.get('Set.prototype.has') or keys.value is not self._js_builtin_functions.get('Set.prototype.values'):
+            fail('UNSUPPORTED_FEATURE','custom set-like methods')
+        own_size=len(obj['collection_index']);original=[item[1] for item in obj['collection_entries'] if item is not None]
+        def in_other(value): return self.js_truthy(self.js_call(has,other,[value]))
+        def in_self(value): return self._js_collection_key(value)[0] in obj['collection_index']
+        def iterate():
+            iterator_value=self.js_call(keys,other,[])
+            if self._js_value(iterator_value)[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','function-valued JavaScript iterator object')
+            return self.js_iterator_from_object(self.js_require_object(iterator_value))
+        if method=='isSubsetOf':
+            return DynamicValue(Type('bool'),own_size<=size and all(in_other(value) for value in original))
+        if method=='isDisjointFrom' and own_size<=size:
+            return DynamicValue(Type('bool'),all(not in_other(value) for value in original))
+        if method=='isSupersetOf' and own_size<size: return DynamicValue(Type('bool'),False)
+        result=[];result_index={}
+        def add(value):
+            token,canonical=self._js_collection_key(value)
+            if token not in result_index: result_index[token]=len(result);result.append(canonical)
+        def remove(value):
+            token,_=self._js_collection_key(value);index=result_index.pop(token,None)
+            if index is not None: result[index]=None
+        if method in ('union','difference','symmetricDifference'):
+            if method=='difference':
+                for value in original: add(value)
+            elif method in ('union','symmetricDifference'):
+                iterator=iterate()
+                for item in obj['collection_entries']:
+                    if item is not None: add(item[1])
+        if method=='difference' and own_size<=size:
+            for value in original:
+                if in_other(value): remove(value)
+        elif method=='intersection' and own_size<=size:
+            for value in original:
+                if in_other(value): add(value)
+        else:
+            if method not in ('union','symmetricDifference'): iterator=iterate()
+            count=0
+            while True:
+                if count>=1000000: fail('RESOURCE_LIMIT','JavaScript set algebra iteration limit')
+                value=self.js_iterator_next(iterator)
+                if self.js_iterator_done(iterator): break
+                if method=='union': add(value)
+                elif method=='difference': remove(value)
+                elif method=='intersection':
+                    if in_self(value): add(value)
+                elif method=='symmetricDifference':
+                    if in_self(value): remove(value)
+                    else: add(value)
+                elif method=='isSupersetOf' and not in_self(value) or method=='isDisjointFrom' and in_self(value):
+                    self.js_iterator_close(iterator);return DynamicValue(Type('bool'),False)
+                count+=1
+            if method in ('isSupersetOf','isDisjointFrom'): return DynamicValue(Type('bool'),True)
+        result_value=self.js_collection_construct('Set',[],self.js_intrinsic_callable('Set'))
+        for value in result:
+            if value is not None: self.js_collection_call('Set.prototype.add',result_value,[value])
+        return result_value
+
+    def js_map_group_by(self,args):
+        undefined=DynamicValue(Type('jsundefined'),None);items=args[0] if args else undefined;callback=args[1] if len(args)>1 else undefined
+        kind,raw=self._js_value(items)
+        if kind in ('jsundefined','jsnull'): raise VMThrow('javascript.TypeError')
+        if self._js_value(callback)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+        source=self._js_function_own_backing(items) if kind=='jsfunction' else raw if kind=='jsobject' else self.js_to_object(items)
+        method=self.js_object_get_property_receiver(source,self.js_symbol_iterator(),items);iterator_value=self.js_call(method,items,[])
+        if self._js_value(iterator_value)[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','function-valued JavaScript iterator object')
+        iterator=self.js_iterator_from_object(self.js_require_object(iterator_value));groups=[];lookup={};index=0
+        while True:
+            if index>=1000000: fail('RESOURCE_LIMIT','JavaScript Map.groupBy iteration limit')
+            value=self.js_iterator_next(iterator)
+            if self.js_iterator_done(iterator): break
+            try:
+                group_key=self.js_call(callback,undefined,[value,self._js_array_number(index)]);token,canonical=self._js_collection_key(group_key)
+                if token not in lookup: lookup[token]=len(groups);groups.append((canonical,[]))
+                groups[lookup[token]][1].append(value)
+            except VMThrow:
+                try: self.js_iterator_close(iterator)
+                except VMThrow: pass
+                raise
+            index+=1
+        result=self.js_collection_construct('Map',[],self.js_intrinsic_callable('Map'))
+        for group_key,values in groups:
+            array=self.js_array_new()
+            for position,value in enumerate(values): self.js_object_define_data(array,Text.from_string(str(position)),value)
+            self.js_collection_call('Map.prototype.set',result,[group_key,DynamicValue(Type('jsobject'),array)])
+        return result
 
     def js_collection_iterator_new(self,receiver,kind,mode):
         self._js_collection_receiver(receiver,kind)
@@ -3219,7 +3321,6 @@ class Heap:
         if obj.get('intrinsic') is not None or self._js_wrapper_key_is_fixed(obj,key): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic or fixed string wrapper descriptor')
     def _js_check_intrinsic_key(self,obj,key):
         kind=obj.get('intrinsic')
-        if obj.get('collection_proto')=='Set' and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('union','intersection','difference','symmetricDifference','isSubsetOf','isSupersetOf','isDisjointFrom')}: fail('UNSUPPORTED_FEATURE','JavaScript Set method not modeled')
         if kind=='Function' and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('caller','arguments','constructor','toString')}: fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype descriptor')
         if kind=='Date' and key.units in obj.get('date_modeled_keys',()): return
         if kind is not None and kind!='Function' and (kind not in PRIMITIVE_PROTOTYPE_KEYS or key.units in PRIMITIVE_PROTOTYPE_KEYS[kind] and key.units not in obj['properties']):

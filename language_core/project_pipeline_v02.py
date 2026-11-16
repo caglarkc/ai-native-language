@@ -177,6 +177,8 @@ def javascript_edit_provider_request(program, request):
               'input':{'shape':{'op':'input','id':'ID','type':{'kind':'i32'}},'meaning':'Top-level input in declaration order.'},
               'integerConstant':{'shape':{'op':'const','id':'ID','type':{'kind':'i32'},'value':'7'},'meaning':'i32 and i64 constants use decimal strings.'},
               'integerBinary':{'shape':{'op':'add','id':'ID','left':'LEFT_ID','right':'RIGHT_ID'},'meaning':'add, sub and mul require matching integer operands; the result has the same type.'},
+              'numberConstant':{'shape':{'op':'f64','id':'ID','bits':'3ff0000000000000'},'meaning':'The bits field is 16 lowercase hexadecimal IEEE 754 binary64 digits; this example is 1.'},
+              'numberBinary':{'shape':{'op':'f64Add','id':'ID','left':'LEFT_ID','right':'RIGHT_ID'},'meaning':'f64Add, f64Sub and f64Mul require f64 operands and return f64; f64DivIEEE models IEEE division.'},
               'return':{'shape':{'op':'return','value':'VALUE_ID'},'meaning':'Return the referenced value; no id is assigned to this instruction.'},
               'returnUnit':{'shape':{'op':'returnUnit'},'meaning':'Return without a value.'}},
             'editKinds':{'replaceProgram':'target programId; payload {program}; must be the only edit',

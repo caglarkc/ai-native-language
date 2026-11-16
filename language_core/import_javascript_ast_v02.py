@@ -609,6 +609,73 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':missing_body,'term':{'kind':'yield','value':missing_value}},{'id':no,'params':[],'body':present,'term':{'kind':'yield','value':value}}]
                 blocks.sort(key=lambda block:block['id']);body.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return result
             return chain_segment(0,current,kind,None,region),'dynamic'
+        if k=='AssignmentExpression' and node.get('operator') in ('&&=','||=','??='):
+            target=node.get('left',{});operator=node['operator'];write_scope=dict(scope);write=[];assign_name=None;local_kind=None;private_key=None;super_target=False;object_target=False
+            # A conditional RHS may not mutate another unboxed local without an
+            # explicit join for that local. Cells and globals retain identity.
+            pending=[node.get('right')]
+            while pending:
+                part=pending.pop()
+                if isinstance(part,dict):
+                    if part.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassExpression'): continue
+                    if part.get('type') in ('AssignmentExpression','UpdateExpression'):
+                        assigned=part.get('left',part.get('argument',{}));name=assigned.get('name') if isinstance(assigned,dict) and assigned.get('type')=='Identifier' else None
+                        if name in scope and not scope[name][1].startswith('cell:'): fail('UNSUPPORTED_FEATURE','JavaScript logical RHS local state')
+                    pending.extend(part.values())
+                elif isinstance(part,list): pending.extend(part)
+            if target.get('type')=='Identifier':
+                assign_name=target['name'];current,current_kind=expression(target,region,scope,depth+1)
+                if assign_name in scope:
+                    if not mutable.get(assign_name,False): fail('UNSUPPORTED_FEATURE','JavaScript logical assignment immutable binding')
+                    local_kind=scope[assign_name][1]
+                    if not local_kind.startswith('cell:') and not node.get('_statementLogical'): fail('UNSUPPORTED_FEATURE','JavaScript logical expression requires captured or global binding')
+                elif assign_name not in global_bindings: fail('UNRESOLVED_BINDING','JavaScript logical assignment binding')
+            elif target.get('type')=='MemberExpression' and not target.get('optional'):
+                base=target.get('object',{});prop=target.get('property',{});super_target=base.get('type')=='Super'
+                if super_target:
+                    if '@home' not in scope or '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript logical super assignment')
+                    receiver,receiver_kind=scope['@this'];receiver=dynamic_value(receiver,receiver_kind,region)
+                    key,key_kind=object_property_key(target,region,scope,depth+1)
+                    if key_kind not in ('property','symbol'): key=dynamic_value(key,key_kind,region)
+                    current=ident();region.append({'op':'jsSuperGet','id':current,'home':scope['@home'][0],'receiver':receiver,'key':key})
+                else:
+                    receiver,receiver_kind=expression(base,region,scope,depth+1);receiver=dynamic_value(receiver,receiver_kind,region)
+                    if prop.get('type')=='PrivateIdentifier':
+                        private_key='@private:'+prop['name']
+                        if private_key not in scope: fail('UNSUPPORTED_FEATURE','JavaScript logical private assignment')
+                        current=ident();region.append({'op':'jsPrivateGet','id':current,'object':receiver,'name':scope[private_key][0]})
+                    else:
+                        if target.get('computed'): key,key_kind=expression(prop,region,scope,depth+1)
+                        else: key=js_property_key(target,region,scope,depth+1);key_kind='text'
+                        obj=ident();region.append({'op':'jsPropertyBase','id':obj,'value':receiver});key=dynamic_value(key,key_kind,region);converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key});key=converted
+                        current=ident();region.append({'op':'jsObjectGetPropertyReceiver','id':current,'object':obj,'key':key,'receiver':receiver});object_target=True
+                current_kind='dynamic'
+            else: fail('UNSUPPORTED_FEATURE','JavaScript logical assignment target')
+            current_dynamic=dynamic_value(current,current_kind,region)
+            if operator=='??=':
+                is_null,is_undefined,equal,condition=(ident() for _ in range(4));region.extend([{'op':'dynamicIs','id':is_null,'value':current_dynamic,'type':{'kind':'jsnull'}},{'op':'dynamicIs','id':is_undefined,'value':current_dynamic,'type':{'kind':'jsundefined'}},{'op':'eq','id':equal,'left':is_null,'right':is_undefined},{'op':'not','id':condition,'value':equal}])
+            else:
+                condition=ident();region.append({'op':'jsTruthy','id':condition,'value':current_dynamic})
+                if operator=='||=': inverted=ident();region.append({'op':'not','id':inverted,'value':condition});condition=inverted
+            value,value_kind=expression(node['right'],write,write_scope,depth+1)
+            if assign_name is not None:
+                if current_kind=='dynamic': value=dynamic_value(value,value_kind,write);value_kind='dynamic'
+                elif current_kind=='f64' and value_kind=='i32': converted=ident();write.append({'op':'i32ToF64','id':converted,'value':value});value,value_kind=converted,'f64'
+                if value_kind!=current_kind: fail('UNSUPPORTED_FEATURE','JavaScript logical assignment type change')
+                result_kind=current_kind
+                if local_kind is None or local_kind.startswith('cell:'):
+                    temporary='@logical-value:'+ident();write_scope[temporary]=(value,value_kind);write_mutable=dict(mutable);write_mutable[temporary]=False
+                    source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'Identifier','name':temporary}}};write.extend(statements([source],write_scope,write_mutable,depth+1))
+            else:
+                value=dynamic_value(value,value_kind,write);current=current_dynamic;result_kind='dynamic'
+                if private_key is not None: write.append({'op':'jsPrivateSet','object':receiver,'name':scope[private_key][0],'value':value})
+                else:
+                    applied=ident();write.append({'op':'jsSuperSet' if super_target else 'jsObjectSetPropertyReceiver','id':applied,'home' if super_target else 'object':scope['@home'][0] if super_target else obj,'receiver':receiver,'key':key,'value':value})
+                    if super_target or fn_strict:
+                        failed=ident();write.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+            entry,yes,no,out=(ident() for _ in range(4));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':write,'term':{'kind':'yield','value':value}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':current}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':descriptor(result_kind),'entry':entry,'args':[],'blocks':blocks})
+            if assign_name is not None and local_kind is not None and not local_kind.startswith('cell:'): scope[assign_name]=(out,current_kind)
+            return out,result_kind
         if k=='TaggedTemplateExpression':
             tag=node.get('tag',{});site=ident()
             if tag.get('type')=='ChainExpression':
@@ -2387,45 +2454,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='AssignmentExpression':
                     assignment=item['expression'];target=assignment['left']
                     if assignment['operator'] in ('&&=','||=','??='):
-                        if target.get('type')=='MemberExpression':
-                            base_node=target.get('object',{});property_node=target.get('property',{})
-                            if target.get('optional') or base_node.get('type')=='Super': fail('UNSUPPORTED_FEATURE','JavaScript logical member assignment')
-                            receiver,receiver_kind=expression(base_node,region,scope,depth+1);receiver=dynamic_value(receiver,receiver_kind,region);private_key=None
-                            if property_node.get('type')=='PrivateIdentifier':
-                                private_key='@private:'+property_node['name']
-                                if private_key not in scope: fail('UNSUPPORTED_FEATURE','JavaScript logical private assignment')
-                                current=ident();region.append({'op':'jsPrivateGet','id':current,'object':receiver,'name':scope[private_key][0]})
-                            else:
-                                if target.get('computed'): key,key_kind=expression(property_node,region,scope,depth+1)
-                                else: key=js_property_key(target,region,scope,depth+1);key_kind='text'
-                                obj=ident();region.append({'op':'jsPropertyBase','id':obj,'value':receiver});key=dynamic_value(key,key_kind,region)
-                                converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key});key=converted
-                                current=ident();region.append({'op':'jsObjectGetPropertyReceiver','id':current,'object':obj,'key':key,'receiver':receiver})
-                            operator=assignment['operator']
-                            if operator=='??=':
-                                is_null,is_undefined,equal,condition=(ident() for _ in range(4));region.extend([{'op':'dynamicIs','id':is_null,'value':current,'type':{'kind':'jsnull'}},{'op':'dynamicIs','id':is_undefined,'value':current,'type':{'kind':'jsundefined'}},{'op':'eq','id':equal,'left':is_null,'right':is_undefined},{'op':'not','id':condition,'value':equal}])
-                            else:
-                                condition=ident();region.append({'op':'jsTruthy','id':condition,'value':current})
-                                if operator=='||=': inverted=ident();region.append({'op':'not','id':inverted,'value':condition});condition=inverted
-                            write=[];value,kind=expression(assignment['right'],write,scope,depth+1);value=dynamic_value(value,kind,write)
-                            if private_key is not None: write.append({'op':'jsPrivateSet','object':receiver,'name':scope[private_key][0],'value':value})
-                            else:
-                                applied=ident();write.append({'op':'jsObjectSetPropertyReceiver','id':applied,'object':obj,'key':key,'value':value,'receiver':receiver})
-                                if fn_strict:
-                                    failed=ident();write.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
-                            region.append({'op':'if','condition':condition,'then':write,'else':[]});continue
-                        if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript logical assignment target')
-                        if cfg_leaf_mode and target['name'] in scope and not scope[target['name']][1].startswith('cell:'): fail('UNSUPPORTED_FEATURE','JavaScript CFG logical assignment state')
-                        value,kind=expression(target,region,scope,depth+1);temporary='@logical:'+ident();local=dict(scope);local[temporary]=(value,kind);local_mutable=dict(mutable);local_mutable[temporary]=False
-                        reference={'type':'Identifier','name':temporary};operator=assignment['operator']
-                        if operator=='&&=': test=reference
-                        elif operator=='||=': test={'type':'UnaryExpression','operator':'!','prefix':True,'argument':reference}
-                        else:
-                            null={'type':'Literal','value':None,'raw':'null'};undefined={'type':'Identifier','name':'undefined'}
-                            test={'type':'LogicalExpression','operator':'||','left':{'type':'BinaryExpression','operator':'===','left':reference,'right':null},'right':{'type':'BinaryExpression','operator':'===','left':reference,'right':undefined}}
-                        write={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target,'right':assignment['right']}}
-                        branch={'type':'IfStatement','test':test,'consequent':{'type':'BlockStatement','body':[write]},'alternate':None}
-                        region.extend(statements([branch]+items[position+1:],local,local_mutable,depth+1,loop=loop));return region
+                        expression(dict(assignment,_statementLogical=True),region,scope,depth+1);continue
                     if assignment['operator'] in ('+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^='):
                         # Identifier references are evaluated once; retain the old
                         # value before evaluating the right-hand operand. Property
