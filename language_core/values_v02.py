@@ -10,6 +10,7 @@ import math
 import re
 from .codec import fail
 from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_KEYS
+from .javascript_array_v02 import array_index
 
 class VMThrow(Exception):
     def __init__(self, type_name):
@@ -1473,11 +1474,6 @@ class Heap:
         obj=self._js_object(ref)
         if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
         keys=[key for key in obj['properties'] if all_keys or key not in obj['non_enumerable']]
-        def array_index(key):
-            if not key or len(key)>10 or any(x<48 or x>57 for x in key): return None
-            s=''.join(chr(x) for x in key)
-            if len(s)>1 and s[0]=='0': return None
-            n=int(s);return n if n<4294967295 else None
         indices=sorted((array_index(k),k) for k in keys if array_index(k) is not None)
         ordered=[k for _,k in indices]+[k for k in keys if array_index(k) is None]
         size=sum(len(k)+1 for k in ordered)
