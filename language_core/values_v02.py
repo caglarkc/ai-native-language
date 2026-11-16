@@ -889,6 +889,28 @@ class Heap:
             except OverflowError: return float('inf')
         if re.fullmatch(r'[+-]?(?:Infinity|(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))',text): return float(text)
         return float('nan')
+    def js_to_number(self, value):
+        """Experimental ToNumber; BigInt numeric operators remain unsupported."""
+        kind,raw=self._js_value(value)
+        if kind in ('jsobject','jsfunction'):
+            obj=self._js_function_own_backing(value) if kind=='jsfunction' else raw
+            exotic=self.js_object_get_symbol(obj,self.js_symbol_well_known('toPrimitive'))
+            exotic_kind,_=self._js_value(exotic)
+            if exotic_kind not in ('jsundefined','jsnull'):
+                if exotic_kind!='jsfunction': raise VMThrow('javascript.TypeError')
+                primitive=self.js_call(exotic,value,[DynamicValue(Type('text'),Text.from_string('number'))])
+                if self._js_value(primitive)[0] in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                return self.js_to_number(primitive)
+            for name in ('valueOf','toString'):
+                method=self.js_object_get(obj,Text.from_string(name))
+                if self._js_value(method)[0]!='jsfunction': continue
+                primitive=self.js_call(method,value,[])
+                if self._js_value(primitive)[0] not in ('jsobject','jsfunction'): return self.js_to_number(primitive)
+            raise VMThrow('javascript.TypeError')
+        if kind=='bigint': fail('UNSUPPORTED_FEATURE','JavaScript BigInt numeric coercion')
+        number=float(self._js_array_length_number(value))
+        return Float64(0x7ff8000000000000) if math.isnan(number) else Float64.from_float(number)
+
     def js_array_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable,*,soft=False):
         """Apply the bounded data-descriptor part of ArrayDefineOwnProperty."""
         obj=self._js_object(ref)

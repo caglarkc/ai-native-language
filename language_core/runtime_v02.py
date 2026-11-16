@@ -277,6 +277,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind in ('jsUndefined','jsNull','jsObjectNew','jsObjectDefaultPrototype','jsArrayNew'):
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject' if kind in ('jsObjectNew','jsObjectDefaultPrototype','jsArrayNew') else 'dynamic')
+            elif kind=='jsToNumber':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript numeric coercion operand')
+                new_id(op['id']);scope[op['id']]=Type('f64')
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
                 record(op,('op','id','left','right') if kind=='jsStrictEqual' else ('op','id','value'))
                 if kind=='jsStrictEqual':
@@ -811,6 +815,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind in ('jsUndefined','jsNull'): scope[op['id']]=DynamicValue(Type('jsundefined' if kind=='jsUndefined' else 'jsnull'),None)
                 elif kind=='jsTruthy': scope[op['id']]=heap.js_truthy(scope[op['value']])
                 elif kind=='jsTypeof': scope[op['id']]=heap.js_typeof(scope[op['value']])
+                elif kind=='jsToNumber': scope[op['id']]=heap.js_to_number(scope[op['value']])
                 elif kind=='jsToPropertyKey': scope[op['id']]=heap.js_to_property_key(scope[op['value']])
                 elif kind=='jsStrictEqual': scope[op['id']]=heap.js_strict_equal(scope[op['left']],scope[op['right']])
                 elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject'):

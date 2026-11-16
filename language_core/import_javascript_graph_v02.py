@@ -19,9 +19,11 @@ from .schema_v02 import validate
 
 
 def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collection=False):
-    fields={'format','entryModule','entry','sources','signatures'};optional={'runtimeInitialization','runtimeRoot','numberProfile'}
+    fields={'format','entryModule','entry','sources','signatures'};optional={'runtimeInitialization','runtimeRoot','numberProfile','numericCoercion'}
     if not isinstance(manifest,dict) or not fields<=set(manifest) or set(manifest)-fields-optional or manifest['format']!='0.1': fail('INVALID_FORMAT','JavaScript graph manifest')
     if type(manifest.get('runtimeInitialization',False)) is not bool or 'runtimeRoot' in manifest and (not manifest.get('runtimeInitialization',False) or not isinstance(manifest['runtimeRoot'],str)): fail('INVALID_FORMAT','JavaScript runtime initialization')
+    numeric_coercion=manifest.get('numericCoercion','closed')
+    if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','JavaScript numeric coercion profile')
     number_profile=manifest.get('numberProfile','i32')
     if number_profile not in ('i32','f64'): fail('INVALID_FORMAT','JavaScript number profile')
     records=manifest['sources'];signatures=copy.deepcopy(manifest['signatures'])
@@ -314,7 +316,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if 'Reflect' in mentioned: global_bindings['Reflect']={'kind':'dynamic','mutable':True,'scriptProperty':'Reflect'}
     sig={'params':main['params'],'returns':main['returns'],'helpers':{name:value for name,value in all_signatures.items() if name!=selected}};metadata={}
     graph_seed=hashlib.sha256(json.dumps({'tree':combined,'signatures':all_signatures,'globals':global_bindings},sort_keys=True,separators=(',',':'),ensure_ascii=True).encode('utf-8')).digest() if _collection else None
-    program=import_javascript('',signature=sig,entry_name=selected,program_id=program_id,node=executable,_tree={'body':combined,'sourceType':'module'},symbol_metadata=metadata,global_bindings=global_bindings,_identity_seed=graph_seed)
+    program=import_javascript('',signature=sig,entry_name=selected,program_id=program_id,node=executable,_tree={'body':combined,'sourceType':'module'},symbol_metadata=metadata,global_bindings=global_bindings,_identity_seed=graph_seed,numeric_coercion=numeric_coercion)
     program['entryName']=manifest['entryModule']+'::'+manifest['entry'];validate(program)
     symbols={path+'::'+name:{'id':metadata[encoded[(path,name)]],'public':any(value==('function',(path,name)) and (path,exported) not in synthetic_exports for exported,value in exports[path].items()),'source':path} for path,name in sorted(functions)}
     return {'program':program,'imports':{p:sorted(v) for p,v in sorted(imports.items())},'symbols':symbols,'state':{'format':'0.1','globals':sorted(state,key=lambda x:x['name'])},'initializers':runtime_steps,'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'status':'unverified'}

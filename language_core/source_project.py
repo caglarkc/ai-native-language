@@ -42,6 +42,7 @@ _PROFILES={
     ('typescript','0.2','typescript-i32'): 'TypeScript-checked i32/boolean function subset',
     ('typescript','0.2','typescript-f64'): 'TypeScript-checked binary64 function subset',
     ('javascript','0.2','javascript-f64'): 'JavaScript Acorn-bound binary64 function subset',
+    ('javascript','0.2','javascript-tonumber'): 'JavaScript experimental ToNumber function subset',
     ('javascript','0.2','javascript-i32'): 'JavaScript Acorn-bound i32/boolean function subset',
     ('java','0.1','java-scalar'): 'Java single-file bound scalar subset',
     ('java','0.2','java-region'): 'Java single-file bound region subset',
@@ -78,8 +79,8 @@ def validate_manifest(manifest, sources):
     if 'cProjectHandles' in manifest and ((language,semantic,profile) not in (('c','0.2','c-region'),('cpp','0.2','cpp-region')) or type(manifest['cProjectHandles']) is not bool): fail('INVALID_FORMAT','C project handle mode')
     if 'rustUsizeBits' in manifest and ((language,semantic,profile)!=('rust','0.2','rust-scalar-syntax') or type(manifest['rustUsizeBits']) is not int or manifest['rustUsizeBits'] not in (32,64)): fail('INVALID_FORMAT','Rust usize target width')
     if entry is not None and (not isinstance(entry,str) or not entry or _size(entry)>4096): fail('INVALID_FORMAT','source entry')
-    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('javascript','0.2','javascript-f64'),('typescript','0.2','typescript-i32'),('typescript','0.2','typescript-f64'),('c','0.2','c-region'),('cpp','0.2','cpp-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32'),('swift','0.2','swift-scalar'),('dart','0.2','dart-vm-scalar'),('csharp','0.2','csharp-scalar-syntax'),('kotlin','0.2','kotlin-scalar-syntax'),('rust','0.2','rust-scalar-syntax'),('php','0.2','php-scalar-syntax'),('lua','0.2','lua-scalar-syntax'),('r','0.2','r-i32-syntax'),('amd64-sysv','0.2','amd64-register')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
-    if (language,semantic,profile) in (('javascript','0.2','javascript-i32'),('javascript','0.2','javascript-f64'),('ruby','0.2','ruby-i32'),('lua','0.2','lua-scalar-syntax'),('r','0.2','r-i32-syntax'),('amd64-sysv','0.2','amd64-register')):
+    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('javascript','0.2','javascript-f64'),('javascript','0.2','javascript-tonumber'),('typescript','0.2','typescript-i32'),('typescript','0.2','typescript-f64'),('c','0.2','c-region'),('cpp','0.2','cpp-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32'),('swift','0.2','swift-scalar'),('dart','0.2','dart-vm-scalar'),('csharp','0.2','csharp-scalar-syntax'),('kotlin','0.2','kotlin-scalar-syntax'),('rust','0.2','rust-scalar-syntax'),('php','0.2','php-scalar-syntax'),('lua','0.2','lua-scalar-syntax'),('r','0.2','r-i32-syntax'),('amd64-sysv','0.2','amd64-register')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
+    if (language,semantic,profile) in (('javascript','0.2','javascript-i32'),('javascript','0.2','javascript-f64'),('javascript','0.2','javascript-tonumber'),('ruby','0.2','ruby-i32'),('lua','0.2','lua-scalar-syntax'),('r','0.2','r-i32-syntax'),('amd64-sysv','0.2','amd64-register')):
         if 'signature' not in manifest: fail('INVALID_FORMAT','source signature required')
     elif 'signature' in manifest: fail('UNSUPPORTED_FEATURE','source signature for profile')
     records=manifest['sources']
@@ -180,7 +181,7 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None,symbo
         except UnicodeError: fail('INVALID_FORMAT','Go context is not UTF-8')
         program=import_go(source,program_id=program_id,entry_name=manifest['entry'],byte_strings=profile=='go-byte-string',source_context=context if len(context)>1 else None,entry_source=record['path'] if len(context)>1 else None,symbol_metadata=symbol_metadata)
     elif language=='typescript' and semantic=='0.2' and profile in ('typescript-i32','typescript-f64'): program=import_typescript(source,program_id=program_id,entry_name=manifest['entry'],number_profile='f64' if profile=='typescript-f64' else 'i32')
-    elif language=='javascript' and semantic=='0.2' and profile in ('javascript-i32','javascript-f64'): program=import_javascript(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'])
+    elif language=='javascript' and semantic=='0.2' and profile in ('javascript-i32','javascript-f64','javascript-tonumber'): program=import_javascript(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'],numeric_coercion='extended' if profile=='javascript-tonumber' else 'closed')
     elif (language,semantic,profile)==('java','0.1','java-scalar'): program=java01(source,filename,java=java,program_id=program_id)
     elif (language,semantic,profile)==('java','0.2','java-region'):
         try: context={PurePosixPath(r['path']).name:sources[r['path']].decode('utf-8') for r in manifest['sources']}

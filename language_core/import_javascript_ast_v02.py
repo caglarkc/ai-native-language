@@ -19,7 +19,8 @@ from .lower_cfg_v02 import lower_cfg
 from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
 
 
-def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None):
+def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed"):
+    if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','JavaScript numeric coercion profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','JavaScript source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source Unicode')
@@ -737,6 +738,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if operator=='**': return bigint_power(region,ident,left,right,negative_error='javascript.RangeError'),'bigint'
                     if operator in ('/','%'): return trunc_bigint_divmod(region,ident,left,right,remainder=operator=='%'),'bigint'
                     out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,'bigint'
+                if numeric_coercion=='extended' and operator in ('-','*','/') and (lt in ('dynamic','text','jsobject','symbol') or rt in ('dynamic','text','jsobject','symbol')):
+                    left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region)
+                    a=ident();b=ident();out=ident();boxed=ident();region.extend([{'op':'jsToNumber','id':a,'value':left},{'op':'jsToNumber','id':b,'value':right},{'op':{'-':'f64Sub','*':'f64Mul','/':'f64DivIEEE'}[operator],'id':out,'left':a,'right':b},{'op':'dynamicBox','id':boxed,'value':out}]);return boxed,'dynamic'
                 if 'dynamic' in (lt,rt) and operator in ('+','-','*','/'):
                     left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region)
                     left=dynamic_number(left,region);right=dynamic_number(right,region)

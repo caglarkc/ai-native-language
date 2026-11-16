@@ -112,6 +112,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = DynamicValue('+repr(scope[op['value']])+', '+v(op['value'])+')')
             elif kind in ('jsUndefined','jsNull'):
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = DynamicValue(Type('+repr('jsundefined' if kind=='jsUndefined' else 'jsnull')+'), None)')
+            elif kind=='jsToNumber': scope[op['id']]=Type('f64');lines.append(prefix+v(op['id'])+' = _heap.js_to_number('+v(op['value'])+')')
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
                 scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool');method={'jsTruthy':'js_truthy','jsTypeof':'js_typeof','jsStrictEqual':'js_strict_equal','jsToPropertyKey':'js_to_property_key'}[kind];arguments=(v(op['left'])+', '+v(op['right'])) if kind=='jsStrictEqual' else v(op['value'])
                 lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+arguments+')')
