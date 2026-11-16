@@ -2857,3 +2857,5 @@ The bounded script profile now also permits direct globalThis.Object/globalThis.
 The P intrinsic callable operation now also represents realm-local Reflect.get and Reflect.set. P and generated JavaScript implement property-key conversion, optional receiver, and dynamic dispatch for ordinary object targets; a basic P/Node set/get smoke passed. Function-object targets and general key coercion remain unsupported. Other generated runtimes explicitly reject these callable names at runtime; Reflect global bootstrap and source lowering are not enabled yet.
 
 Java and Go emit Reflect.get/set callable behavior including optional receivers and key conversion. Minimal Reflect.get sources compiled with existing toolchains; execution and accessor interactions were not checked. Reflect remains absent from bootstrap and source lowering.
+
+Ruby, Dart and Swift now emit Reflect.get/set callable paths with key and receiver handling. Ruby syntax and Swift compilation passed; Dart analysis reported warnings and no errors. Execution and full accessor behavior remain unverified; Reflect bootstrap remains absent.
