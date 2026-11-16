@@ -514,7 +514,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
                 for k in ('jsnull','jsundefined','bool','i32','i64','f64'):
                     lines.append('    case ('+text(repr(Type(k)))+', .'+k+'): return value')
                 lines.append('    case ('+text(repr(Type('text')))+', .text(let x?)) where x.count<=1000000: return value')
-                lines.append('    case ('+text(repr(Type('jsobject')))+', .jsobject), ('+text(repr(Type('jsfunction')))+', .jsfunction): _ = try heap.jsKind(d); return value')
+                lines.append('    case ('+text(repr(Type('jsobject')))+', .jsobject), ('+text(repr(Type('jsfunction')))+', .jsfunction), ('+text(repr(Type('jssymbol')))+', .jssymbol): _ = try heap.jsKind(d); return value')
                 if has_bigint: lines.append('    case ('+text(repr(Type('bigint')))+', .bigint(let x)): _ = _big(x); return value')
                 lines.append('    default: throw VMError.thrown("INVALID_GLOBAL") }')
             elif kind=='bigint': lines.append('    if case let .bigint(x)=value { return .bigint(_big(x)) }; throw VMError.thrown("INVALID_GLOBAL")')
