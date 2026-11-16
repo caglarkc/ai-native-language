@@ -658,7 +658,7 @@ class Heap:
                 if self._js_value(target)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
                 return self.js_call(target,this,[])
             local_getters=('getFullYear','getMonth','getDate','getDay','getHours','getMinutes','getSeconds','getMilliseconds','getYear','getTimezoneOffset')
-            local_setters={'setFullYear':'setUTCFullYear','setMonth':'setUTCMonth','setDate':'setUTCDate','setHours':'setUTCHours','setMinutes':'setUTCMinutes','setSeconds':'setUTCSeconds','setMilliseconds':'setUTCMilliseconds'}
+            local_setters={'setYear':'setUTCFullYear','setFullYear':'setUTCFullYear','setMonth':'setUTCMonth','setDate':'setUTCDate','setHours':'setUTCHours','setMinutes':'setUTCMinutes','setSeconds':'setUTCSeconds','setMilliseconds':'setUTCMilliseconds'}
             supported=('toString','toDateString','toUTCString','toISOString','getTime','valueOf','getUTCFullYear','getUTCMonth','getUTCDate','getUTCDay','getUTCHours','getUTCMinutes','getUTCSeconds','getUTCMilliseconds')
             if method not in supported and method not in UTC_SETTERS and method not in local_getters and method not in local_setters: fail('UNSUPPORTED_FEATURE','JavaScript Date method')
             if receiver_kind!='jsobject': raise VMThrow('javascript.TypeError')
@@ -670,8 +670,11 @@ class Heap:
                 result=utc_set_timestamp(timestamp,method,numbers,self._js_date_utc_fields);obj['date_time']=result
                 return DynamicValue(Type('f64'),Float64(0x7ff8000000000000) if result is None else Float64.from_float(float(result)))
             if method in local_setters:
-                numeric=[self.js_to_number(value).to_float() for value in args[:UTC_SETTERS[local_setters[method]]]]
-                if not numeric or any(not math.isfinite(value) for value in numeric) or timestamp is None and method!='setFullYear':
+                count=1 if method=='setYear' else UTC_SETTERS[local_setters[method]]
+                numeric=[self.js_to_number(value).to_float() for value in args[:count]]
+                if method=='setYear' and numeric and math.isfinite(numeric[0]) and 0<=math.trunc(numeric[0])<=99:
+                    numeric[0]=float(math.trunc(numeric[0])+1900)
+                if not numeric or any(not math.isfinite(value) for value in numeric) or timestamp is None and method not in ('setFullYear','setYear'):
                     result=None
                 else:
                     if self._js_timezone_to_local_adapter is None or self._js_timezone_adapter is None: fail('UNSUPPORTED_FEATURE','Date local setter requires authorized timezone adapters')
