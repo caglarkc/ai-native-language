@@ -711,6 +711,14 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             if 'function h:js_primitive_get(' in line: line=line.replace('kind=="bool" or kind=="i32" or kind=="f64"', 'kind=="bool" or kind=="i32" or kind=="f64" or kind=="bigint"',1)
             lines[i]=line
     for i,line in enumerate(lines):
+        if any(marker in line for marker in ('function h:js_object_set_receiver(o,key,value,receiver)', 'function h:js_object_delete(o,key)', 'function h:js_object_define_data_descriptor(o,key,value')):
+            line=line.replace('if not js_objects[o] then error("invalid object") end;', 'if not js_objects[o] then error("invalid object") end; self:js_guard_object_static(o,key);',1)
+        if 'function h:js_object_define_data(o,key,value)' in line:
+            line=line.replace('self:js_require_reconfigurable(o,key);', 'self:js_guard_object_static(o,key); self:js_require_reconfigurable(o,key);',1)
+        if 'function h:js_object_set_receiver(o,key,value,receiver)' in line:
+            line=line.replace('local target=receiver.value;', 'local target=receiver.value; self:js_guard_object_static(target,key);',1)
+        if 'function h:js_object_apply_descriptor(o,key,fields,present)' in line:
+            line=line.replace('local kind=self:js_kind(key);', 'local kind=self:js_kind(key); if kind=="text" then self:js_guard_object_static(o,key.value) end;',1)
         if 'function h:js_object_get_receiver(o,key,receiver)' in line or 'function h:js_object_get(o,key,depth)' in line or 'function h:js_object_has(o,key,own)' in line:
             guard='local owner=js_function_backing_values[o]; if owner and owner.value and owner.value.builtin and owner.value.name=="global.Object" and o.properties[js_key(key)]==nil then for _,name in ipairs({"assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"}) do if js_key({string.byte(name,1,#name)})==js_key(key) then error("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled") end end end; '
             line=line.replace('if not js_objects[o] then error("invalid object") end;', 'if not js_objects[o] then error("invalid object") end; '+guard,1)
@@ -732,4 +740,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             setup='if name=="global.Object.defineProperty" then local result=self:js_call_builtin(self:js_intrinsic_callable("Reflect.defineProperty"),{tag='+text(repr(Type('jsundefined')))+'},args); if result.value~=true then _throw("javascript.TypeError") end; return args[1] end; '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'function h:js_object_has(o,key,own)' in line:
+            lines.insert(i,'  function h:js_guard_object_static(o,key) local owner=js_function_backing_values[o]; if owner and owner.value and owner.value.builtin and owner.value.name=="global.Object" and o.properties[js_key(key)]==nil then for _,name in ipairs({"assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"}) do if js_key({string.byte(name,1,#name)})==js_key(key) then error("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled") end end end end')
+            break
     return '\n'.join(lines)+'\n'

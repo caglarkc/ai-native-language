@@ -694,6 +694,14 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
         lines=[line.replace('result$events <- .heap$events; result', 'result$events <- if(.event_start < length(.heap$events)) .heap$events[seq.int(.event_start+1L,length(.heap$events))] else list(); result').replace('list(run=run)', 'list(run=run,newProject=.new_project'+',host=function(project,op,args=list()) run(.project=project,.host_op=op,.host_args=args)'+')') for line in lines]
     if _sealed_dynamic: lines=[line.replace('list(run=run,newProject=.new_project', 'list(run=run,claimSlice=.slice_claim,newProject=.new_project') for line in lines]
     for i,line in enumerate(lines):
+        if any(marker in line for marker in ('.js_object_set_receiver <- function(o,key,value,receiver)', '.js_object_delete <- function(o,key)', '.js_object_define_data_descriptor <- function(o,key,value')):
+            line=line.replace('.js_check(o);', '.js_check(o); .js_guard_object_static(o,key);',1)
+        if '.js_object_define_data <- function(o,key,value)' in line:
+            line=line.replace('.js_require_reconfigurable(o,key);', '.js_guard_object_static(o,key); .js_require_reconfigurable(o,key);',1)
+        if '.js_object_set_receiver <- function(o,key,value,receiver)' in line:
+            line=line.replace('target <- receiver$value;', 'target <- receiver$value; .js_guard_object_static(target,key);',1)
+        if '.js_object_apply_descriptor <- function(o,key,fields)' in line:
+            line=line.replace('.js_check(o);', '.js_check(o); if(.js_kind(key)=="text") .js_guard_object_static(o,key$value);',1)
         if '.js_object_get_receiver <- function(o,key,receiver)' in line or '.js_object_get <- function(o,key,depth=0L)' in line or '.js_object_has <- function(o,key,own)' in line:
             guard='owner <- .heap$js_function_backing_values[[as.character(o$id)]]; if(!is.null(owner) && isTRUE(owner$value$builtin) && identical(owner$value$name,"global.Object") && !exists(.js_key(key),envir=o$properties,inherits=FALSE) && any(vapply(c("assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"),function(name) identical(as.integer(key),utf8ToInt(name)),logical(1L)))) stop("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); '
             line=line.replace('.js_check(o);','.js_check(o); '+guard,1)
@@ -716,5 +724,9 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
             setup='if(name=="global.Object.defineProperty") { result <- .js_call_builtin(.js_intrinsic_callable("Reflect.defineProperty"),list(tag='+text(repr(Type('jsundefined')))+',value=NULL),args); if(!isTRUE(result$value)) .throw("javascript.TypeError"); return(args[[1L]]) }; '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if '.js_object_has <- function(o,key,own)' in line:
+            lines.insert(i,'    .js_guard_object_static <- function(o,key) { owner <- .heap$js_function_backing_values[[as.character(o$id)]]; if(!is.null(owner) && isTRUE(owner$value$builtin) && identical(owner$value$name,"global.Object") && !exists(.js_key(key),envir=o$properties,inherits=FALSE) && any(vapply(c("assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"),function(name) identical(as.integer(key),utf8ToInt(name)),logical(1L)))) stop("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled") }')
+            break
     import re
     return re.sub(r'}\n\s*else', '} else', '\n'.join(lines)+'\n')
