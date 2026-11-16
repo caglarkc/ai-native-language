@@ -4784,3 +4784,5 @@ Ruby now emits `jsRelational` with UTF-16 ordering, callback-aware primitive con
 Dart now emits `jsRelational` with UTF-16 order, callback-aware coercion and exact mixed BigInt/binary64 comparison using an integer plus fractional comparison. Four narrow generated programs ran for object conversion, string order, malformed BigInt text and the 2^53 boundary; exceptional IEEE values, side effects and shared contexts remain unverified.
 
 Swift source now emits `jsRelational` for strings and Number-coercible primitives/objects, with BigInt operands explicitly rejected. A generated string case passed `swiftc -parse`; type checking, execution, object side effects, IEEE extremes and BigInt support remain open.
+
+Swift `jsRelational` now emits BigInt/string parsing and exact BigInt/Number comparison when the existing BigInt profile is enabled; the no-BigInt profile still rejects BigInt operands. BigInt and non-BigInt generated source passed Swift syntax parsing only. Compilation with the BigInt dependency, runtime behavior, boundaries and side effects remain unverified.
