@@ -673,7 +673,7 @@ class Heap:
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
     _JS_OBJECT_STATIC_NAMES=()
-    _JS_SYMBOL_UNMODELED_STATIC_NAMES=('for','keyFor','hasInstance','dispose','asyncDispose')
+    _JS_SYMBOL_UNMODELED_STATIC_NAMES=('for','keyFor')
 
     def _js_reject_missing_object_static(self,ref,key):
         self._js_guard_pending_object_static(self._js_object(ref),key)
@@ -1837,7 +1837,11 @@ class Heap:
             self._dict_key_units+=6+sum(map(len,keys))
         return ref
     def _js_check_intrinsic_symbol(self,obj,symbol):
-        if obj.get('intrinsic') in ('Date','Function'): return
+        if obj.get('intrinsic')=='Date': return
+        if obj.get('intrinsic')=='Function':
+            has_instance=self._js_well_known_symbols.get('hasInstance')
+            if has_instance is not None and has_instance.value==symbol: fail('UNSUPPORTED_FEATURE','Function.prototype Symbol.hasInstance')
+            return
         if obj.get('intrinsic') is not None:
             known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
