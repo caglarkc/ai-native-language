@@ -170,3 +170,10 @@ def unsigned_i32_f64(region, ident, value):
     condition=[{'op':'lt','id':test,'left':zero,'right':cursor}];body=[{'op':'div','id':quotient,'left':cursor,'right':two},{'op':'mul','id':product,'left':quotient,'right':two},{'op':'sub','id':rem,'left':cursor,'right':product},{'op':'eq','id':has_bit,'left':rem,'right':one}]
     increment=choose(body,has_bit,weight,fzero,'f64');body.extend([{'op':'f64Add','id':next_acc,'left':acc,'right':increment},{'op':'f64Add','id':next_weight,'left':weight,'right':weight}])
     region.append({'op':'loop','state':[{'id':cursor,'initial':low,'result':cursor_end},{'id':weight,'initial':fone,'result':weight_end},{'id':acc,'initial':initial,'result':result}],'condition':condition,'test':test,'body':body,'next':[quotient,next_weight,next_acc]});return result
+
+
+def unsigned_shift_count(region, ident, value, width):
+    """Clamp a validated nonnegative bigint count to a fixed width."""
+    if width not in (32,64): fail('INVALID_PROGRAM','unsigned shift width')
+    limit,below,cap=(ident() for _ in range(3));region.extend([{'op':'const','id':limit,'type':{'kind':'bigint'},'value':str(width)},{'op':'lt','id':below,'left':value,'right':limit},{'op':'const','id':cap,'type':{'kind':'i32'},'value':str(width)}])
+    entry,yes,no,actual,out=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':below,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'bigintToIndex','id':actual,'value':value}],'term':{'kind':'yield','value':actual}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':cap}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks});return out

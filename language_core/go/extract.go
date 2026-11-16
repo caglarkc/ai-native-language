@@ -33,7 +33,7 @@ func kind(t types.Type) string {
         }
     }
     if slice,ok:=t.(*types.Slice); ok { element:=kind(slice.Elem()); if element!="i32" && element!="i64" && element!="bool" && element!="bytes" { reject() }; return "slice:"+element }
-    switch { case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
+    switch { case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Uint32]): return "u32"; case types.Identical(t,types.Typ[types.Uint64]): return "u64"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
 }
 // Address-taken struct locals keep a stable P heap cell across assignments.
 func (e *extractor) selfAppend(obj types.Object,x ast.Expr) int {
@@ -115,7 +115,7 @@ func zeroValue(t types.Type) map[string]any {
     if strings.HasPrefix(k,"slice:") { return map[string]any{"kind":"sliceNil","type":k} }
     if k=="bool" { return map[string]any{"kind":"literal","type":k,"value":false} }
     if k=="bytes" { return map[string]any{"kind":"literal","type":k,"value":[]int{}} }
-    if k=="i32" || k=="i64" { return map[string]any{"kind":"literal","type":k,"value":"0"} }
+    if k=="i32" || k=="i64" || k=="u32" || k=="u64" { return map[string]any{"kind":"literal","type":k,"value":"0"} }
     reject();return nil
 }
 func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
@@ -125,6 +125,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
     if tv.Value!=nil {
         if t=="bool" { return map[string]any{"kind":"literal","type":t,"value":constant.BoolVal(tv.Value)} }
         if t=="bytes" { data:=[]int{}; for _,b:=range []byte(constant.StringVal(tv.Value)) { data=append(data,int(b)) }; return map[string]any{"kind":"literal","type":t,"value":data} }
+        if t=="u32" || t=="u64" { value,ok:=constant.Uint64Val(tv.Value);if !ok { reject() };return map[string]any{"kind":"literal","type":t,"value":fmt.Sprint(value)} }
         value,ok:=constant.Int64Val(tv.Value); if !ok { reject() }
         return map[string]any{"kind":"literal","type":t,"value":fmt.Sprint(value)}
     }
@@ -166,14 +167,14 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
             switch operand:=n.X.(type) { case *ast.CompositeLit: case *ast.Ident: if !e.frozen[e.info.Uses[operand]] { reject() };if _,ok:=e.vars[e.info.Uses[operand]];!ok { reject() };default: reject() }
             value:=e.expr(n.X,depth+1);if value["type"]!=strings.TrimPrefix(t,"ptr:") { reject() };return map[string]any{"kind":"addressStruct","type":t,"value":value}
         }
-        if n.Op==token.XOR && (t=="i32" || t=="i64") { return map[string]any{"kind":"bitNot","type":t,"value":e.expr(n.X,depth+1)} }
+        if n.Op==token.XOR && (t=="i32" || t=="i64" || t=="u32" || t=="u64") { return map[string]any{"kind":"bitNot","type":t,"value":e.expr(n.X,depth+1)} }
         if n.Op!=token.NOT || t!="bool" { reject() }; return map[string]any{"kind":"not","type":t,"value":e.expr(n.X,depth+1)}
     case *ast.BinaryExpr:
         if n.Op==token.SHL || n.Op==token.SHR {
-            if t!="i32" && t!="i64" { reject() };info,ok:=e.info.Types[n.Y];if !ok { reject() }
+            if t!="i32" && t!="i64" && t!="u32" && t!="u64" { reject() };info,ok:=e.info.Types[n.Y];if !ok { reject() }
             left:=e.expr(n.X,depth+1);if left["type"]!=t { reject() };mode:="left";if n.Op==token.SHR { mode="right" }
-            if info.Value!=nil { count,ok:=constant.Uint64Val(info.Value);if !ok { reject() };width:=uint64(32);if t=="i64" { width=64 };if count>width { count=width };return map[string]any{"kind":"shiftConst","type":t,"value":left,"count":int(count),"mode":mode} }
-            count:=e.expr(n.Y,depth+1);if count["type"]!="i32" && count["type"]!="i64" { reject() }
+            if info.Value!=nil { count,ok:=constant.Uint64Val(info.Value);if !ok { reject() };width:=uint64(32);if t=="i64" || t=="u64" { width=64 };if count>width { count=width };return map[string]any{"kind":"shiftConst","type":t,"value":left,"count":int(count),"mode":mode} }
+            count:=e.expr(n.Y,depth+1);if count["type"]!="i32" && count["type"]!="i64" && count["type"]!="u32" && count["type"]!="u64" { reject() }
             return map[string]any{"kind":"shiftDynamic","type":t,"value":left,"count":count,"mode":mode,"exception":"go.runtime.Panic"}
         }
         if n.Op==token.EQL || n.Op==token.NEQ {
@@ -181,7 +182,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
             var operand ast.Expr;if isNil(n.X) { operand=n.Y } else if isNil(n.Y) { operand=n.X }
             if operand!=nil { value:=e.expr(operand,depth+1);if !strings.HasPrefix(value["type"].(string),"slice:") { reject() };return map[string]any{"kind":"sliceIsNil","type":"bool","value":value,"invert":n.Op==token.NEQ} }
         }
-        ops:=map[token.Token]string{token.ADD:"add",token.SUB:"sub",token.MUL:"mul",token.QUO:"div",token.EQL:"eq",token.NEQ:"ne",token.LSS:"lt",token.GTR:"gt",token.LEQ:"le",token.GEQ:"ge",token.LAND:"and",token.LOR:"or",token.AND:"bitAnd",token.OR:"bitOr",token.XOR:"bitXor",token.AND_NOT:"bitAndNot"}
+        ops:=map[token.Token]string{token.ADD:"add",token.SUB:"sub",token.MUL:"mul",token.QUO:"div",token.REM:"rem",token.EQL:"eq",token.NEQ:"ne",token.LSS:"lt",token.GTR:"gt",token.LEQ:"le",token.GEQ:"ge",token.LAND:"and",token.LOR:"or",token.AND:"bitAnd",token.OR:"bitOr",token.XOR:"bitXor",token.AND_NOT:"bitAndNot"}
         op,ok:=ops[n.Op]; if !ok { reject() }; a,b:=e.expr(n.X,depth+1),e.expr(n.Y,depth+1); if a["type"]!=b["type"] { reject() }; operand:=a["type"].(string)
         if strings.HasPrefix(operand,"struct:") { if op!="eq" && op!="ne" { reject() };return map[string]any{"kind":"structEq","type":"bool","op":op,"left":a,"right":b} }
         if strings.HasPrefix(operand,"slice:") || strings.HasPrefix(operand,"ptr:") && op!="eq" && op!="ne" { reject() }
@@ -292,7 +293,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if op,ok:=compoundOps[n.Tok];ok {
             var obj types.Object
             switch target:=n.Lhs[0].(type) { case *ast.Ident: obj=e.info.Uses[target]; case *ast.SelectorExpr: obj=e.info.Uses[target.Sel]; default: reject() }
-            if obj==nil { reject() }; t:=kind(obj.Type()); if t!="i32" && t!="i64" { reject() }
+            if obj==nil { reject() }; t:=kind(obj.Type()); if t!="i32" && t!="i64" && t!="u32" && t!="u64" { reject() }
             left:=e.expr(n.Lhs[0],0);right:=e.expr(n.Rhs[0],0);if right["type"]!=t { reject() }
             value:=map[string]any{"kind":"binary","type":t,"op":op,"left":left,"right":right}
             if name,ok:=e.vars[obj]; ok { return map[string]any{"kind":"local","name":name,"type":t,"new":false,"value":value} }
