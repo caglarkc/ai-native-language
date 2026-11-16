@@ -1365,6 +1365,7 @@ class Heap:
             self._dict_key_units+=6+sum(map(len,keys))
         return ref
     def _js_check_intrinsic_symbol(self,obj,symbol):
+        if obj.get('intrinsic')=='Date': return
         if obj.get('intrinsic') is not None:
             known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
@@ -1372,7 +1373,7 @@ class Heap:
         if obj.get('boxed') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper symbol mutation')
         self._js_check_intrinsic_symbol(obj,symbol)
     def _js_reject_wrapper_mutation(self,obj):
-        if obj.get('boxed') is not None or obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper mutation or descriptor')
+        if obj.get('boxed') is not None or obj.get('intrinsic') not in (None,'Date'): fail('UNSUPPORTED_FEATURE','JavaScript wrapper mutation or descriptor')
     def _js_wrapper_key_is_fixed(self,obj,key):
         boxed=obj.get('boxed')
         if boxed is None or boxed.type.kind!='text': return False
@@ -1411,7 +1412,7 @@ class Heap:
         self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') not in (None,'Array','String','Iterator','ArrayIterator','StringIterator'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') not in (None,'Date','Array','String','Iterator','ArrayIterator','StringIterator'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             value=obj['iterator_symbol']
             if value is not None:
                 self._log(('js_iterator_symbol_get',ref.object_id))
@@ -1427,19 +1428,19 @@ class Heap:
         self._js_object(ref);cursor=ref;found=False
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') not in (None,'Array','String','Iterator','ArrayIterator','StringIterator'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') not in (None,'Date','Array','String','Iterator','ArrayIterator','StringIterator'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             if obj['iterator_symbol'] is not None: found=True;break
             cursor=obj['prototype']
         self._log(('js_iterator_symbol_has_inherited',ref.object_id));return found
     def js_object_has_own_iterator_symbol(self,ref):
         obj=self._js_object(ref)
-        if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+        if obj.get('intrinsic') not in (None,'Date'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
         self._log(('js_iterator_symbol_has',ref.object_id));return obj['iterator_symbol'] is not None
     def js_object_set_iterator_symbol(self,ref,value):
         obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._check(Type('dynamic'),value);cursor=ref
         while cursor is not None:
             candidate=self._js_object(cursor)
-            if candidate.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol setter')
+            if candidate.get('intrinsic') not in (None,'Date'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol setter')
             descriptor=candidate['iterator_symbol']
             if isinstance(descriptor,JSForwardAccessor):
                 self._log(('js_iterator_symbol_set',ref.object_id))
@@ -2026,7 +2027,7 @@ class Heap:
         identifier=self._js_allocate_id();self._log(('js_keys_iterator',ref.object_id));self._js_iterator_key_units+=size;self._js_iterators[identifier]={'keys':ordered,'index':0,'done':False};return Ref(self._heap_id,identifier)
     def js_symbol_keys_iterator(self,ref):
         obj=self._js_object(ref)
-        if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
+        if obj.get('intrinsic') not in (None,'Date'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
         keys=[self.js_symbol_iterator() if symbol is None else DynamicValue(Type('jssymbol'),symbol) for symbol in obj['symbol_order']]
         if self._js_iterator_key_units+len(keys)>1000000: fail('RESOURCE_LIMIT','JavaScript iterator key limit')
         identifier=self._js_allocate_id();self._log(('js_symbol_keys_iterator',ref.object_id));self._js_iterator_key_units+=len(keys);self._js_iterators[identifier]={'keys':keys,'index':0,'done':False,'symbol_keys':True};return Ref(self._heap_id,identifier)
