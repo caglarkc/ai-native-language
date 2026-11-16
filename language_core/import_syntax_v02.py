@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 from .codec import fail
+from .bitwise_lower_v02 import bit_not, bit_binary
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .lua_string_v02 import lua_short_string
@@ -998,6 +999,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 value_id,t=expression(parts[0],region,scope,depth+1)
                 if t!='i64': fail('UNSUPPORTED_FEATURE','Lua unary numeric type')
                 zero=ident();out=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i64'},'value':'0'},{'op':'sub','id':out,'left':zero,'right':value_id}]);return out,'i64'
+            if prefix in ('!','~') and language in ('rust','csharp','php','lua'):
+                value_id,t=expression(parts[0],region,scope,depth+1)
+                if t in ('i32','i64') and (prefix=='~' and language in ('csharp','php','lua') or prefix=='!' and language=='rust'):
+                    return bit_not(region,ident,value_id,t),t
+                if prefix=='!' and t=='bool':
+                    out=ident();region.append({'op':'not','id':out,'value':value_id});return out,'bool'
+                fail('UNSUPPORTED_FEATURE','source bitwise operand')
             if prefix in ('!','not'):
                 value_id,t=expression(parts[0],region,scope,depth+1)
                 if language=='lua': value_id=lua_truth(value_id,t,region)
@@ -1066,6 +1074,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
                         {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
                 blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+            if language in ('rust','csharp','php','lua') and operator in ('&','|','^','~'):
+                if operator=='~' and language!='lua' or operator=='^' and language=='lua': fail('UNSUPPORTED_FEATURE','source bitwise operator')
+                left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
+                if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','source bitwise operands')
+                return bit_binary(region,ident,left,right,lt,{'&':'and','|':'or','^':'xor','~':'xor'}[operator]),lt
             if language=='lua' and operator in ('//','%'):
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
                 if lt!='i64' or rt!='i64': fail('UNSUPPORTED_FEATURE','Lua division conversion')
