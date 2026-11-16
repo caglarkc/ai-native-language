@@ -4740,3 +4740,5 @@ Generated Ruby and Dart shared projects now expose separately authorized timezon
 Swift and Kotlin source now generates separately authorized timezone-name adapters with dual-conversion/name revocation and UTF-16 output size checks. Swift source passed syntax parsing; Kotlin source generated, but neither target was type-checked or executed. Host authorization, malformed values, surrogate pairs, DST and reentrancy remain unverified.
 
 C# and Rust source now generates separately authorized timezone-name adapters with UTF-16 length checks and timezone revocation. Rust clones the adapter out of the heap borrow before invocation. Shared-project source generation succeeded for each; compiler/type checks, execution, permissions, malformed output, surrogate handling, DST and callback reentrancy remain unverified.
+
+PHP and Lua source now generates separately authorized timezone-name adapters, dual-conversion/name revocation and checked UTF-16 unit arrays. Shared-project source generation succeeded; PHP/Lua syntax, runtime, hash dependencies, malformed values, surrogate handling, DST and reentrancy remain unverified.
