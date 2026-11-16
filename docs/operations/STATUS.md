@@ -5006,3 +5006,4 @@ Rust now generates Object.getPrototypeOf, Object.isExtensible and Object.prevent
 P/Python and JS/TS now expose Object.is using the existing SameValue operation. Narrow P/Node examples covered NaN, signed zero and object identity. Other targets retain the prior safety boundary; broader numeric and identity parity remains unverified.
 Go/Java now expose Object.is through their existing SameValue helpers. A narrow NaN/signed-zero example compiled and returned true in both runtimes; object identity, other numeric cases and broad parity remain unverified.
 Ruby/Dart/Swift now expose Object.is via their SameValue helpers. A narrow NaN/signed-zero example returned true in each local runtime; object identity and broader parity remain unverified.
+Kotlin/C#/PHP now generate Object.is through their SameValue helpers. Only source generation was checked; no local compiler/runtime is available and numeric, identity and runtime behavior remain unverified.
