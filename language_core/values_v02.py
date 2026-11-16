@@ -192,7 +192,7 @@ class JSReceiverCallableAccessor:
     this_mode: str
     def invoke(self,heap,receiver,*args):
         if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
-        if self.this_mode=='sloppy' and receiver.type.kind!='jsobject':
+        if self.this_mode=='sloppy' and receiver.type.kind not in ('jsobject','jsfunction'):
             if receiver.type.kind in ('jsnull','jsundefined'): receiver=heap.js_global_this()
             else: receiver=DynamicValue(Type('jsobject'),heap.js_to_object(receiver))
         return self.callback(receiver,*args,*self.captures)
@@ -485,7 +485,7 @@ class Heap:
             actual=receiver_value
         elif mode=='strict': actual=receiver
         elif receiver_kind in ('jsnull','jsundefined'): actual=self.js_global_this()
-        elif receiver_kind=='jsobject': actual=receiver
+        elif receiver_kind in ('jsobject','jsfunction'): actual=receiver
         else: actual=DynamicValue(Type('jsobject'),self.js_to_object(receiver))
         arguments=list(args[:info['arity']])
         while len(arguments)<info['arity']: arguments.append(DynamicValue(Type('jsundefined'),None))
