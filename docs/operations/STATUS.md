@@ -4426,3 +4426,5 @@ C# source now generates modeled Date.prototype string property mutation and cons
 PHP source now generates modeled Date.prototype string property mutation and constructor linkage, including modeled-key tracking. Shared source generation succeeded; PHP syntax, execution and Symbol/enumeration/prototype replacement semantics remain unverified locally.
 
 Lua source now generates modeled Date.prototype string property mutation and constructor linkage with modeled-key tracking. Shared source generation succeeded; Lua syntax, local-variable limits, execution and Symbol/enumeration/prototype replacement semantics remain unverified locally.
+
+R source now generates modeled Date.prototype string property mutation and constructor linkage with modeled-key tracking. Shared source generation succeeded; R parsing, execution, Symbol/enumeration/prototype replacement and wider descriptor behavior remain unverified locally.
