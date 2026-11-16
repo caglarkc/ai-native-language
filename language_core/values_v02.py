@@ -498,6 +498,28 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
+        if name=='global.Reflect.apply':
+            undefined=DynamicValue(Type('jsundefined'),None)
+            target=args[0] if args else undefined
+            if self._js_value(target)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+            receiver=args[1] if len(args)>1 else undefined
+            arguments=args[2] if len(args)>2 else undefined
+            kind,ref=self._js_value(arguments)
+            if kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function argument-list object')
+            if kind!='jsobject': raise VMThrow('javascript.TypeError')
+            length_value=self.js_object_get(ref,Text.from_string('length'))
+            kind,length=self._js_value(length_value)
+            if kind in ('jsnull','jsundefined'): count=0
+            elif kind=='bool': count=int(length)
+            elif kind=='i32': count=max(0,length)
+            elif kind=='f64':
+                n=length.to_float()
+                count=0 if math.isnan(n) or n<=0 else 1000001 if math.isinf(n) or n>1000000 else int(n)
+            elif kind in ('bigint','jssymbol'): raise VMThrow('javascript.TypeError')
+            else: fail('UNSUPPORTED_FEATURE','JavaScript argument-list length conversion')
+            if count>1000000: fail('RESOURCE_LIMIT','JavaScript argument-list length')
+            values=[self.js_object_get(ref,Text.from_string(str(i))) for i in range(count)]
+            return self.js_call(target,receiver,values)
         if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.defineProperty','global.Reflect.isExtensible','global.Reflect.preventExtensions'):
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined
             target_kind,target_ref=self._js_value(target)
