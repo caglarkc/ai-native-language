@@ -4566,3 +4566,5 @@ PHP source now generates an early Date constructor descriptor and retains constr
 Lua source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; parsing, local-variable limits, execution, deletion behavior and remaining target changes are unverified.
 
 R source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; R parsing, execution and deletion behavior remain unverified.
+
+C/C++ generated Date runtimes now explicitly reject UTC setter invocation when the setter implementation was not emitted, avoiding a silent NaN result for invalid dates. Generated C and C++ basic rejection smokes passed; AMD64 reuses this source but was not re-executed.
