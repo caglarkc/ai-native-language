@@ -3045,3 +3045,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java, Go and Ruby Reflect.apply now read backed callable argument-list own properties with receiver identity; missing properties reject pending Function.prototype support. One zero-length callable-list project smoke passed on each; broader validation remains deferred.
 
 - Dart and Swift Reflect.apply now read backed callable argument-list own properties with receiver identity; missing properties reject pending Function.prototype support. One zero-length callable-list project smoke passed on each; broader validation remains deferred.
+
+- Kotlin and C# Reflect.apply sources now read backed callable argument-list own properties with receiver identity; missing properties reject pending Function.prototype support. Only source generation was checked; compilation and broader validation remain deferred.
