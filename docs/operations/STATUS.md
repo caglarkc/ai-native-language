@@ -4394,3 +4394,5 @@ Dart dynamic-realm projects now provide a revocable permission- and SHA-256-chec
 C/C++ shared projects now expose a permitted, SHA-256-checked, revocable local-time callback for multi-argument Date construction. GMP normalizes components before an i64 callback boundary; fixed-offset examples compiled and ran in C and C++, and AMD64 assembly was generated only. Host callback/user-data lifetime, DST policy and wider edge cases remain unverified; libcrypto and 64-bit C long are required.
 
 Kotlin shared project source now generates a permission- and SHA-256-checked revocable local-time adapter for multi-argument Date construction. Shared source generation succeeded; compilation, DST behavior and execution remain unverified, and the earlier parser limitations still apply.
+
+C# shared project source now generates a revocable, permission- and SHA-256-checked local-time adapter for multi-argument Date construction. Source generation succeeded; compilation, execution and DST behavior remain unverified because the C# environment is unavailable.
