@@ -5,6 +5,10 @@ key cannot be one of these properties. Symbol properties need separate handling.
 This catalog is a fixed source profile, not a claim about future ECMAScript APIs.
 """
 
+# hasInstance and newer disposal symbols remain guarded until their intrinsic
+# prototype behavior is modeled across the supported realm profiles.
+JS_WELL_KNOWN_SYMBOL_NAMES = ('toPrimitive', 'toStringTag', 'asyncIterator', 'isConcatSpreadable', 'match', 'matchAll', 'replace', 'search', 'species', 'split', 'unscopables')
+
 PRIMITIVE_PROTOTYPE_NAMES = {
     'String': ('length constructor anchor at big blink bold charAt charCodeAt codePointAt concat endsWith fontcolor fontsize fixed includes indexOf isWellFormed italics lastIndexOf link localeCompare match matchAll normalize padEnd padStart repeat replace replaceAll search slice small split strike sub substr substring sup startsWith toString toWellFormed trim trimStart trimLeft trimEnd trimRight toLocaleLowerCase toLocaleUpperCase toLowerCase toUpperCase valueOf').split(),
     'Number': 'constructor toExponential toFixed toPrecision toString valueOf toLocaleString'.split(),

@@ -15,6 +15,7 @@ from .codec import CoreError, fail
 from .numeric_lower_v02 import trunc_bigint_divmod, bigint_power
 from .float_lower_v02 import i64_to_f64
 from .javascript_date_v02 import locked_date_iso_millis, UTC_SETTERS
+from .javascript_intrinsics_v02 import JS_WELL_KNOWN_SYMBOL_NAMES
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_shift_constant, bigint_bit_binary, bigint_shift_dynamic, unsigned_i32_f64
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -1172,7 +1173,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='MemberExpression':
             if iterator_symbol(node,scope):
                 out=ident();region.append({'op':'jsSymbolIterator','id':out});return out,'symbol'
-            if not node.get('computed') and not node.get('optional') and node.get('object',{}).get('type')=='Identifier' and node['object'].get('name')=='Symbol' and unshadowed_builtin('Symbol',scope) and node.get('property',{}).get('name') in ('toPrimitive','toStringTag'):
+            if not node.get('computed') and not node.get('optional') and node.get('object',{}).get('type')=='Identifier' and node['object'].get('name')=='Symbol' and unshadowed_builtin('Symbol',scope) and node.get('property',{}).get('name') in JS_WELL_KNOWN_SYMBOL_NAMES:
                 out=ident();region.append({'op':'jsSymbolWellKnown','id':out,'name':node['property']['name']});return out,'symbol'
             base=node.get('object',{});prop=node.get('property',{})
             if base.get('type')=='Identifier' and base.get('name')=='arguments' and 'arguments' not in scope:

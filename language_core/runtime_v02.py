@@ -5,6 +5,7 @@ Graph-level serialization, migration, effect proofs and target lowering remain
 separate work. External callbacks require an explicitly validated adapter binding.
 """
 import re
+from .javascript_intrinsics_v02 import JS_WELL_KNOWN_SYMBOL_NAMES
 from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
 from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, JSReceiverCallableAccessor, bounded_bigint, exception_matches, f64_ieee_div, f64_ieee_rem, f64_round_f32, js_to_int32
@@ -370,7 +371,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('jsobject')
             elif kind=='jsSymbolWellKnown':
                 record(op,('op','id','name'))
-                if op['name'] not in ('toPrimitive','toStringTag'): fail('INVALID_PROGRAM','JavaScript well-known symbol')
+                if op['name'] not in JS_WELL_KNOWN_SYMBOL_NAMES: fail('INVALID_PROGRAM','JavaScript well-known symbol')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsSymbolIterator':
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')

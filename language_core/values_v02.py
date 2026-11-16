@@ -5,6 +5,7 @@ that Java objects/exceptions are supported by the package codec or emitters.
 """
 from dataclasses import dataclass
 from typing import Optional
+from .javascript_intrinsics_v02 import JS_WELL_KNOWN_SYMBOL_NAMES
 import secrets
 import math
 import re
@@ -640,7 +641,7 @@ class Heap:
                 self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),0),False,False,True)
                 self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string('Symbol')),False,False,True)
                 self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),self._js_primitive_prototype('Symbol')),False,False,False)
-                for name in ('iterator','toPrimitive','toStringTag'):
+                for name in ('iterator',)+JS_WELL_KNOWN_SYMBOL_NAMES:
                     value=self.js_symbol_iterator() if name=='iterator' else self.js_symbol_well_known(name)
                     self.js_object_define_data_descriptor(backing,Text.from_string(name),value,False,False,False)
             names={'ThrowTypeError':'','Array.prototype.values':'values','Array.prototype.keys':'keys','Array.prototype.entries':'entries','ArrayIterator.prototype.next':'next','String.prototype.iterator':'[Symbol.iterator]','StringIterator.prototype.next':'next','Iterator.prototype.iterator':'[Symbol.iterator]'}
@@ -672,7 +673,7 @@ class Heap:
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
     _JS_OBJECT_STATIC_NAMES=()
-    _JS_SYMBOL_UNMODELED_STATIC_NAMES=('for','keyFor','asyncIterator','hasInstance','isConcatSpreadable','match','matchAll','replace','search','species','split','unscopables','dispose','asyncDispose')
+    _JS_SYMBOL_UNMODELED_STATIC_NAMES=('for','keyFor','hasInstance','dispose','asyncDispose')
 
     def _js_reject_missing_object_static(self,ref,key):
         self._js_guard_pending_object_static(self._js_object(ref),key)
@@ -713,7 +714,7 @@ class Heap:
         self._js_symbols[identifier]=text;self._js_symbol_units+=size;self._log(('js_symbol_new',identifier))
         return DynamicValue(Type('jssymbol'),symbol)
     def js_symbol_well_known(self,name):
-        if name not in ('toPrimitive','toStringTag'): fail('UNSUPPORTED_FEATURE','JavaScript well-known symbol')
+        if name not in JS_WELL_KNOWN_SYMBOL_NAMES: fail('UNSUPPORTED_FEATURE','JavaScript well-known symbol')
         value=self._js_well_known_symbols.get(name)
         if value is None:
             value=self.js_symbol_new(DynamicValue(Type('text'),Text.from_string('Symbol.'+name)))
