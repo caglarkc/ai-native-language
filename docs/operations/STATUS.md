@@ -4768,3 +4768,5 @@ PHP and Lua source now generates `jsAbstractEqual` with callback-aware ToPrimiti
 R and C/C++/AMD64 generators now include `jsAbstractEqual`, including default ToPrimitive, exact BigInt/Number and bounded BigInt/string handling. C compiled and passed primitive, BigInt/hex, BigInt/Number and valueOf-to-BigInt smokes. A mixed equality/scalar C shared project generated and passed syntax checking after selecting the equality runtime across entries. R source generated only; R execution, C++/AMD64 execution, shared BigInt profiles, callback effects, IEEE edges and 4096-character policy remain unverified.
 
 A narrow P, generated JavaScript and generated C `jsAbstractEqual` smoke checked 2^53 against adjacent BigInt values: 9007199254740993n differed from 9007199254740992, while the equal 9007199254740992n case matched. Other targets and exceptional IEEE/side-effect paths were not covered.
+
+A focused P and generated-JavaScript timezone-name adapter smoke preserved both a surrogate pair and an unpaired UTF-16 surrogate through Date.toTimeString. Other targets, malformed labels, permissions and callback reentrancy were not covered.
