@@ -1,6 +1,7 @@
 """Shared lowering for typed scalar source extractor records into P/0.2."""
 import re
 import secrets
+import hashlib
 from .codec import fail
 from .numeric_lower_v02 import signed_i64_to_bigint, bigint_to_signed_width
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, checked_shift_count, bigint_bit_binary, bigint_shift_dynamic, unsigned_shift_count
@@ -8,7 +9,8 @@ from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
 
-def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_internal=False):
+def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_internal=False,nominal_namespace=None):
+    if nominal_namespace is not None and (not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','scalar nominal namespace')
     entries=[n for n in nodes if (allow_internal or n.get('public',True)) and n['name']==entry_name]
     if len(entries)!=1: fail('UNRESOLVED_BINDING','scalar entry')
     issued=set()
@@ -28,7 +30,12 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             if kind not in struct_ids: fail('UNRESOLVED_BINDING','Scalar struct type')
             return {'kind':'ref','nominal':struct_ids[kind],'nullable':False}
         if kind.startswith('slice:'):
-            if kind not in slice_ids: slice_ids[kind]=ident()
+            if kind not in slice_ids:
+                if nominal_namespace is None: slice_ids[kind]=ident()
+                else:
+                    nominal=hashlib.sha256(('scalar-slice-v1\0'+nominal_namespace+'\0'+kind).encode('utf-8')).hexdigest()[:32]
+                    if nominal=='0'*32 or nominal in issued: fail('CONFLICT','scalar nominal identity')
+                    issued.add(nominal);slice_ids[kind]=nominal
             return {'kind':'ref','nominal':slice_ids[kind],'nullable':False}
         return {'kind':kind}
     signatures={n['name']:(ident(),[p['type'] for p in n['params']],n['returns']) for n in nodes}

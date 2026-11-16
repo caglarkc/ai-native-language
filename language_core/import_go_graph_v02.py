@@ -90,7 +90,8 @@ def import_go_graph(manifest,sources,*,program_id=None,go=None,timeout=30,_colle
             for n in sorted(package_nodes,key=lambda x:(x['source'],x['initOrdinal'])):
                 runtime_steps.append({'module':package,'name':n['name'][len(package)+2:]})
     internal=any(entry==step['module']+'::'+step['name'] for step in runtime_steps)
-    program=lower_scalar(nodes,entry_name=entry,program_id=program_id,symbol_metadata=symbols,allow_internal=internal and _collection)
+    namespace=hashlib.sha256(canonical({'profile':'go-graph-nominals-v1','sources':manifest['sources'],'byteStrings':manifest['byteStrings']})).hexdigest()
+    program=lower_scalar(nodes,entry_name=entry,program_id=program_id,symbol_metadata=symbols,allow_internal=internal and _collection,nominal_namespace=namespace)
     globals_.sort(key=lambda x:x['name']);state={'format':'0.1','globals':globals_}
     from .shared_project_v02 import decode_initial_state
     decode_initial_state(state)
