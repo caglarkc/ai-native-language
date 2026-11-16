@@ -3480,7 +3480,10 @@ class Heap:
                     callback=lambda transfer=transfer:transfer.callback(*transfer.args)
                 except JSAsyncSuspension as suspension:
                     try: self.js_async_schedule(promise,suspension)
-                    except VMThrow as error: self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+                    except VMThrow as error:
+                        reason=self.js_promise_throw_value(error)
+                        callback=lambda suspension=suspension,reason=reason:suspension.callback(reason,True,*suspension.captures)
+                        continue
                     break
                 except VMThrow as error:
                     self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error));break
