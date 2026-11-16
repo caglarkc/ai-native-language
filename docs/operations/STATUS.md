@@ -4056,3 +4056,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - A generated C source also executed JavaScript object-to-text plus BigInt concatenation (`"p" + 123n` → `"p123"`). This is one additional ABI/coercion smoke; general BigInt limits, other targets and callback behavior remain unverified.
 
 - A focused P smoke for default ToPrimitive verified an inherited `valueOf` getter runs before the returned method and both receive the original object. Cross-target accessor behavior, abrupt completion and callback lifetime remain unverified.
+
+- R remainder generation now treats every R missing/NaN representation as canonical NaN before arithmetic, including binary64 payloads represented as R `NA`. R parsing and execution remain unavailable, so this handling is unverified at runtime.
