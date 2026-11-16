@@ -462,7 +462,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             def parse_nested_object(value,depth=0):
                 if depth>32: fail('RESOURCE_LIMIT','nested JavaScript parameter pattern')
                 fields=[];names=[]
-                for prop in value.get('properties',[]):
+                properties=value.get('properties',[])
+                for property_index,prop in enumerate(properties):
+                    if prop.get('type')=='RestElement':
+                        target=prop.get('argument',{})
+                        if property_index!=len(properties)-1 or target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','nested JavaScript object rest')
+                        fields.append((None,target['name'],None));names.append(target['name']);continue
                     key=prop.get('key',{});target=prop.get('value',{});field_default=None
                     if target.get('type')=='AssignmentPattern':
                         field_default=target.get('right');target=target.get('left',{})
@@ -673,9 +678,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             target,parent,parent_box,boxed=(ident() for _ in range(4));prologue.extend([{'op':'jsObjectNew','id':target},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':target,'prototype':parent_box}]);copy_object_excluding(target,checked,excluded,prologue);prologue.append({'op':'dynamicBox','id':boxed,'value':target});local[object_rest]=(boxed,'dynamic')
                     def lower_nested_object(tree,source,region,nested_scope,names,bind,level=0):
                         if level>32: fail('RESOURCE_LIMIT','nested JavaScript parameter pattern')
-                        checked=ident();region.append({'op':'jsToObject','id':checked,'value':source})
+                        checked=ident();region.append({'op':'jsToObject','id':checked,'value':source});excluded=[]
                         for key,target,field_default in tree:
-                            raw=key.encode('utf-16-le','surrogatepass');key_text,key_id,value=(ident() for _ in range(3));region.extend([{'op':'text','id':key_text,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_id,'value':key_text},{'op':'jsObjectGetPropertyReceiver','id':value,'object':checked,'key':key_id,'receiver':source}])
+                            if key is None:
+                                target_obj,parent,parent_box,value=(ident() for _ in range(4));region.extend([{'op':'jsObjectNew','id':target_obj},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':target_obj,'prototype':parent_box}]);copy_object_excluding(target_obj,checked,excluded,region);region.append({'op':'dynamicBox','id':value,'value':target_obj});nested_scope[target]=(value,'dynamic');bind[1](target,value,bind[0]);bind[0]+=1;continue
+                            raw=key.encode('utf-16-le','surrogatepass');key_text,key_id,value=(ident() for _ in range(3));region.extend([{'op':'text','id':key_text,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_id,'value':key_text},{'op':'jsObjectGetPropertyReceiver','id':value,'object':checked,'key':key_id,'receiver':source}]);excluded.append(key_id)
                             if field_default is not None:
                                 is_missing=ident();region.append({'op':'dynamicIs','id':is_missing,'value':value,'type':{'kind':'jsundefined'}});entry,missing,present,result=(ident() for _ in range(4));default_body=[];default_scope=dict(nested_scope)
                                 for later in names[bind[0]:]: default_scope[later]=(None,'param:tdz')
