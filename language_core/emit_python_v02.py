@@ -162,6 +162,9 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectDefineCallableIteratorAccessor':
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
                 lines.append(prefix+'_heap.js_object_define_callable_iterator_accessor('+v(op['object'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+')')
+            elif kind=='jsObjectDefineReceiverPropertyAccessor':
+                captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
+                lines.append(prefix+'_heap.js_object_define_receiver_property_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+', '+repr(op['thisMode'])+')')
             elif kind=='jsObjectDefineReceiverAccessor':
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
                 lines.append(prefix+'_heap.js_object_define_receiver_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+', '+repr(op['thisMode'])+')')

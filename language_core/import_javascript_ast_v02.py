@@ -603,7 +603,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 arguments=node.get('arguments',[])
                 if len(arguments)!=3 or any(arg.get('type')=='SpreadElement' for arg in arguments) or arguments[2].get('type')!='ObjectExpression': fail('UNSUPPORTED_FEATURE','JavaScript inline accessor descriptor')
                 target,tt=expression(arguments[0],region,scope,depth+1);key,kt=expression(arguments[1],region,scope,depth+1)
-                if tt!='jsobject' or kt in ('symbol','dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript descriptor target or key')
+                if tt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript descriptor target')
+                property_key=kt in ('symbol','dynamic')
+                if property_key:
+                    key=dynamic_value(key,kt,region);converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key});key=converted
+                else: key=property_key_value(key,kt,region)
                 props=arguments[2].get('properties',[]);fields={}
                 for item in props:
                     name=item.get('key',{}).get('name') if item.get('key',{}).get('type')=='Identifier' else item.get('key',{}).get('value')
@@ -618,7 +622,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     scratch=[];expression(synthetic,scratch,scope,depth+1)
                     descriptors=[x for x in scratch if x.get('op')=='jsObjectDefineReceiverAccessor']
                     if len(descriptors)!=1 or any(x.get('op') not in ('jsObjectNew','jsObjectDefaultPrototype','dynamicBox','jsObjectSetPrototype','text','jsObjectDefineReceiverAccessor') for x in scratch): fail('UNSUPPORTED_FEATURE','JavaScript descriptor lowering')
-                    descriptor_op=descriptors[0];descriptor_op['object']=target;descriptor_op['key']=property_key_value(key,kt,region);region.append(descriptor_op)
+                    descriptor_op=descriptors[0];descriptor_op['object']=target;descriptor_op['key']=key
+                    if property_key: descriptor_op['op']='jsObjectDefineReceiverPropertyAccessor'
+                    region.append(descriptor_op)
                 return target,'jsobject'
             if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Reflect' and unshadowed_builtin('Reflect',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('get','set'):
                 method=prop['name'];arguments=node.get('arguments',[])

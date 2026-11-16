@@ -484,6 +484,7 @@ class Heap:
                 self._log(('js_symbol_get',ref.object_id,symbol.symbol_id))
                 if isinstance(value,JSForwardAccessor):
                     if value.getter is None: return DynamicValue(Type('jsundefined'),None)
+                    if isinstance(value.getter,JSReceiverCallableAccessor): return value.getter.invoke(self,DynamicValue(Type('jsobject'),ref))
                     if isinstance(value.getter,JSCallableAccessor):
                         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                         return value.getter.invoke(ref)
@@ -512,7 +513,8 @@ class Heap:
                 descriptor=candidate['symbol_properties'].get(symbol)
                 if isinstance(descriptor,JSForwardAccessor):
                     self._log(('js_symbol_set',ref.object_id,symbol.symbol_id))
-                    if isinstance(descriptor.setter,JSCallableAccessor):
+                    if isinstance(descriptor.setter,JSReceiverCallableAccessor): descriptor.setter.invoke(self,DynamicValue(Type('jsobject'),ref),value)
+                    elif isinstance(descriptor.setter,JSCallableAccessor):
                         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                         descriptor.setter.invoke(ref,value)
                     elif descriptor.setter is not None: self.js_object_set(ref,descriptor.setter,value)
@@ -632,6 +634,7 @@ class Heap:
                 self._log(('js_iterator_symbol_get',ref.object_id))
                 if isinstance(value,JSForwardAccessor):
                     if value.getter is None: return DynamicValue(Type('jsundefined'),None)
+                    if isinstance(value.getter,JSReceiverCallableAccessor): return value.getter.invoke(self,DynamicValue(Type('jsobject'),ref))
                     if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                     return value.getter.invoke(ref)
                 return value
@@ -658,8 +661,10 @@ class Heap:
             if isinstance(descriptor,JSForwardAccessor):
                 self._log(('js_iterator_symbol_set',ref.object_id))
                 if descriptor.setter is not None:
-                    if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
-                    descriptor.setter.invoke(ref,value)
+                    if isinstance(descriptor.setter,JSReceiverCallableAccessor): descriptor.setter.invoke(self,DynamicValue(Type('jsobject'),ref),value)
+                    else:
+                        if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
+                        descriptor.setter.invoke(ref,value)
                 return
             if descriptor is not None: break
             cursor=candidate['prototype']
@@ -882,6 +887,17 @@ class Heap:
         self.js_object_define_data(receiver.value,key,value)
         if non_enumerable: target['non_enumerable'].add(key.units)
         return True
+    def js_object_define_receiver_property_accessor(self,ref,key,mode,callback,captures,this_mode):
+        kind,raw=self._js_value(key)
+        if kind=='text': return self.js_object_define_receiver_accessor(ref,raw,mode,callback,captures,this_mode)
+        if kind!='jssymbol' or this_mode not in ('strict','sloppy'): fail('INVALID_PROGRAM','JavaScript receiver accessor key')
+        self.js_object_define_callable_symbol_accessor(ref,key,mode,callback,captures)
+        obj=self._js_object(ref);iterator=raw==self._js_symbol_iterator
+        descriptor=obj['iterator_symbol'] if iterator else obj['symbol_properties'][raw]
+        target=JSReceiverCallableAccessor(callback,captures,this_mode)
+        replacement=JSForwardAccessor(target if mode=='get' else descriptor.getter,target if mode=='set' else descriptor.setter)
+        if iterator: obj['iterator_symbol']=replacement
+        else: obj['symbol_properties'][raw]=replacement
     def js_object_get_property_receiver(self,ref,key,receiver):
         kind,raw=self._js_value(key)
         if kind=='text': return self.js_object_get_receiver(ref,raw,receiver)

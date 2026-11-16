@@ -360,9 +360,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='jsObjectDefineForwardAccessor':
                 record(op,('op','object','key','mode','field'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['field'])!=Type('text') or op['mode'] not in ('get','set'): fail('INVALID_PROGRAM','JavaScript accessor descriptor')
-            elif kind=='jsObjectDefineReceiverAccessor':
+            elif kind in ('jsObjectDefineReceiverAccessor','jsObjectDefineReceiverPropertyAccessor'):
                 record(op,('op','object','key','mode','callee','captures','thisMode'))
-                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or op['mode'] not in ('get','set') or op['thisMode'] not in ('strict','sloppy') or not isinstance(op['captures'],list) or len(op['captures'])>64 or not isinstance(op['callee'],str) or op['callee'] not in functions: fail('INVALID_PROGRAM','JavaScript receiver accessor descriptor')
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic' if kind=='jsObjectDefineReceiverPropertyAccessor' else 'text') or op['mode'] not in ('get','set') or op['thisMode'] not in ('strict','sloppy') or not isinstance(op['captures'],list) or len(op['captures'])>64 or not isinstance(op['callee'],str) or op['callee'] not in functions: fail('INVALID_PROGRAM','JavaScript receiver accessor descriptor')
                 fn=functions[op['callee']];expected=[Type('dynamic')]+([Type('dynamic')] if op['mode']=='set' else [])+[resolve(scope,x) for x in op['captures']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic' if op['mode']=='get' else 'unit'): fail('INVALID_PROGRAM','JavaScript receiver accessor signature')
             elif kind in ('jsObjectGetPropertyReceiver','jsObjectSetPropertyReceiver'):
@@ -778,7 +778,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectSet': heap.js_object_set(scope[op['object']],scope[op['key']],scope[op['value']])
                 elif kind=='jsObjectDefineData': heap.js_object_define_data(scope[op['object']],scope[op['key']],scope[op['value']])
                 elif kind=='jsObjectDefineForwardAccessor': heap.js_object_define_forward_accessor(scope[op['object']],scope[op['key']],op['mode'],scope[op['field']])
-                elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsObjectDefineCallableSymbolAccessor','jsObjectDefineCallablePropertyAccessor','jsObjectDefineReceiverAccessor'):
+                elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsObjectDefineCallableSymbolAccessor','jsObjectDefineCallablePropertyAccessor','jsObjectDefineReceiverAccessor','jsObjectDefineReceiverPropertyAccessor'):
                     fn=functions[op['callee']]
                     def make_accessor(fn,call_depth):
                         def callback(*args):
@@ -790,7 +790,8 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                             return outcome.value
                         return callback
                     callback=shared_callback(op['callee']) if _shared_state is not None else make_accessor(fn,depth)
-                    if kind=='jsObjectDefineReceiverAccessor': heap.js_object_define_receiver_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']),op['thisMode'])
+                    if kind=='jsObjectDefineReceiverPropertyAccessor': heap.js_object_define_receiver_property_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']),op['thisMode'])
+                    elif kind=='jsObjectDefineReceiverAccessor': heap.js_object_define_receiver_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']),op['thisMode'])
                     elif kind=='jsObjectDefineCallableIteratorAccessor': heap.js_object_define_callable_iterator_accessor(scope[op['object']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
                     elif kind=='jsObjectDefineCallableSymbolAccessor': heap.js_object_define_callable_symbol_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
                     elif kind=='jsObjectDefineCallablePropertyAccessor': heap.js_object_define_callable_property_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
