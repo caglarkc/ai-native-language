@@ -3276,3 +3276,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - PHP array length lowering emits object-to-number conversion twice and re-reads length afterward. Only source generation was checked; PHP is unavailable locally, and callback lifetime, reentrancy and descriptor behavior remain unverified.
 
 - Lua array length lowering emits object-to-number conversion twice and re-reads length afterward. Only source generation was checked; Lua is unavailable locally, and numeric string conversion, callback lifetime, reentrancy and descriptor behavior remain unverified or explicitly rejected.
+
+- R array length lowering emits object-to-number conversion twice and re-reads length afterward. Only source generation was checked; R is unavailable locally, and numeric string conversion, callback lifetime, reentrancy and descriptor behavior remain unverified or explicitly rejected.
