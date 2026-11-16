@@ -2753,3 +2753,5 @@ P SharedProject and JavaScript/TypeScript generated multi-entry constructors now
 Java, Go, Kotlin, C#, Swift and Dart multi-entry constructors now accept an optional host realm setup callback before stored initializers. Representative initializer projects generated; Java, Go and Swift sources compiled. Kotlin, C# and Dart callback execution and broader behavior were not verified. Global intrinsic contents remain the host’s responsibility.
 
 Ruby, PHP, Lua, R and Rust generated multi-entry constructors now accept host realm setup before stored initializers. Representative sources generated and Ruby syntax checking passed; other target callback execution and compilation remain unverified. C/C++/AMD64 still need a pre-initializer host setup API.
+
+C/C++ multi-entry output now provides a separate realm-setup constructor that invokes an optional host callback before stored initializers, reports callback failure and releases the uninitialized project; AMD64 uses the C path. Representative initializer source compiled as C and C++. Callback and AMD64 runtime behavior remain unverified.
