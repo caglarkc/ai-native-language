@@ -1346,10 +1346,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if kind=='IfStatement':
                 return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1,handled),'else':cfg_record(item['alternate'],depth+1,handled) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}
             if kind=='ForOfStatement':
-                declaration=item.get('left',{});decls=declaration.get('declarations',[]);existing=declaration.get('type')=='Identifier'
+                declaration=item.get('left',{});decls=declaration.get('declarations',[]);member=declaration.get('type')=='MemberExpression';existing=member or declaration.get('type')=='Identifier'
                 if item.get('await'): fail('UNSUPPORTED_FEATURE','JavaScript for-of binding')
                 if existing:
-                    name=declaration['name']
+                    if member and declaration.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript for-of optional assignment')
+                    name=None if member else declaration['name']
                     if name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
                 else:
                     if declaration.get('type')!='VariableDeclaration' or declaration.get('kind') not in ('let','const') or len(decls)!=1 or decls[0].get('id',{}).get('type')!='Identifier' or decls[0].get('init') is not None: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding')
@@ -1376,8 +1377,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
                 if any(x in names or x in global_bindings or x in signatures for x in (source,counter,cache)): fail('CONFLICT','JavaScript for-of temporary name')
-                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':existing or declaration['kind']=='let','existing':existing,'array':source,'counter':counter,'cache':cache,'userIteratorSafe':safe_user_iterator_body(item['body']),'userIteratorGuardable':guardable_user_iterator_body(item['body']),'capture':capture}
-                value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter,'cache':cache,'capture':capture,'existing':existing}
+                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':existing or declaration['kind']=='let','existing':existing,'member':member,'array':source,'counter':counter,'cache':cache,'userIteratorSafe':safe_user_iterator_body(item['body']),'userIteratorGuardable':guardable_user_iterator_body(item['body']),'capture':capture}
+                value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter,'cache':cache,'capture':capture,'existing':existing,'target':declaration if member else None}
                 post={'kind':'local','synthetic':'forOfAdvance','counter':counter}
                 loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post,'breakCleanup':{'kind':'local','synthetic':'forOfBreakCleanup','array':source},'throwGuardBinding':source if (existing or not safe_user_iterator_body(item['body'])) and guardable_user_iterator_body(item['body']) else None,'completionGuardBinding':source if iterator_body_needs_completion_guard(item['body']) and guardable_user_iterator_body(item['body']) else None}
                 return {'kind':'sequence','items':[init,loop]}
@@ -1497,7 +1498,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':value,'array':cell,'index':zero},{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':clone,'element':{'kind':storage},'length':length},{'op':'arrayStore','array':clone,'index':zero,'value':value}]);local[name]=(clone,kind)
                     return region
                 if synthetic=='forOfInit':
-                    if item['existing'] and (item['binding'] in local and not mutable.get(item['binding']) or item['binding'] not in local and item['binding'] not in global_bindings): fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
+                    if item['existing'] and not item['member'] and (item['binding'] in local and not mutable.get(item['binding']) or item['binding'] not in local and item['binding'] not in global_bindings): fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
                     source=item['source'];callee=source.get('callee',{}) if isinstance(source,dict) else {};target=callee.get('object',{});prop=callee.get('property',{})
                     keys_call=source.get('type')=='CallExpression' and not source.get('optional') and callee.get('type')=='MemberExpression' and not callee.get('computed') and not callee.get('optional') and target.get('type')=='Identifier' and target.get('name')=='Object' and prop.get('type')=='Identifier' and prop.get('name')=='keys' and unshadowed_builtin('Object',local)
                     if keys_call:
@@ -1524,9 +1525,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if synthetic=='forOfValue':
                     def assign_iteration(value,element):
                         if not item['existing']: local[item['binding']]=iteration_binding(value,element);return
-                        if item['binding'] not in local:
+                        if item['target'] is not None or item['binding'] not in local:
                             temporary='@forof_'+ident();local[temporary]=(value,element)
-                            assignment={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':item['binding']},'right':{'type':'Identifier','name':temporary}}}
+                            assignment={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':item['target'] if item['target'] is not None else {'type':'Identifier','name':item['binding']},'right':{'type':'Identifier','name':temporary}}}
                             region.extend(statements([assignment],local,mutable,depth+1));del local[temporary];return
                         old,old_kind=local[item['binding']];cell=old_kind.startswith('cell:');expected=old_kind[5:] if cell else old_kind
                         if expected=='dynamic': value=dynamic_value(value,element,region);element='dynamic'
