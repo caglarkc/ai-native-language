@@ -1047,6 +1047,21 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
                 lines[i]=line.replace(marker,marker+dispatch,1)
                 lines.insert(i,declarations)
                 break
+    for i,line in enumerate(lines):
+        if 'struct Context { Dynamic *js_arguments_thrower;' in line:
+            line=line.replace('*js_intrinsic_object,*js_intrinsic_symbol', '*js_intrinsic_object,*js_intrinsic_object_define_property,*js_intrinsic_symbol')
+        if 'static Dynamic *_js_intrinsic_callable(Context *c,const char *name)' in line:
+            line=line.replace('else if(strcmp(name,"Symbol")==0)', 'else if(strcmp(name,"Object.defineProperty")==0) { slot=&c->js_intrinsic_object_define_property; builtin="global.Object.defineProperty"; } else if(strcmp(name,"Symbol")==0)',1)
+        if 'static JSObj *_js_function_own_backing(Context *c,Dynamic *fn) {' in line:
+            line=line.replace('else if(strcmp(function->name,"global.Date.parse")==0)', 'else if(strcmp(function->name,"global.Object")==0) {label="Object";arity=1;} else if(strcmp(function->name,"global.Object.defineProperty")==0) {label="defineProperty";arity=3;} else if(strcmp(function->name,"global.Date.parse")==0)',1)
+            marker='if(strcmp(function->name,"ThrowTypeError")==0) b->non_extensible=true;'
+            setup='if(strcmp(function->name,"global.Object")==0) { uint32_t pu[]={112,114,111,116,111,116,121,112,101},du[]={100,101,102,105,110,101,80,114,111,112,101,114,116,121}; Text pk={9,pu},dk={14,du}; JSObj *root=_js_object_default_prototype(c); Dynamic *prototype=_dynamic_box(c,'+c_string(repr(Type('jsobject')))+',_value_j(root)); Dynamic *define=_js_intrinsic_callable(c,"Object.defineProperty"); if(c->error) return NULL; _js_object_define_data_descriptor(c,b,&pk,prototype,false,false,false); _js_object_define_data_descriptor(c,b,&dk,define,true,false,true); } '
+            line=line.replace(marker,setup+marker,1)
+        if 'static Dynamic *_js_call_builtin(Context *c,Dynamic *fn' in line:
+            marker='if(strcmp(name,"global.Reflect.apply")==0)'
+            setup='if(strcmp(name,"global.Object.defineProperty")==0) { Dynamic *method=_js_intrinsic_callable(c,"Reflect.defineProperty"); Dynamic *missing=_dynamic_box(c,'+c_string(repr(Type('jsundefined')))+',_zero()); if(c->error) return NULL; Dynamic *result=_js_call_builtin(c,method,missing,args,count); if(c->error) return NULL; if(!result->value.data.b) { c->error="javascript.TypeError"; return NULL; } return arg; } '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     if cpp: lines.append('}')
     return '\n'.join(lines)+'\n'
 
