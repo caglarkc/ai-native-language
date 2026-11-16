@@ -4454,3 +4454,5 @@ C/C++ Date.prototype now generates prototype replacement, modeled enumerable str
 Swift source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source passed syntax parsing only; compilation, execution and Symbol/descriptor behavior remain unverified, and full own-string enumeration remains guarded.
 
 Kotlin source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source generation succeeded; parser, compiler, execution and Symbol/descriptor behavior remain unverified. Full own-string enumeration remains guarded.
+
+C# source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source generation succeeded; compiler, execution and Symbol/descriptor behavior remain unverified. Full own-string enumeration remains guarded.
