@@ -3738,3 +3738,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift, Kotlin and C# project sources now include unsigned bigint global initialization/write checks. Source generation succeeded for one uint8 graph. Swift BigInt dependency availability and Kotlin/C# compilation, execution, host mutation and broader parity were not verified.
 
 - PHP, Lua, R and Rust project source emitters now include unsigned bigint global checks; PHP additionally copies GMP values on global boundaries. One uint8 project generated source for each target. Local runtimes/compilers were unavailable, so syntax, execution, copy/ownership behavior and target parity remain unverified.
+
+- A provisional C/C++ unsigned-global emitter change was not retained: an unsigned Go uint8 project compiled but the first entry segfaulted in ordinary C/C++ builds, while an AddressSanitizer build completed. C/C++/AMD64 unsigned-global emission remains explicitly rejected pending diagnosis; the crash cause and general bigint project correctness are unverified.
