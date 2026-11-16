@@ -609,6 +609,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     lines.append('func _dynamicRefIs(d Dynamic,tags,allowed []string) bool { if !_classAllowed(d.tag,tags) { return false }; o,ok:=d.value.(*Obj); return ok && o!=nil && _classAllowed(o.kind,allowed) }')
     lines.append('func _dynamicRefUnbox(d Dynamic,tags,allowed []string) *Obj { if !_dynamicRefIs(d,tags,allowed) { panic(vmThrow{kind:"python.TypeError"}) }; return d.value.(*Obj) }')
     lines.append('type DynamicHandle struct { value Dynamic }')
+    lines.append('func DynamicJSNull() *DynamicHandle { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('jsnull')))+',value:nil}} }')
+    lines.append('func DynamicJSUndefined() *DynamicHandle { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('jsundefined')))+',value:nil}} }')
     lines.append('func NewDynamic(kind string,value any) *DynamicHandle { switch kind { '+ '; '.join('case '+go_string(kind)+': return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type(kind)))+',value:_dictionaryValue('+go_string(kind)+',value)}}' for kind in dynamic_kinds) +' }; panic("invalid dynamic kind") }')
     dynamic_value_js=('switch d.value.tag { case '+', '.join(go_string(repr(Type(k))) for k in ('jsnull','jsundefined','jsobject','jsfunction','jssymbol'))+': return d.value.value; case '+go_string(repr(Type('text')))+': t:=d.value.value.(*Text); return &Text{Units:append([]uint16{},t.Units...)} }; ') if has_js else ''
     lines.append('func (d *DynamicHandle) Value() any { if d==nil { panic("invalid dynamic handle") }; '+dynamic_value_js+'return _dictionaryValue("dynamic",d).(Dynamic).value }')
@@ -653,8 +655,6 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         for declaration in global_manifest['globals']:
             name=go_string(declaration['name']);lines.append('  { value,ok:=initial['+name+']; if !ok { panic("missing global") }; h.globals['+name+']=_globalCheck(h,'+name+',value) }')
         lines.extend(['  return &Project{heap:h,contract:'+go_string(contract)+'}', '}',
-          'func DynamicJSNull() *DynamicHandle { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('jsnull')))+',value:nil}} }',
-          'func DynamicJSUndefined() *DynamicHandle { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('jsundefined')))+',value:nil}} }',
           'func _globalRead(h *Heap,name string) any { value,ok:=h.globals[name]; if !ok { panic("unknown global") }; h.log("global_load",name); return _globalCheck(h,name,value) }',
           'func _globalWrite(h *Heap,name string,value any) { value=_globalCheck(h,name,value); h.log("global_store",name); h.globals[name]=value }'])
     if has_js:

@@ -3414,3 +3414,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust bağımsız dynamic girişleri bool/i32/f64/text/nullish scalar fabrikasıyla taşınır; yalnız scalar sonuçlar kopyalanarak alınır. Tek giriş ve paylaşılan proje kaynak üretimi kontrol edildi; derleyici yok, derleme/çalıştırma, BigInt ve genel aggregate ABI açık.
 
 - C/C++ bağımsız dinamik giriş ABI'sı `DynamicInput` ile bool/i32/f64/UTF-16/nullish scalar değerleri doğrular; dönüşte `Result.dynamic_kind` ve scalar Value verir, aggregate sonuçları açıkça reddeder. C ve C++ i32 echo/geçersiz tür kontrolleri geçti; AMD64 assembly üretildi. Metin sonuçları Result ömrüne bağlıdır; BigInt, nesne/aggregate ve kapsamlı ömür doğrulaması açık.
+
+- Go JS null/undefined dynamic host fabrikaları bağımsız üretimde de erişilebilir; null echo temel Go çalışmasında geçti. Başka dynamic aggregate ve kapsamlı doğrulama açık.
