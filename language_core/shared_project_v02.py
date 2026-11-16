@@ -465,6 +465,28 @@ class SharedProject:
             for t,value in zip(inputs,actual): self._check_value(t,value)
             self.heap.claim_object_graphs([value for t,value in zip(inputs,actual) if t.kind=='ref' and t.nullable and value is not None])
         return self._run_entry(key,arguments,max_steps,handlers)
+    def drain_javascript_jobs(self,module,name,limit,*,max_steps=100000,effect_manifest=None,effect_artifacts=None,effect_adapters=None,effect_permissions=None):
+        """Drain jobs using the selected entry's callback graph and authorization."""
+        key=(module,name)
+        if self._initialization in ('configuring','running','failed'): fail('CONFLICT','project initialization unavailable')
+        if key not in self._entries or key in self._internal_entries: fail('UNRESOLVED_BINDING','public entry')
+        if type(limit) is not int or not 0<=limit<=1000000: fail('INVALID_PROGRAM','JavaScript Promise drain limit')
+        if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
+        handlers=self._effect_handlers(key,effect_manifest,effect_artifacts,effect_adapters,effect_permissions)
+        classes,instructions=self._entries[key];functions=[op for op in instructions if op.get('op')=='function']
+        used=set();pending=list(functions)
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                if isinstance(item.get('id'),str): used.add(item['id'])
+                pending.extend(item.values())
+            elif isinstance(item,list): pending.extend(item)
+        identifier=1
+        while format(identifier,'032x') in used: identifier+=1
+        drain_id=format(identifier,'032x');program=functions+[{'op':'jsPromiseDrain','id':drain_id,'limit':limit},{'op':'return','value':drain_id}]
+        before=len(self.heap.events())
+        result,events=evaluate(classes,program,arguments=[],max_steps=max_steps,_shared_state=self,effect_handlers=handlers,max_bigint_digits=self._max_bigint_digits)
+        return result,events[before:]
     def globals(self): return copy.deepcopy(self._values)
 
 

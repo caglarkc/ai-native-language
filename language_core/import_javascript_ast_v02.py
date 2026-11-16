@@ -972,13 +972,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if function_name is not None and (not isinstance(function_name,str) or not function_name): fail('INVALID_FORMAT','JavaScript function expression name')
             raw_parameters=node.get('params',[]);parameters=[];defaults=[];destructures=[];array_destructures={};object_rests={};nested_objects={};param_bindings=[];rest_name=None
             def permit_closed_default_function(part,default,target):
-                if part is not default or part.get('type')!='ArrowFunctionExpression' or part.get('params') or part.get('async') or part.get('generator') or target.get('type')!='Identifier': return False
+                if part is not default or part.get('type')!='ArrowFunctionExpression' or part.get('async') or part.get('generator') or target.get('type')!='Identifier': return False
+                params=part.get('params',[])
+                if any(p.get('type')!='Identifier' for p in params): return False
+                names={p['name'] for p in params}
+                if len(names)!=len(params): return False
                 pending=[part.get('body')]
                 while pending:
                     element=pending.pop()
                     if isinstance(element,list): pending.extend(element);continue
                     if not isinstance(element,dict): continue
-                    if element.get('type') in ('Identifier','ThisExpression','Super','MetaProperty','FunctionExpression','ArrowFunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): return False
+                    if element.get('type')=='Identifier' and element.get('name') not in names: return False
+                    if element.get('type') in ('ThisExpression','Super','MetaProperty','FunctionExpression','ArrowFunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): return False
                     pending.extend(element.values())
                 part['_inferredName']=target['name'];return True
             def parse_nested_object(value,depth=0):
@@ -1119,7 +1124,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if isinstance(part,list): pending_default.extend(part);continue
                     if not isinstance(part,dict): continue
                     if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'):
-                        if part is not default or part.get('type')!='ArrowFunctionExpression' or part.get('params') or part.get('async') or part.get('generator'): fail('UNSUPPORTED_FEATURE','nested JavaScript default parameter function')
+                        if part is not default or part.get('type')!='ArrowFunctionExpression' or part.get('async') or part.get('generator'): fail('UNSUPPORTED_FEATURE','nested JavaScript default parameter function')
+                        inner_params=part.get('params',[])
+                        if any(param.get('type')!='Identifier' for param in inner_params): fail('UNSUPPORTED_FEATURE','JavaScript default arrow parameters')
+                        inner_names={param['name'] for param in inner_params}
+                        if len(inner_names)!=len(inner_params): fail('UNSUPPORTED_FEATURE','duplicate JavaScript default arrow parameters')
                         check=[part.get('body')]
                         while check:
                             element=check.pop()
@@ -1127,6 +1136,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if not isinstance(element,dict): continue
                             if element.get('type')=='Identifier':
                                 name=element.get('name');binding=scope.get(name)
+                                if name in inner_names: continue
                                 live_parameters={param['name'] for param in parameters if param.get('type')=='Identifier' and not param['name'].startswith('@parameter:')}
                                 if name in live_parameters:
                                     default_live_param_names.add(name)
@@ -2596,6 +2606,34 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             pending_rhs.extend(candidate.values())
                         if not self_reference: dynamic_type_names.add(name)
             pending_types.extend(part.values())
+        # Mutable outer bindings assigned from an unknown callback value must
+        # remain dynamic across the closure boundary as well.
+        pending_closures=[top]
+        while pending_closures:
+            closure=pending_closures.pop()
+            if isinstance(closure,list): pending_closures.extend(closure);continue
+            if not isinstance(closure,dict): continue
+            if closure.get('type')=='ArrowFunctionExpression' and all(p.get('type')=='Identifier' for p in closure.get('params',[])):
+                shadows={p['name'] for p in closure.get('params',[])};scan=[closure.get('body')]
+                while scan:
+                    part=scan.pop()
+                    if isinstance(part,list): scan.extend(part);continue
+                    if not isinstance(part,dict): continue
+                    if part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): continue
+                    if part.get('type')=='VariableDeclarator' and part.get('id',{}).get('type')=='Identifier': shadows.add(part['id']['name'])
+                    scan.extend(part.values())
+                scan=[closure.get('body')]
+                while scan:
+                    part=scan.pop()
+                    if isinstance(part,list): scan.extend(part);continue
+                    if not isinstance(part,dict): continue
+                    if part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): continue
+                    target=part.get('left',{})
+                    if part.get('type')=='AssignmentExpression' and part.get('operator')=='=' and target.get('type')=='Identifier':
+                        name=target.get('name');kind=literal_value_kind(part.get('right'))
+                        if name in initial_kinds and name not in shadows and (kind is None or initial_kinds[name] is not None and kind!=initial_kinds[name]): dynamic_type_names.add(name)
+                    scan.extend(part.values())
+            pending_closures.extend(closure.values())
         captured_mutables.update(dynamic_type_names)
         pending_logical=[(top,None)]
         while pending_logical:

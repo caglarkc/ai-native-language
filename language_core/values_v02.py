@@ -3457,6 +3457,10 @@ class Heap:
         obj=self._js_object(ref);obj['promise_state']='pending';obj['promise_value']=None;obj['promise_reactions']=[]
         return DynamicValue(Type('jsobject'),ref)
 
+    def js_promise_enqueue(self,job):
+        if len(self._js_promise_jobs)>=1000000: fail('RESOURCE_LIMIT','JavaScript Promise job queue')
+        self._js_promise_jobs.append(job)
+
     def js_promise_settle(self,promise,state,value):
         obj=self._js_object(promise.value)
         if obj['promise_state']!='pending': return
@@ -3464,10 +3468,25 @@ class Heap:
             kind,raw=self._js_value(value)
             if kind=='jsobject' and raw==promise.value:
                 state='rejected';value=self.js_error_from_throw('javascript.TypeError')
-            elif kind in ('jsobject','jsfunction'): fail('UNSUPPORTED_FEATURE','JavaScript Promise thenable resolution')
+            elif kind in ('jsobject','jsfunction'):
+                try: then=self.js_object_get_property_receiver(self.js_property_base(value),DynamicValue(Type('text'),Text.from_string('then')),value)
+                except VMThrow as error:
+                    state='rejected';value=self.js_promise_throw_value(error)
+                else:
+                    if self._js_value(then)[0]=='jsfunction':
+                        self.js_promise_enqueue(('thenable',promise,value,then));return
         obj['promise_state']=state;obj['promise_value']=value
-        for reaction in obj['promise_reactions']: self._js_promise_jobs.append((state,value,reaction))
+        for reaction in obj['promise_reactions']: self.js_promise_enqueue(('reaction',state,value,reaction))
         obj['promise_reactions']=[]
+
+    def js_promise_resolvers(self,promise):
+        once=[False];undefined=DynamicValue(Type('jsundefined'),None)
+        def make(state):
+            def callback(this,value):
+                if not once[0]: once[0]=True;self.js_promise_settle(promise,state,value)
+                return undefined
+            return self.js_function_new_object(1,callback,(),'strict','',False)
+        return make('fulfilled'),make('rejected'),once
 
     def js_promise_throw_value(self,error):
         value=error.exception_value or error.type_name
@@ -3480,13 +3499,8 @@ class Heap:
         if not self._js_same_value(new_target,self.js_intrinsic_callable('Promise')): fail('UNSUPPORTED_FEATURE','JavaScript Promise subclass')
         executor=args[0] if args else DynamicValue(Type('jsundefined'),None)
         if self._js_value(executor)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
-        promise=self.js_promise_new();once=[False];undefined=DynamicValue(Type('jsundefined'),None)
-        def make(state):
-            def callback(this,value):
-                if not once[0]: once[0]=True;self.js_promise_settle(promise,state,value)
-                return undefined
-            return self.js_function_new_object(1,callback,(),'strict','',False)
-        resolve=make('fulfilled');reject=make('rejected')
+        promise=self.js_promise_new();undefined=DynamicValue(Type('jsundefined'),None)
+        resolve,reject,once=self.js_promise_resolvers(promise)
         try: self.js_call(executor,undefined,[resolve,reject])
         except VMThrow as error:
             thrown=error.exception_value or error.type_name
@@ -3501,7 +3515,6 @@ class Heap:
         if method=='resolve' and kind=='jsobject' and 'promise_state' in self._js_object(raw):
             ctor=self.js_object_get_property_receiver(raw,DynamicValue(Type('text'),Text.from_string('constructor')),value)
             if self._js_same_value(ctor,receiver): return value
-            fail('UNSUPPORTED_FEATURE','JavaScript Promise cross constructor')
         result=self.js_promise_new();self.js_promise_settle(result,'fulfilled' if method=='resolve' else 'rejected',value);return result
 
     def js_promise_method(self,method,receiver,args):
@@ -3510,42 +3523,57 @@ class Heap:
             if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
             then=self.js_object_get_property_receiver(self.js_property_base(receiver),DynamicValue(Type('text'),Text.from_string('then')),receiver)
             return self.js_call(then,receiver,[undefined,args[0] if args else undefined])
-        if kind!='jsobject' or 'promise_state' not in self._js_object(ref):
-            if method=='finally': fail('UNSUPPORTED_FEATURE','JavaScript Promise generic finally')
-            raise VMThrow('javascript.TypeError')
-        if method=='finally' and args and self._js_value(args[0])[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript Promise finally scheduling')
-        constructor=self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string('constructor')),receiver);ck,_=self._js_value(constructor)
+        if method=='then' and (kind!='jsobject' or 'promise_state' not in self._js_object(ref)): raise VMThrow('javascript.TypeError')
+        if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+        base=self.js_property_base(receiver)
+        constructor=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('constructor')),receiver);ck,_=self._js_value(constructor)
         if ck!='jsundefined':
             if ck not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
             species=self.js_object_get_property_receiver(self.js_property_base(constructor),self.js_symbol_well_known('species'),constructor)
             if self._js_value(species)[0] not in ('jsnull','jsundefined') and not self._js_same_value(species,self.js_intrinsic_callable('Promise')): fail('UNSUPPORTED_FEATURE','JavaScript Promise species')
         if method=='finally':
-            then=self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string('then')),receiver)
-            expected=DynamicValue(Type('jsfunction'),self._js_builtin_functions['Promise.prototype.then'])
-            if not self._js_same_value(then,expected): fail('UNSUPPORTED_FEATURE','JavaScript Promise finally overridden then')
+            on_finally=args[0] if args else undefined
+            then=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('then')),receiver)
+            if self._js_value(on_finally)[0]!='jsfunction': return self.js_call(then,receiver,[on_finally,on_finally])
+            def wrap(rejected):
+                def callback(this,value):
+                    result=self.js_call(on_finally,undefined,[])
+                    resolved=self.js_promise_static('resolve',self.js_intrinsic_callable('Promise'),[result])
+                    def thunk(this2,ignored):
+                        if rejected: raise VMThrow(value)
+                        return value
+                    continuation=self.js_function_new_object(1,thunk,(),'strict','',False)
+                    resolved_then=self.js_object_get_property_receiver(resolved.value,DynamicValue(Type('text'),Text.from_string('then')),resolved)
+                    return self.js_call(resolved_then,resolved,[continuation])
+                return self.js_function_new_object(1,callback,(),'strict','',False)
+            return self.js_call(then,receiver,[wrap(False),wrap(True)])
         target=self.js_promise_new()
         if self._js_promise_reaction_count>=1000000: fail('RESOURCE_LIMIT','JavaScript Promise reactions')
         self._js_promise_reaction_count+=1
-        if method=='finally': reaction=('finally',args[0] if args else undefined,undefined,target)
-        else: reaction=('then',args[0] if args else undefined,args[1] if len(args)>1 else undefined,target)
+        reaction=('then',args[0] if args else undefined,args[1] if len(args)>1 else undefined,target)
         obj=self._js_object(ref)
         if obj['promise_state']=='pending': obj['promise_reactions'].append(reaction)
-        else: self._js_promise_jobs.append((obj['promise_state'],obj['promise_value'],reaction))
+        else: self.js_promise_enqueue(('reaction',obj['promise_state'],obj['promise_value'],reaction))
         return target
 
     def js_promise_drain(self,limit):
         if type(limit) is not int or not 0<=limit<=1000000: fail('INVALID_PROGRAM','JavaScript Promise drain limit')
         count=0;undefined=DynamicValue(Type('jsundefined'),None)
         while count<limit and self._js_promise_jobs:
-            state,value,reaction=self._js_promise_jobs.popleft();count+=1;self._js_promise_reaction_count-=1
-            mode,fulfilled,rejected,target=reaction;handler=fulfilled if state=='fulfilled' or mode=='finally' else rejected
+            job=self._js_promise_jobs.popleft();count+=1
+            if job[0]=='thenable':
+                _,promise,value,then=job;resolve,reject,once=self.js_promise_resolvers(promise)
+                try: self.js_call(then,value,[resolve,reject])
+                except VMThrow as error:
+                    thrown=error.exception_value or error.type_name
+                    name=thrown.type_name if isinstance(thrown,ExceptionValue) else thrown
+                    if not isinstance(thrown,DynamicValue) and not (isinstance(name,str) and name.startswith('javascript.')): raise
+                    if not once[0]: once[0]=True;self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+                continue
+            _,state,value,reaction=job;self._js_promise_reaction_count-=1
+            _,fulfilled,rejected,target=reaction;handler=fulfilled if state=='fulfilled' else rejected
             if self._js_value(handler)[0]!='jsfunction': self.js_promise_settle(target,state,value);continue
-            try:
-                result=self.js_call(handler,undefined,[] if mode=='finally' else [value])
-                if mode=='finally':
-                    if self._js_value(result)[0] in ('jsobject','jsfunction'): fail('UNSUPPORTED_FEATURE','JavaScript Promise finally thenable')
-                    self.js_promise_settle(target,state,value)
-                else: self.js_promise_settle(target,'fulfilled',result)
+            try: self.js_promise_settle(target,'fulfilled',self.js_call(handler,undefined,[value]))
             except VMThrow as error: self.js_promise_settle(target,'rejected',self.js_promise_throw_value(error))
         return count
 
