@@ -559,7 +559,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
           'class AddressHandle { final Heap _owner; final Addr _value; AddressHandle._(this._owner,this._value); }',
           'class DictionaryHandle { final Heap _owner; final Dict _value; DictionaryHandle._(this._owner,this._value); }',
           'class ObjectHandle { final Heap _owner; final Obj _value; ObjectHandle._(this._owner,this._value); }',
-          'class ProjectState { final Heap heap=Heap(); final Map<String,Object?> _globals={}; final String contract='+text(contract)+';',
+          'class ProjectState { int initializationState=0; final Heap heap=Heap(); final Map<String,Object?> _globals={}; final String contract='+text(contract)+';',
           '  ProjectState(Map<String,Object?> initial) { if(initial.length!='+str(len(global_manifest['globals']))+') throw ArgumentError("invalid globals");'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('    if(!initial.containsKey('+name+')) throw ArgumentError("missing global"); _globals['+name+']=_globalCheck(heap,'+name+',initial['+name+']);')

@@ -15,6 +15,7 @@ def emit_dart_project(collection):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={}
     for module in collection['modules']:
         for entry in module['exports']:
@@ -34,6 +35,10 @@ def emit_dart_project(collection):
             wrapper='\nMap<String,Object?> run(';position=tail.rfind(wrapper)
             if position<0: fail('INVALID_PROGRAM','Dart wrapper layout')
             tail=tail[:position]+tail[position:].replace(wrapper,'\nMap<String,Object?> '+public+'(',1).replace('=> Program().run(', '=> '+klass+'().run(',1)
+            if guard_lifecycle and module['name']+'::'+entry['name'] not in internal_entries:
+                marker='_state=projectState; _heap=projectState.heap; _heap.jsRealmUsed=true;'
+                if tail.count(marker)!=1: fail('INVALID_PROGRAM','Dart project lifecycle layout')
+                tail=tail.replace(marker,'if(projectState.initializationState!=0) throw StateError("CONFLICT: project initialization unavailable"); '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -110,4 +115,5 @@ def emit_dart_project(collection):
     if startup: prefix=prefix.replace('ProjectState(Map<String,Object?> initial)', 'ProjectState._(Map<String,Object?> initial)',1)
     constructor='ProjectState._' if startup else 'ProjectState'
     init='\nProjectState newInitializedProject([void Function(ProjectState)? realmSetup]) { final p='+constructor+'({'+', '.join(values)+'}); realmSetup?.call(p);\n'+'\n'.join(startup)+'\n  return p; }\n'
+    if guard_lifecycle: init=init.replace(' realmSetup?.call(p);',' p.initializationState=1; try { realmSetup?.call(p);',1).replace('  return p; }','  p.initializationState=0; return p; } catch (_) { p.initializationState=2; rethrow; } }',1)
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

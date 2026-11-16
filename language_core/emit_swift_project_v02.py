@@ -16,6 +16,7 @@ def emit_swift_project(collection):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
@@ -33,6 +34,10 @@ def emit_swift_project(collection):
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('public func run(', 'public func '+public+'(')
             if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('public func '+public+'(', 'fileprivate func '+public+'(',1)
+            elif guard_lifecycle:
+                marker='let _state=projectState; let heap=projectState.heap; heap.jsRealmUsed=true;'
+                if tail.count(marker)!=1: fail('INVALID_PROGRAM','Swift project lifecycle layout')
+                tail=tail.replace(marker,'if projectState.initializationState != 0 { return Outcome(result:.failure(.thrown("CONFLICT: project initialization unavailable")),events:[]) }; '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -115,4 +120,5 @@ def emit_swift_project(collection):
         startup.append('  _ = try '+call+'(p).result.get()')
     if startup: prefix=prefix.replace('public init(_ initial:[String:Value])', 'fileprivate init(_ initial:[String:Value])',1)
     init='\npublic func newInitializedProject(realmSetup:((ProjectState) throws -> Void)?=nil) throws -> ProjectState {\n  let p=try ProjectState(['+(', '.join(values) if values else ':')+'])\n  try realmSetup?(p)\n'+'\n'.join(startup)+'\n  return p\n}\n'
+    if guard_lifecycle: init=init.replace('  try realmSetup?(p)\n','  p.initializationState=1; do { try realmSetup?(p)\n',1).replace('  return p\n}\n','  p.initializationState=0; return p } catch { p.initializationState=2; throw error }\n}\n',1)
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

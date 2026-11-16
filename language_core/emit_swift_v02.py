@@ -600,7 +600,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
           'public final class AddressHandle { fileprivate let owner:Heap; fileprivate let value:Addr; fileprivate init(_ owner:Heap,_ value:Addr) { self.owner=owner; self.value=value } }',
           'public final class DictionaryHandle { fileprivate let owner:Heap; fileprivate let value:Dict; fileprivate init(_ owner:Heap,_ value:Dict) { self.owner=owner; self.value=value } }',
           'public final class ObjectHandle { fileprivate let owner:Heap; fileprivate let value:Obj; fileprivate init(_ owner:Heap,_ value:Obj) { self.owner=owner; self.value=value } }',
-          'public final class ProjectState { fileprivate let heap=Heap(); fileprivate var globals:[String:Value]=[:]; fileprivate let contract='+text(contract),
+          'public final class ProjectState { fileprivate var initializationState=0; fileprivate let heap=Heap(); fileprivate var globals:[String:Value]=[:]; fileprivate let contract='+text(contract),
           '  public init(_ initial:[String:Value]) throws { if initial.count != '+str(len(global_manifest['globals']))+' { throw VMError.thrown("INVALID_GLOBAL") }'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('    do { guard let value=initial['+name+'] else { throw VMError.thrown("INVALID_GLOBAL") }; globals['+name+']=try _globalCheck(heap,'+name+',value) }')
