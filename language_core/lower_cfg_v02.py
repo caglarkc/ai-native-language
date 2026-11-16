@@ -50,9 +50,14 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 block['body'].extend(result);block['term']={'kind':'yieldUnit'};return
             if kind in ('break','continue'):
                 if not loop_stack: fail('INVALID_PROGRAM','Scalar loop control')
-                if kind=='break' and len(loop_stack[-1])>2 and loop_stack[-1][2] is not None:
-                    block['body'].extend(leaf(loop_stack[-1][2],scope,depth+1))
-                target,names=loop_stack[-1][0 if kind=='break' else 1]
+                label=item.get('label');index=len(loop_stack)-1
+                if label is not None:
+                    while index>=0 and (len(loop_stack[index])<4 or loop_stack[index][3]!=label): index-=1
+                    if index<0: fail('UNRESOLVED_BINDING','Scalar loop label')
+                first=index if kind=='break' else index+1
+                for loop in reversed(loop_stack[first:]):
+                    if len(loop)>2 and loop[2] is not None: block['body'].extend(leaf(loop[2],scope,depth+1))
+                target,names=loop_stack[index][0 if kind=='break' else 1]
                 edge(block,target,scope,names);return
             if kind=='if':
                 condition,t=expression(item['condition'],block['body'],scope)
@@ -103,7 +108,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 header['term']={'kind':'branch','condition':test,'trueTarget':body['id'],'trueArgs':args,'falseTarget':otherwise['id'],'falseArgs':args}
                 completion_name=item.get('completionGuardBinding')
                 completion_guard=completion_name is not None and completion_name in bs and bs[completion_name][1]=='jsuseriterator'
-                stack=loop_stack+[((after,names),(post,names),None if completion_guard else item.get('breakCleanup'))]
+                stack=loop_stack+[((after,names),(post,names),None if completion_guard else item.get('breakCleanup'),item.get('label'))]
                 guard_name=item.get('throwGuardBinding')
                 if completion_guard:
                     protected=lower_cfg(item['body'],bs,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor,_continuation=(post,names),_loops=stack,_nesting=_nesting+1,_slots=_slots)

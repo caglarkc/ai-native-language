@@ -1256,8 +1256,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     elif isinstance(candidate,list): pending.extend(candidate)
                 return {'kind':'return','source':item}
             if kind in ('BreakStatement','ContinueStatement'):
-                if item.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript labeled loop control')
-                return {'kind':'break' if kind=='BreakStatement' else 'continue'}
+                label=item.get('label')
+                if label is not None and label.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript loop label')
+                result={'kind':'break' if kind=='BreakStatement' else 'continue'}
+                if label is not None: result['label']=label['name']
+                return result
+            if kind=='LabeledStatement':
+                label=item.get('label',{});body=item.get('body',{})
+                if label.get('type')!='Identifier' or body.get('type') not in ('WhileStatement','ForStatement','ForOfStatement'): fail('UNSUPPORTED_FEATURE','JavaScript non-loop label')
+                result=cfg_record(body,depth+1,handled);loop=result if result.get('kind')=='loop' else result['items'][-1]
+                if loop.get('kind')!='loop' or loop.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript nested loop label')
+                loop['label']=label['name'];return result
             if kind=='TryStatement':
                 handler=item.get('handler');finalizer=item.get('finalizer')
                 if handler is None and finalizer is None: fail('UNSUPPORTED_FEATURE','JavaScript CFG try form')
