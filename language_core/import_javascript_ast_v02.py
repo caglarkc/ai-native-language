@@ -406,7 +406,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         k=node.get('type')
         if k in ('ArrowFunctionExpression','FunctionExpression'):
             is_arrow=k=='ArrowFunctionExpression'
-            if not is_arrow and node.get('id') is not None: fail('UNSUPPORTED_FEATURE','named JavaScript function expression')
+            function_name=node.get('id',{}).get('name') if not is_arrow and node.get('id') is not None else None
+            if function_name is not None and (not isinstance(function_name,str) or not function_name): fail('INVALID_FORMAT','JavaScript function expression name')
             parameters=node.get('params',[])
             if node.get('async') or node.get('generator') or len(parameters)>64 or any(p.get('type')!='Identifier' for p in parameters) or len({p['name'] for p in parameters})!=len(parameters): fail('UNSUPPORTED_FEATURE','JavaScript arrow parameters')
             body_node=node.get('body',{});items=body_node.get('body',[]) if body_node.get('type')=='BlockStatement' else None
@@ -425,12 +426,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             for param in parameters:
                 pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
             if not is_arrow: local['@this']=(receiver,'dynamic')
-            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (name!='@this' or is_arrow) and (mutable.get(name) is False or kind.startswith('cell:') or name=='@this')]
-            if any(name in used_names and name not in shadowed and mutable.get(name) is True and not kind.startswith('cell:') for name,(_,kind) in scope.items()): fail('UNSUPPORTED_FEATURE','mutable JavaScript closure binding requires a cell')
-            if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript arrow capture limit')
+            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name!=function_name and (name!='@this' or is_arrow) and (mutable.get(name) is False or kind.startswith('cell:') or name=='@this')]
+            if any(name in used_names and name not in shadowed and name!=function_name and mutable.get(name) is True and not kind.startswith('cell:') for name,(_,kind) in scope.items()): fail('UNSUPPORTED_FEATURE','mutable JavaScript closure binding requires a cell')
+            if len(captured)+(1 if function_name is not None and function_name not in shadowed else 0)>64: fail('RESOURCE_LIMIT','JavaScript function capture limit')
             for name,value,kind in captured:
                 pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
+            self_cell=None
+            if function_name is not None and function_name not in shadowed:
+                length=ident();zero=ident();self_cell=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':self_cell,'element':{'kind':'dynamic'},'length':length}])
+                pid=ident();local[function_name]=(pid,'cell:dynamic');arguments.append({'id':pid,'type':descriptor('cell:dynamic')})
             arrow_mutable={name:True for name in shadowed};arrow_mutable.update({name:kind.startswith('cell:') for name,_,kind in captured})
+            if self_cell is not None: arrow_mutable[function_name]=False
             previous_returns,previous_decls,previous_strict=returns,allowed_decls,fn_strict
             try:
                 returns='dynamic'
@@ -447,7 +453,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
             finally: returns,allowed_decls,fn_strict=previous_returns,previous_decls,previous_strict
             definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
-            function=ident();region.append({'op':'jsFunctionNewObject','id':function,'callee':fid,'arity':len(parameters),'captures':[value for _,value,_ in captured],'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':node.get('_inferredName',''),'constructible':not is_arrow});return function,'dynamic'
+            function=ident();captures=[value for _,value,_ in captured]+([self_cell] if self_cell is not None else [])
+            region.append({'op':'jsFunctionNewObject','id':function,'callee':fid,'arity':len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName',''),'constructible':not is_arrow})
+            if self_cell is not None: region.append({'op':'arrayStore','array':self_cell,'index':zero,'value':function})
+            return function,'dynamic'
         if k=='ThisExpression':
             if '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript this binding')
             return scope['@this']
