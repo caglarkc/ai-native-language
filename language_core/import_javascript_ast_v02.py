@@ -493,6 +493,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if target.get('type')=='Identifier': fields.append((name,target['name'],field_default));names.append(target['name'])
                     elif target.get('type')=='ObjectPattern':
                         child,child_names=parse_nested_object(target,depth+1);fields.append((name,child,field_default));names.extend(child_names)
+                    elif target.get('type')=='ArrayPattern':
+                        child,child_names=parse_nested_array(target,depth+1)
+                        if any(not (item is None or isinstance(item,str)) or default is not None for item,_,default in child): fail('UNSUPPORTED_FEATURE','nested array within object parameter')
+                        fields.append((name,('array',child),field_default));names.extend(child_names)
                     else: fail('UNSUPPORTED_FEATURE','nested JavaScript object binding')
                 return fields,names
             def parse_nested_array(value,level=0):
@@ -549,7 +553,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         elements.append(((tree,names,nested_kind) if nested_target else target['name'],field_default,is_rest))
                     placeholder={'type':'Identifier','name':'@parameter:'+ident()};array_destructures[len(parameters)]=elements;parameters.append(placeholder);defaults.append(default);destructures.append(None);param_bindings.append([binding for name,_,_ in elements if name is not None for binding in (name[1] if isinstance(name,tuple) else [name])]);continue
                 if pattern.get('type')!='ObjectPattern': fail('UNSUPPORTED_FEATURE','JavaScript function parameter pattern')
-                if any(prop.get('value',{}).get('type')=='ObjectPattern' or prop.get('value',{}).get('type')=='AssignmentPattern' and prop['value'].get('left',{}).get('type')=='ObjectPattern' for prop in pattern.get('properties',[])):
+                if any(prop.get('value',{}).get('type') in ('ObjectPattern','ArrayPattern') or prop.get('value',{}).get('type')=='AssignmentPattern' and prop['value'].get('left',{}).get('type') in ('ObjectPattern','ArrayPattern') for prop in pattern.get('properties',[])):
                     tree,names=parse_nested_object(pattern);placeholder={'type':'Identifier','name':'@parameter:'+ident()};nested_objects[len(parameters)]=tree;parameters.append(placeholder);defaults.append(default);destructures.append(None);param_bindings.append(names);continue
                 fields=[];object_rest=None;properties=pattern.get('properties',[])
                 for property_index,prop in enumerate(properties):
@@ -735,6 +739,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':replacement}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});value=result
                             if isinstance(target,str):
                                 nested_scope[target]=(value,'dynamic');bind[1](target,value,bind[0]);bind[0]+=1
+                            elif isinstance(target,tuple):
+                                boxed,symbol,method,called,obj,iterator=(ident() for _ in range(6));region.extend([{'op':'jsToObject','id':boxed,'value':value},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed,'key':symbol,'receiver':value},{'op':'jsCall','id':called,'function':method,'receiver':value,'args':[]},{'op':'jsRequireObject','id':obj,'value':called},{'op':'jsIteratorFromObject','id':iterator,'object':obj}])
+                                for item,is_rest,_default in target[1]:
+                                    if is_rest:
+                                        array,index0,one,cursor,finish,element,done,test,key_box,item_key,next_cursor,boxed_array=(ident() for _ in range(12));region.extend([{'op':'jsArrayNew','id':array},{'op':'const','id':index0,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}]);condition=[{'op':'jsIteratorNext','id':element,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}];body=[{'op':'dynamicBox','id':key_box,'value':cursor},{'op':'jsToPropertyKeyValue','id':item_key,'value':key_box},{'op':'jsObjectDefinePropertyData','object':array,'key':item_key,'value':element},{'op':'add','id':next_cursor,'left':cursor,'right':one}];region.extend([{'op':'loop','state':[{'id':cursor,'initial':index0,'result':finish}],'condition':condition,'test':test,'body':body,'next':[next_cursor]},{'op':'dynamicBox','id':boxed_array,'value':array}]);nested_scope[item]=(boxed_array,'dynamic');bind[1](item,boxed_array,bind[0]);bind[0]+=1;continue
+                                    element=ident();region.append({'op':'jsIteratorNext','id':element,'iterator':iterator})
+                                    if item is not None: nested_scope[item]=(element,'dynamic');bind[1](item,element,bind[0]);bind[0]+=1
+                                done,unfinished=(ident() for _ in range(2));region.extend([{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':unfinished,'value':done},{'op':'if','condition':unfinished,'then':[{'op':'jsIteratorClose','iterator':iterator}],'else':[]}])
                             else: lower_nested_object(target,value,region,nested_scope,names,bind,level+1)
                     if position in nested_objects:
                         lower_nested_object(nested_objects[position],original,prologue,local,param_bindings[position],[0,lambda _name,_value,_index: None])
