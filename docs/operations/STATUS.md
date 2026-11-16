@@ -4174,3 +4174,5 @@ Bounded dynamic UTC ISO parsing now also emits for Dart and Kotlin. Generated Da
 Bounded dynamic UTC ISO parsing source generation was added for Swift and C#. Generated Swift passed a syntax parse only; full Swift typechecking and C# compilation/execution are not available here. Both target paths remain unverified beyond generation/syntax, with the existing unsupported-form boundary.
 
 Bounded dynamic ISO parsing now emits for C, C++, and AMD64 through their shared C lowering. C and C++ generated source compiled, a direct C runtime -1 ms check passed, and AMD64 assembly was generated; cross-target execution and broader cases remain unverified.
+
+Bounded dynamic UTC ISO parsing source generation was added for Rust, PHP, Lua and R. Rust, PHP and Lua generated source passed tree-sitter syntax parsing; R source generation succeeded but no local R parser/runtime was available. This completes source generation for this restricted operation across 17 targets, not runtime verification or general ECMAScript parsing; invalid and unsupported input forms still fail explicitly. Full target execution, timezone semantics and UTC setters remain open.
