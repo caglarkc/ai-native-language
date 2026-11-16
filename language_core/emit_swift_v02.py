@@ -778,5 +778,18 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
         lines[i]=line
     if _realm_clock and 'import CryptoKit' not in lines: lines.insert(0,'import CryptoKit')
     if 'import Foundation' not in lines: lines.insert(0,'import Foundation')
+    for i,line in enumerate(lines):
+        if 'func jsIntrinsicCallable(_ name:String)' in line:
+            line=line.replace('["Object","Symbol"].contains(name)', '["Object","Symbol","Object.defineProperty"].contains(name)')
+        if 'func jsFunctionOwnBacking(_ fn:Dynamic)' in line:
+            line=line.replace('"global.Date.parse":("parse",1)', '"global.Object":("Object",1),"global.Object.defineProperty":("defineProperty",3),"global.Date.parse":("parse",1)')
+            marker='if builtin.name=="ThrowTypeError" { b.nonExtensible=true }'
+            setup='if builtin.name=="global.Object" { try jsObjectDefineDataDescriptor(b,Array("prototype".utf16),Dynamic('+text(repr(Type('jsobject')))+',.jsobject(try jsObjectDefaultPrototype())),false,false,false); try jsObjectDefineDataDescriptor(b,Array("defineProperty".utf16),try jsIntrinsicCallable("Object.defineProperty"),true,false,true) }; '
+            line=line.replace(marker,setup+marker,1)
+        if 'func jsCallBuiltin(_ fn:Dynamic' in line:
+            marker='if f.name=="global.Reflect.apply"'
+            setup='if f.name=="global.Object.defineProperty" { let result=try jsCallBuiltin(jsIntrinsicCallable("Reflect.defineProperty"),Dynamic('+text(repr(Type('jsundefined')))+',.jsundefined),args); guard case .bool(true)=result.value else { throw VMError.thrown("javascript.TypeError") }; return args[0] }; '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     if global_manifest is not None: lines=[line.replace('events:heap.events)', 'events:Array(heap.events[eventStart...]))') for line in lines]
     return '\n'.join(lines)+'\n'

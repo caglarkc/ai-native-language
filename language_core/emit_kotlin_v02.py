@@ -708,5 +708,18 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
         lines.append('    heap.claimOwned(listOf('+', '.join(roots)+'))')
     if global_manifest is not None: lines.append('    val previousGraph=heap.callbackGraph; heap.callbackGraph='+text(graph_id))
     lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Dynamic) DynamicHandle(value) else if(value is Obj) ObjectHandle(heap,value) else if(value is Dict) DictionaryHandle(heap,value) else if(value is Arr) ArrayHandle(heap,value) else if(value is Addr) AddressHandle(heap,value) else value' if global_manifest is not None else 'if(value is Dynamic) DynamicHandle(value) else value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }', ('    finally { '+('heap.callbackGraph=previousGraph; ' if global_manifest is not None else '')+('heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),'  }','}'])
+    for i,line in enumerate(lines):
+        if 'fun jsIntrinsicCallable(name:String)' in line:
+            line=line.replace('name!="Object" && name!="Symbol"', 'name!="Object" && name!="Symbol" && name!="Object.defineProperty"')
+        if 'fun jsFunctionOwnBacking(fn:Dynamic)' in line:
+            line=line.replace('"global.Date.parse" to Pair("parse",1)', '"global.Object" to Pair("Object",1),"global.Object.defineProperty" to Pair("defineProperty",3),"global.Date.parse" to Pair("parse",1)')
+            marker='if(builtin?.name=="ThrowTypeError") b.nonExtensible=true;'
+            setup='if(builtin?.name=="global.Object") { jsObjectDefineDataDescriptor(b,"prototype",Dynamic('+text(repr(Type('jsobject')))+',jsObjectDefaultPrototype()),false,false,false); jsObjectDefineDataDescriptor(b,"defineProperty",jsIntrinsicCallable("Object.defineProperty"),true,false,true) }; '
+            line=line.replace(marker,setup+marker,1)
+        if 'fun jsCallBuiltin(fn:Dynamic' in line:
+            marker='if(name=="global.Reflect.apply")'
+            setup='if(name=="global.Object.defineProperty") { val result=jsCallBuiltin(jsIntrinsicCallable("Reflect.defineProperty"),Dynamic('+text(repr(Type('jsundefined')))+',null),args); if(result.value!=true) throw VMThrow("javascript.TypeError"); return args[0] }; '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     if global_manifest is not None: lines=[line.replace('heap.events.toList()', 'heap.events.drop(eventStart)') for line in lines]
     return '\n'.join(lines)+'\n'
