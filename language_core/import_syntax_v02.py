@@ -1988,6 +1988,22 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if depth>64: fail('RESOURCE_LIMIT','Kotlin CFG depth')
             kind=item['type'];parts=children(item)
             if kind=='block': return {'kind':'sequence','items':[convert(x,depth+1,nested) for x in parts]}
+            if kind=='when_expression':
+                subjects=[part for part in parts if part['type']=='when_subject'];entries=[part for part in parts if part['type']=='when_entry']
+                if len(subjects)!=1 or len(subjects)+len(entries)!=len(parts) or len(children(subjects[0]))!=1: fail('UNSUPPORTED_FEATURE','Kotlin when subject')
+                name='@kotlin_when_'+ident();cases=[];default_seen=False
+                for entry in entries:
+                    if default_seen: fail('UNSUPPORTED_FEATURE','Kotlin when default order')
+                    labels=[part['node'] for part in entry['children'] if part['field']=='condition'];bodies=[part['node'] for part in entry['children'] if part['field'] is None]
+                    if len(bodies)!=1 or bodies[0]['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin when body')
+                    body={'kind':'sequence','items':[convert(bodies[0],depth+1,True),{'kind':'switchExit'}]}
+                    if not labels:
+                        if default_seen or not text(entry).lstrip().startswith('else'): fail('UNSUPPORTED_FEATURE','Kotlin when default')
+                        default_seen=True;cases.append({'condition':None,'body':body});continue
+                    for index,label in enumerate(labels):
+                        if label['type'] not in ('number_literal','boolean_literal','identifier') or label['type']=='identifier' and text(label) not in ('true','false'): fail('UNSUPPORTED_FEATURE','Kotlin when pattern')
+                        cases.append({'condition':{'synthetic':'kotlinWhenEq','name':name,'case':label},'body':body if index+1==len(labels) else {'kind':'sequence','items':[]}})
+                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'kotlinWhenInit','name':name,'value':children(subjects[0])[0]}},{'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}]}
             if kind=='try_expression':
                 if len(parts)!=2 or parts[0]['type']!='block' or parts[1]['type']!='finally_block': fail('UNSUPPORTED_FEATURE','Kotlin CFG catch or try form')
                 cleanup=children(parts[1])
@@ -2014,9 +2030,20 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             fail('UNSUPPORTED_FEATURE','Kotlin CFG statement')
         record=convert(node)
         def leaf(item,local,depth):
-            wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
+            source=item['source']
+            if source.get('synthetic')=='kotlinWhenInit':
+                region=[];value,t=expression(source['value'],region,local)
+                if t not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin when subject type')
+                local[source['name']]=(value,t);return region
+            wrapper={'type':'block','children':[{'field':None,'node':source}]}
             return kotlin_block(wrapper,local,mutable,returns,depth)
-        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor)
+        def condition(node,region,local):
+            if node.get('synthetic')=='kotlinWhenEq':
+                left,t=local[node['name']];right,rt=expression(node['case'],region,local)
+                if t!=rt: fail('UNSUPPORTED_FEATURE','Kotlin when case type')
+                value=ident();region.append({'op':'eq','id':value,'left':left,'right':right});return value,'bool'
+            return expression(node,region,local)
+        return lower_cfg(record,scope,ident=ident,expression=condition,leaf=leaf,descriptor=descriptor)
     definitions=[]
     for record in records:
         fid,kinds,returns=functions[record['key']];scope={};params=[]
@@ -2036,7 +2063,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[parts[0]];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type'] in ('while_statement','do_while_statement','try_expression'): has_loop=True;break
+                if item['type'] in ('while_statement','do_while_statement','try_expression','when_expression'): has_loop=True;break
                 pending.extend(children(item))
             lowered=kotlin_cfg(parts[0],scope,{name:False for name in scope},returns) if has_loop else kotlin_block(parts[0],scope,{name:False for name in scope},returns)
         elif language=='csharp' and body['type']=='block' and (len(parts)>1 or record['constructor']):
