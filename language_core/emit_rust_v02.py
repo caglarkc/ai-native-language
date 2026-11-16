@@ -358,7 +358,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='jsSymbolWellKnown': t=Type('dynamic');expression='_heap.borrow_mut().js_symbol_well_known('+rust_string(op['name'])+'.as_str())?'
             elif kind=='jsIntrinsicCallable': t=Type('dynamic');expression='_heap.borrow_mut().js_intrinsic_callable('+rust_string(op['name'])+'.as_str())?'
             elif kind=='jsSymbolIterator': t=Type('dynamic');expression='_heap.borrow_mut().js_symbol_iterator()?'
-            elif kind=='jsToPropertyKeyValue': t=Type('dynamic');expression='_heap.borrow().js_to_property_key_value(&'+v(op['value'])+')?'
+            elif kind=='jsToPropertyKeyValue': t=Type('dynamic');expression='_js_to_property_key_value(_heap, &'+v(op['value'])+')?'
             elif kind in ('jsObjectGetSymbol','jsObjectHasSymbol','jsObjectHasOwnSymbol','jsObjectDeleteSymbol'):
                 t=Type('dynamic' if kind=='jsObjectGetSymbol' else 'bool');method={'jsObjectHasSymbol':'js_object_has_symbol','jsObjectHasOwnSymbol':'js_object_has_symbol','jsObjectDeleteSymbol':'js_object_delete_symbol'}.get(kind);expression=('_js_object_get_symbol(_heap, '+v(op['object'])+', &'+v(op['key'])+')?' if kind=='jsObjectGetSymbol' else '_heap.borrow_mut().'+method+'('+v(op['object'])+', &'+v(op['key'])+(', true' if kind=='jsObjectHasOwnSymbol' else ', false' if kind=='jsObjectHasSymbol' else '')+')?')
             elif kind in ('jsObjectGetProperty','jsObjectHasProperty','jsObjectHasOwnProperty','jsObjectDeleteProperty'):
@@ -913,6 +913,8 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         for name in ('fn js_object_define_forward_accessor(', 'fn js_object_define_callable_accessor('):
             mapped_patch(name,'obj.properties.insert(key.as_ref().clone(),next);','obj.arguments_map.remove(key.as_ref()); obj.properties.insert(key.as_ref().clone(),next);')
     for i,line in enumerate(lines):
+        if 'fn _js_call_builtin(heap:' in line:
+            line=line.replace('let key={ let h=heap.borrow(); h.js_to_property_key_value(args.get(1).unwrap_or(&missing))? };', 'let key=_js_to_property_key_value(heap,args.get(1).unwrap_or(&missing))?;',1)
         if 'fn js_intrinsic_callable(&mut self' in line:
             line=line.replace('name!="Object" && name!="Symbol"', 'name!="Object" && name!="Symbol" && name!="Object.defineProperty"')
         if 'fn js_function_own_backing(&self' in line:
@@ -928,6 +930,8 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             setup='if name=="global.Object.defineProperty" { let method={heap.borrow_mut().js_intrinsic_callable("Reflect.defineProperty")?}; let missing=Rc::new(Dynamic{tag:'+rust_string(repr(Type('jsundefined')))+',value:Value::JSUndefined}); let result=_js_call_builtin(heap,&method,&missing,args.clone())?; if !matches!(&result.value,Value::Bool(true)) { return Err("javascript.TypeError".into()) } return Ok(args[0].clone()); } '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
+    if any('fn _js_to_primitive(heap:' in line for line in lines):
+        lines.append('fn _js_to_property_key_value(heap:&Rc<RefCell<Heap>>,value:&Rc<Dynamic>)->Result<Rc<Dynamic>,String> { let kind={heap.borrow().js_kind(value)?.to_owned()}; let primitive=if kind=="jsobject" || kind=="jsfunction" { _js_to_primitive(heap,value,"string")? } else { value.clone() }; if heap.borrow().js_kind(&primitive)?=="jssymbol" { return Ok(primitive) } let text=_js_primitive_to_string(heap,&primitive)?; Ok(Rc::new(Dynamic{tag:'+rust_string(repr(Type('text')))+',value:Value::Text(text)})) }')
     if has_exception:
         at=next(i for i,x in enumerate(lines) if x.startswith('use std::rc::Rc;'))+2
         lines[at:at]=[
