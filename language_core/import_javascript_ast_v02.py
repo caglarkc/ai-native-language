@@ -1584,12 +1584,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             target=part.get('left') if part.get('type')=='AssignmentExpression' else part.get('argument') if part.get('type')=='UpdateExpression' else None
                                             if isinstance(target,dict) and target.get('type')=='Identifier':
                                                 binding=sc.get(target.get('name'))
-                                                if binding is not None and (not binding[1].startswith('cell:') or binding[1].startswith('cell:tdz-')): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup expression state')
+                                                if binding is not None and (not binding[1].startswith('cell:') or binding[1]=='cell:tdz-const'): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup expression state')
                                             pending.extend(part.values())
                                         value,value_kind=expression(expr,region,dict(sc),depth+1);return dynamic_value(value,value_kind,region)
                                     catch_id=ident() if handler else None;catch_name=handler.get('param',{}).get('name') if handler and handler.get('param') else None
                                     catch_outer='@async-catch-outer:'+ident()
-                                    def scope_args(sc): return [sc[catch_outer][0] if name==catch_name and catch_outer in sc else sc['@async-shadow:'+name][0] if '@async-shadow:'+name in sc else sc[name][0] for name in names]
+                                    def shadow_keys(sc,name): return sorted(key for key in sc if key.startswith('@async-shadow:'+name+':'))
+                                    def scope_args(sc): return [sc[catch_outer][0] if name==catch_name and catch_outer in sc else sc[shadow_keys(sc,name)[0]][0] if shadow_keys(sc,name) else sc[name][0] for name in names]
                                     finish_id,tail_id=(ident() for _ in range(2));tail_params,tail_scope=scope_params();tail_body=lower_async_sequence(sequence[index+1:],tail_scope,dict(active_mutable));definitions.append({'op':'function','id':tail_id,'params':tail_params,'returns':{'kind':'dynamic'},'body':tail_body})
                                     def send_finish(sc,status,value,region):
                                         code=ident();region.append({'op':'const','id':code,'type':{'kind':'i32'},'value':str(status)})
@@ -1606,45 +1607,28 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         one,two,is_return,is_throw=(ident() for _ in range(4));region.extend([{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':code,'right':one},{'op':'eq','id':is_throw,'left':code,'right':two},{'op':'if','condition':is_return,'then':[{'op':'return','value':saved}],'else':[{'op':'if','condition':is_throw,'then':[{'op':'jsThrow','value':saved}],'else':[{'op':'jsAsyncContinue','callee':tail_id,'args':scope_args(sc)}]}]}]);return region
                                     def cleanup_assignment(expr,sc,region,phase):
                                         name=expr['left']['name'];binding=sc.get(name)
-                                        if binding is None or not binding[1].startswith('cell:') or binding[1].startswith('cell:tdz-') or not active_mutable.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup assignment target')
+                                        if binding is None or not binding[1].startswith('cell:') or binding[1]=='cell:tdz-const' or not active_mutable.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup assignment target')
                                         value=pure_value(expr['right'],sc,region) if phase=='finally' else guarded_value(expr['right'],sc,region,phase);temp='@cleanup-value:'+ident();local_scope=dict(sc);local_mutable=dict(active_mutable);local_scope[temp]=(value,'dynamic');local_mutable[temp]=False
-                                        source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':expr['left'],'right':{'type':'Identifier','name':temp}}};region.extend(statements([source],local_scope,local_mutable,depth+1))
+                                        source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':expr['left'],'right':{'type':'Identifier','name':temp}}};assignment=statements([source],local_scope,local_mutable,depth+1)
+                                        if phase=='finally': region.extend(assignment)
+                                        else:
+                                            thrown=ident();caught=[{'op':'jsAsyncContinue','callee':catch_id,'args':scope_args(sc)+[thrown]}] if phase=='try' and catch_id is not None else send_finish(sc,2,thrown,[])
+                                            region.append({'op':'jsTry','body':assignment,'catchId':thrown,'catch':caught,'finally':[]})
                                     def cleanup_arm_items(arm,tail,sc):
                                         items=[] if arm is None else arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm]
-                                        declarations=[item['declarations'][0]['id']['name'] for item in items if item.get('type')=='VariableDeclaration']
-                                        if len(declarations)!=len(set(declarations)) or any('@async-shadow:'+name in sc for name in declarations): fail('UNSUPPORTED_FEATURE','nested JavaScript async cleanup lexical shadow')
-                                        seen=set()
-                                        for item in items:
-                                            if item.get('type')=='VariableDeclaration':
-                                                name=item['declarations'][0]['id']['name'];init=item['declarations'][0]['init'];pending=[init]
-                                                while pending:
-                                                    part=pending.pop()
-                                                    if isinstance(part,list): pending.extend(part);continue
-                                                    if not isinstance(part,dict): continue
-                                                    if part.get('type')=='Identifier' and part.get('name') in set(declarations)-seen: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical TDZ')
-                                                    pending.extend(part.values())
-                                                seen.add(name)
-                                            elif declarations:
-                                                pending=[item]
-                                                while pending:
-                                                    part=pending.pop()
-                                                    if isinstance(part,list): pending.extend(part);continue
-                                                    if not isinstance(part,dict): continue
-                                                    if part.get('type')=='Identifier' and part.get('name') in set(declarations)-seen: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical TDZ')
-                                                    pending.extend(part.values())
-                                        saved_bindings={name:(mutable.get(name),active_mutable.get(name)) for name in declarations}
-                                        return items+([{'type':'@asyncCleanupScopeEnd','names':declarations,'saved':saved_bindings}] if declarations else [])+tail
+                                        declarations=[(item['declarations'][0]['id']['name'],item['kind']) for item in items if item.get('type')=='VariableDeclaration']
+                                        declared_names=[name for name,_ in declarations]
+                                        if len(declared_names)!=len(set(declared_names)): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup duplicate lexical')
+                                        aliases={name:'@async-shadow:'+name+':'+str(len(shadow_keys(sc,name))).zfill(5) for name,_ in declarations if name in sc}
+                                        saved_bindings={name:(mutable.get(name),active_mutable.get(name)) for name,_ in declarations}
+                                        prefix=[{'type':'@asyncCleanupScopeBegin','declarations':declarations,'aliases':aliases}] if declarations else []
+                                        suffix=[{'type':'@asyncCleanupScopeEnd','names':declared_names,'aliases':aliases,'saved':saved_bindings}] if declarations else []
+                                        return prefix+items+suffix+tail
                                     def branch_scope_params(sc,params,inner):
-                                        captures=[];handled=set()
+                                        captures=[]
                                         for name in sorted(sc):
-                                            if name.startswith('@async-shadow:'):
-                                                shadowed=name[len('@async-shadow:'):]
-                                                if shadowed in inner:
-                                                    inner[name]=inner[shadowed];value,kind=sc[shadowed];pid=ident();params.append({'id':pid,'type':descriptor(kind)});inner[shadowed]=(pid,kind);captures.append(value);handled.add(shadowed)
-                                                else:
-                                                    value,kind=sc[name];pid=ident();params.append({'id':pid,'type':descriptor(kind)});inner[name]=(pid,kind);captures.append(value)
-                                                continue
-                                            if name in names or name==catch_name or name==catch_outer or name in handled: continue
+                                            if name==catch_outer: continue
+                                            if (name in names or name==catch_name) and not shadow_keys(sc,name): continue
                                             value,kind=sc[name]
                                             if not isinstance(value,str) or kind.startswith(('class:','param:')): fail('UNSUPPORTED_FEATURE','JavaScript async branch live scope')
                                             pid=ident();params.append({'id':pid,'type':descriptor(kind)});inner[name]=(pid,kind);captures.append(value)
@@ -1654,28 +1638,30 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         try: return compile_branch()
                                         finally:
                                             mutable.clear();mutable.update(saved_mutable);active_mutable.clear();active_mutable.update(saved_active)
+                                    def begin_cleanup_scope(item,sc,region):
+                                        inner=dict(sc)
+                                        for name,kind in item['declarations']:
+                                            if name in inner: inner[item['aliases'][name]]=inner[name]
+                                            length,zero,one,cell,undefined,not_ready,boxed=(ident() for _ in range(7));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'2'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'jsUndefined','id':undefined},{'op':'arrayStore','array':cell,'index':zero,'value':undefined},{'op':'const','id':not_ready,'type':{'kind':'bool'},'value':False},{'op':'dynamicBox','id':boxed,'value':not_ready},{'op':'arrayStore','array':cell,'index':one,'value':boxed}]);inner[name]=(cell,'cell:tdz-let' if kind=='let' else 'cell:tdz-const');active_mutable[name]=kind=='let';mutable[name]=kind=='let'
+                                        return inner
                                     def bind_cleanup_lexical(item,sc,region,phase):
-                                        declaration=item['declarations'][0];name=declaration['id']['name']
-                                        if '@async-shadow:'+name in sc: fail('UNSUPPORTED_FEATURE','nested JavaScript async cleanup lexical shadow')
+                                        declaration=item['declarations'][0];name=declaration['id']['name'];binding=sc.get(name)
+                                        if binding is None or binding[1] not in ('cell:tdz-let','cell:tdz-const'): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical binding')
                                         init=declaration.get('init')
                                         if init is None: value=ident();region.append({'op':'jsUndefined','id':value})
                                         else: value=pure_value(init,sc,region) if phase=='finally' else guarded_value(init,sc,region,phase)
-                                        inner=dict(sc)
-                                        if name in sc: inner['@async-shadow:'+name]=sc[name]
-                                        is_mutable=item['kind']=='let';active_mutable[name]=is_mutable;mutable[name]=is_mutable
-                                        if is_mutable:
-                                            length,zero,cell=(ident() for _ in range(3));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);inner[name]=(cell,'cell:dynamic')
-                                        else: inner[name]=(value,'dynamic')
-                                        return inner
+                                        zero,one,ready,boxed=(ident() for _ in range(4));region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':binding[0],'index':zero,'value':value},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':ready,'type':{'kind':'bool'},'value':True},{'op':'dynamicBox','id':boxed,'value':ready},{'op':'arrayStore','array':binding[0],'index':one,'value':boxed}]);return sc
                                     def final_steps(items,sc,code,saved):
                                         region=[]
                                         if not items: return dispatch_completion(sc,code,saved,region)
                                         item=items[0];kind=item['type'];expr=item.get('expression') if kind=='ExpressionStatement' else item.get('argument')
+                                        if kind=='@asyncCleanupScopeBegin':
+                                            inner=begin_cleanup_scope(item,sc,region);region.extend(final_steps(items[1:],inner,code,saved));return region
                                         if kind=='@asyncCleanupScopeEnd':
                                             inner=dict(sc)
                                             for name in item['names']:
-                                                shadow='@async-shadow:'+name
-                                                if shadow in inner: inner[name]=inner.pop(shadow)
+                                                shadow=item['aliases'].get(name)
+                                                if shadow is not None: inner[name]=inner.pop(shadow)
                                                 else: inner.pop(name,None)
                                                 prior,active_prior=item['saved'][name]
                                                 if prior is None: mutable.pop(name,None)
@@ -1703,11 +1689,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         region=[]
                                         if not items: return send_finish(sc,0,None,region)
                                         item=items[0];kind=item['type'];expr=item.get('expression') if kind=='ExpressionStatement' else item.get('argument')
+                                        if kind=='@asyncCleanupScopeBegin':
+                                            inner=begin_cleanup_scope(item,sc,region);region.extend(phase_steps(items[1:],inner,phase));return region
                                         if kind=='@asyncCleanupScopeEnd':
                                             inner=dict(sc)
                                             for name in item['names']:
-                                                shadow='@async-shadow:'+name
-                                                if shadow in inner: inner[name]=inner.pop(shadow)
+                                                shadow=item['aliases'].get(name)
+                                                if shadow is not None: inner[name]=inner.pop(shadow)
                                                 else: inner.pop(name,None)
                                                 prior,active_prior=item['saved'][name]
                                                 if prior is None: mutable.pop(name,None)
@@ -1734,7 +1722,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             if kind=='ReturnStatement': success=send_finish(inner,1,awaited,[])
                                             elif kind=='ThrowStatement': success=[{'op':'jsAsyncContinue','callee':catch_id,'args':scope_args(inner)+[awaited]}] if phase=='try' and catch_id is not None else send_finish(inner,2,awaited,[])
                                             else: success=phase_steps(items[1:],inner,phase)
-                                            definitions.append({'op':'function','id':cont,'params':params,'returns':{'kind':'dynamic'},'body':[{'op':'if','condition':rejected,'then':failure,'else':success}]});captures=scope_args(sc)+([sc['@async-shadow:'+catch_name][0] if '@async-shadow:'+catch_name in sc else sc[catch_name][0]] if phase=='catch' and catch_name is not None else [])+extra;region.append({'op':'jsAsyncAwait','value':value,'callee':cont,'captures':captures});return region
+                                            definitions.append({'op':'function','id':cont,'params':params,'returns':{'kind':'dynamic'},'body':[{'op':'if','condition':rejected,'then':failure,'else':success}]});captures=scope_args(sc)+([sc[shadow_keys(sc,catch_name)[0]][0] if shadow_keys(sc,catch_name) else sc[catch_name][0]] if phase=='catch' and catch_name is not None else [])+extra;region.append({'op':'jsAsyncAwait','value':value,'callee':cont,'captures':captures});return region
                                         value=guarded_value(expr,sc,region,phase)
                                         if kind=='ReturnStatement': return send_finish(sc,1,value,region)
                                         if kind=='ThrowStatement':
