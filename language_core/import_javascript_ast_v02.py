@@ -1565,7 +1565,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     operand=candidate.get('argument',{}) if isinstance(candidate,dict) and candidate.get('type')=='AwaitExpression' else {}
                                     extended=operand.get('type') not in ('Identifier','Literal')
                                 if extended:
-                                    if loop_context is not None: fail('UNSUPPORTED_FEATURE','JavaScript async try within loop')
                                     entries=sorted(active_scope.items())
                                     if len(entries)>61 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup live scope')
                                     names=[name for name,_ in entries];kinds=[binding[1] for _,binding in entries];outer_args=[binding[0] for _,binding in entries]
@@ -1591,7 +1590,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     catch_outer='@async-catch-outer:'+ident()
                                     def shadow_keys(sc,name): return sorted(key for key in sc if key.startswith('@async-shadow:'+name+':'))
                                     def scope_args(sc): return [sc[catch_outer][0] if name==catch_name and catch_outer in sc else sc[shadow_keys(sc,name)[0]][0] if shadow_keys(sc,name) else sc[name][0] for name in names]
-                                    finish_id,tail_id=(ident() for _ in range(2));tail_params,tail_scope=scope_params();tail_body=lower_async_sequence(sequence[index+1:],tail_scope,dict(active_mutable));definitions.append({'op':'function','id':tail_id,'params':tail_params,'returns':{'kind':'dynamic'},'body':tail_body})
+                                    finish_id,tail_id=(ident() for _ in range(2));tail_params,tail_scope=scope_params();tail_body=lower_async_sequence(sequence[index+1:],tail_scope,dict(active_mutable),loop_context);definitions.append({'op':'function','id':tail_id,'params':tail_params,'returns':{'kind':'dynamic'},'body':tail_body})
                                     def send_finish(sc,status,value,region):
                                         code=ident();region.append({'op':'const','id':code,'type':{'kind':'i32'},'value':str(status)})
                                         if value is None: value=ident();region.append({'op':'jsUndefined','id':value})
@@ -1607,9 +1606,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         one,two,is_return,is_throw=(ident() for _ in range(4));region.extend([{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':code,'right':one},{'op':'eq','id':is_throw,'left':code,'right':two},{'op':'if','condition':is_return,'then':[{'op':'return','value':saved}],'else':[{'op':'if','condition':is_throw,'then':[{'op':'jsThrow','value':saved}],'else':[{'op':'jsAsyncContinue','callee':tail_id,'args':scope_args(sc)}]}]}]);return region
                                     def cleanup_assignment(expr,sc,region,phase):
                                         name=expr['left']['name'];binding=sc.get(name)
-                                        if binding is None or not binding[1].startswith('cell:') or binding[1]=='cell:tdz-const' or not active_mutable.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup assignment target')
+                                        if binding is None or not binding[1].startswith('cell:') or binding[1]!='cell:tdz-const' and not active_mutable.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup assignment target')
                                         value=pure_value(expr['right'],sc,region) if phase=='finally' else guarded_value(expr['right'],sc,region,phase);temp='@cleanup-value:'+ident();local_scope=dict(sc);local_mutable=dict(active_mutable);local_scope[temp]=(value,'dynamic');local_mutable[temp]=False
-                                        source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':expr['left'],'right':{'type':'Identifier','name':temp}}};assignment=statements([source],local_scope,local_mutable,depth+1)
+                                        if binding[1]=='cell:tdz-const':
+                                            assignment=[];guard_lexical_cell(assignment,binding[0]);assignment.append({'op':'throw','type':'javascript.TypeError'})
+                                        else:
+                                            source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':expr['left'],'right':{'type':'Identifier','name':temp}}};assignment=statements([source],local_scope,local_mutable,depth+1)
                                         if phase=='finally': region.extend(assignment)
                                         else:
                                             thrown=ident();caught=[{'op':'jsAsyncContinue','callee':catch_id,'args':scope_args(sc)+[thrown]}] if phase=='try' and catch_id is not None else send_finish(sc,2,thrown,[])
