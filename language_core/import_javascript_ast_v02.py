@@ -1101,7 +1101,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 clock=ident();region.append({'op':'effectCall','id':clock,'symbol':'clock.nowMillis','args':[],'params':[],'type':{'kind':'i64'}})
                 value,kind=i64_to_f64(region,ident,clock),'f64'
             elif len(arguments)==1 and arguments[0].get('type')=='Literal' and isinstance(arguments[0].get('value'),str):
-                millis=(extended_date_iso_millis if date_profile=='realm-utc' else locked_date_iso_millis)(arguments[0]['value']);value=ident();region.append({'op':'f64','id':value,'bits':struct.pack('>d',float(millis)).hex()});kind='f64'
+                if date_profile=='realm-utc':
+                    value,kind=expression(arguments[0],region,scope,depth+1)
+                else:
+                    millis=locked_date_iso_millis(arguments[0]['value']);value=ident();region.append({'op':'f64','id':value,'bits':struct.pack('>d',float(millis)).hex()});kind='f64'
             elif len(arguments)==1 and arguments[0].get('type')!='SpreadElement': value,kind=expression(arguments[0],region,scope,depth+1)
             else: fail('UNSUPPORTED_FEATURE','JavaScript Date requires one numeric timestamp or authorized clock')
             if kind=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value=converted

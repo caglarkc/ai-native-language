@@ -922,7 +922,7 @@ class Heap:
         return self._js_date_prototype
     def js_date_parse_extended(self, value):
         if not isinstance(value,Text): fail('INVALID_PROGRAM','Date ISO text')
-        return Float64.from_float(float(extended_date_iso_millis(''.join(map(chr,value.units)))))
+        return Float64.from_float(float(extended_date_iso_millis(''.join(map(chr,value.units)),local_to_utc=self._js_timezone_adapter)))
     def js_date_parse_iso(self, value):
         if not isinstance(value,Text): fail('INVALID_PROGRAM','Date ISO text')
         return Float64.from_float(float(locked_date_iso_millis(''.join(map(chr,value.units)))))

@@ -57,10 +57,10 @@ def utc_components_timestamp(arguments, *, clip=True):
     value=((days*24+hour)*60+minute)*60000+second*1000+ms
     return value if not clip or abs(value)<=8640000000000000 else None
 
-def extended_date_iso_millis(text):
+def extended_date_iso_millis(text, *, local_to_utc=None):
     """Parse a deterministic UTC/offset ISO subset; reject ambiguous forms."""
     if not isinstance(text,str): fail('INVALID_PROGRAM','Date ISO text')
-    m=re.fullmatch(r'(?P<year>[0-9]{4}|[+-][0-9]{6})(?:-(?P<month>[0-9]{2})(?:-(?P<day>[0-9]{2}))?)?(?:T(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2})(?::(?P<second>[0-9]{2})(?:\.(?P<ms>[0-9]{3}))?)?(?P<zone>Z|[+-][0-9]{2}:[0-9]{2}))?',text)
+    m=re.fullmatch(r'(?P<year>[0-9]{4}|[+-][0-9]{6})(?:-(?P<month>[0-9]{2})(?:-(?P<day>[0-9]{2}))?)?(?:T(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2})(?::(?P<second>[0-9]{2})(?:\.(?P<ms>[0-9]{3}))?)?(?P<zone>Z|[+-][0-9]{2}:[0-9]{2})?)?',text)
     if m is None or m['year']=='-000000' or m['hour'] is not None and m['day'] is None: fail('UNSUPPORTED_FEATURE','Date ISO form')
     year=int(m['year']);month=int(m['month'] or '1');day=int(m['day'] or '1');hour=int(m['hour'] or '0');minute=int(m['minute'] or '0');second=int(m['second'] or '0');ms=int(m['ms'] or '0')
     leap=year%4==0 and (year%100!=0 or year%400==0)
@@ -73,5 +73,9 @@ def extended_date_iso_millis(text):
     y=year-(month<=2);era=y//400;yoe=y-era*400;mp=month+(-3 if month>2 else 9)
     days=era*146097+yoe*365+yoe//4-yoe//100+(153*mp+2)//5+day-1-719468
     result=((days*24+hour)*60+minute-offset)*60000+second*1000+ms
+    if m['hour'] is not None and zone is None:
+        if local_to_utc is None: fail('UNSUPPORTED_FEATURE','Date local ISO requires an authorized timezone adapter')
+        if not -(1<<63)<=result<(1<<63): fail('UNSUPPORTED_FEATURE','Date local ISO outside adapter range')
+        result=local_to_utc(result)
     if abs(result)>8640000000000000: fail('UNSUPPORTED_FEATURE','Date ISO TimeClip')
     return result
