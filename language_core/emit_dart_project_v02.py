@@ -17,6 +17,10 @@ def emit_dart_project(collection):
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={}
+    from .effects_v02 import project_effect_manifests
+    _,effect_union=project_effect_manifests(collection)
+    effect_manifest=effect_union if effect_union['effects'] else None
+    if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','Dart effect initializer requires private lifecycle entries')
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix;klass='Program_'+suffix
@@ -26,7 +30,7 @@ def emit_dart_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_dart(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=True);marker='class Program { late Heap _heap;'
+            source=emit_dart(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=True);marker='class Program { late Heap _heap;'
             if source.count(marker)!=1: fail('INVALID_PROGRAM','Dart emitter layout')
             head,tail=source.split(marker,1)
             if prefix is None: prefix=head
@@ -118,11 +122,16 @@ def emit_dart_project(collection):
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
-        startup.append('  { final result='+call+'(p); if(result["kind"]!="return") { final value=result["value"]; if(value is PException) throw VMThrow.object(value); throw VMThrow(value as String); } }')
+        bindings=',effectArtifacts,effectAdapters,effectPermissions' if effect_manifest is not None else ''
+        startup.append('  { final result='+call+'(p'+bindings+'); if(result["kind"]!="return") { final value=result["value"]; if(value is PException) throw VMThrow.object(value); throw VMThrow(value as String); } }')
     if startup: prefix=prefix.replace('ProjectState(Map<String,Object?> initial)', 'ProjectState._(Map<String,Object?> initial)',1)
     constructor='ProjectState._' if startup else 'ProjectState'
     private_globals=[d['name'] for d in manifest['globals'] if internal_entries and d['name'].startswith(('script::lexical::','script::lexical-init::'))]
     init='\nProjectState newInitializedProject([void Function(ProjectState)? realmSetup]) { final p='+constructor+'({'+', '.join(values)+'}); realmSetup?.call(p);\n'+'\n'.join(startup)+'\n  return p; }\n'
+    if effect_manifest is not None and startup:
+        init='\nProjectState newInitializedProjectWithEffects(Map<String,List<int>> effectArtifacts,Map<String,Object? Function(List<Object?>)> effectAdapters,Set<String> effectPermissions,[void Function(ProjectState)? realmSetup]) { _bindEffects(effectArtifacts,effectAdapters,effectPermissions); final p='+constructor+'({'+', '.join(values)+'}); realmSetup?.call(p);\n'+'\n'.join(startup)+'\n  return p; }\n'
     init=init.replace(' realmSetup?.call(p);', ' p._restrictGlobals(<String>{'+', '.join(dart(name) for name in private_globals)+'}); realmSetup?.call(p);',1)
     if guard_lifecycle: init=init.replace(' realmSetup?.call(p);',' p.initializationState=1; try { realmSetup?.call(p);',1).replace('  return p; }','  p.initializationState=0; return p; } catch (_) { p.initializationState=2; rethrow; } }',1)
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    if effect_manifest is not None: result['effectManifest']=effect_manifest
+    return result

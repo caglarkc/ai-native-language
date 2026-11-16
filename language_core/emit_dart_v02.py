@@ -8,12 +8,23 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False):
+def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _allow_extra_effects=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
-        validate_effect_manifest(program,effect_manifest)
+        if _allow_extra_effects:
+            if not isinstance(effect_manifest,dict) or not isinstance(effect_manifest.get('effects'),list): fail('INVALID_FORMAT','effect manifest')
+            used=set();pending=[program['instructions']]
+            while pending:
+                node=pending.pop()
+                if isinstance(node,dict):
+                    if node.get('op')=='effectCall': used.add(node['symbol'])
+                    pending.extend(node.values())
+                elif isinstance(node,list): pending.extend(node)
+            selected={'format':effect_manifest.get('format'),'effects':[item for item in effect_manifest['effects'] if isinstance(item,dict) and item.get('symbol') in used]}
+            validate_effect_manifest(program,selected)
+        else: validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
@@ -553,7 +564,8 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         lines.append('Map<String,Object? Function(List<Object?>)> _bindEffects(Map<String,List<int>> artifacts,Map<String,Object? Function(List<Object?>)> adapters,Set<String> permissions) { if(artifacts.length!='+str(len(effect_manifest['effects']))+' || adapters.length!='+str(len(effect_manifest['effects']))+') throw ArgumentError("invalid effect bindings"); final out=<String,Object? Function(List<Object?>)>{};')
         for effect in effect_manifest['effects']:
             symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
-            lines.append('  { if(!permissions.contains('+permission+')) throw ArgumentError("effect permission denied"); final bytes=artifacts['+symbol+']; if(bytes==null || bytes.any((v)=>v<0 || v>255) || crypto.sha256.convert(bytes).toString()!='+digest+') throw ArgumentError("adapter integrity failure"); final adapter=adapters['+symbol+']; if(adapter==null) throw ArgumentError("invalid adapter"); out['+symbol+']=adapter; }')
+            kinds='<String>['+', '.join(text(t['kind']) for t in effect['params'])+']'
+            lines.append('  { if(!permissions.contains('+permission+')) throw ArgumentError("effect permission denied"); final bytes=artifacts['+symbol+']; if(bytes==null || bytes.any((v)=>v<0 || v>255) || crypto.sha256.convert(bytes).toString()!='+digest+') throw ArgumentError("adapter integrity failure"); final adapter=adapters['+symbol+']; if(adapter==null) throw ArgumentError("invalid adapter"); final kinds='+kinds+'; out['+symbol+']=(args) { if(args.length!=kinds.length) throw ArgumentError("invalid effect arguments"); return adapter(List<Object?>.unmodifiable(List.generate(args.length,(i)=>_effectValue(args[i],kinds[i])))); }; }')
         lines.extend(['  return Map.unmodifiable(out);', '}'])
     collection_tags=', '.join(text(repr(Type(container,nullable=nullable,element=Type(kind))))+': <Object>['+text(container)+','+text(kind)+','+str(nullable).lower()+']' for container,kinds in (('array',('bool','i32','i64','bigint','f64','dynamic')),('dict',('bool','i32','i64','bigint','f64','unicode','dynamic'))) for kind in kinds for nullable in (False,True))
     lines.append('final Map<String,List<Object>> _dynamicCollectionTags=<String,List<Object>>{'+collection_tags+'};')
