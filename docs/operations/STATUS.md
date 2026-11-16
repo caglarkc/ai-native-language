@@ -2641,3 +2641,5 @@ Swift now emits dynamic-receiver functions with strict primitive retention and s
 C/C++ now emit dynamic-receiver functions with strict primitive retention and supported sloppy primitive boxing; sloppy nullish global this rejects. A strict `Reflect.get` example with an i32 receiver returned true in C; C++ compiled and AMD64 assembly generated but was not run. Try regions containing this operation explicitly reject; Symbol boxing and broad validation remain open.
 
 Kotlin and C# now emit dynamic-receiver functions with strict primitive retention and supported sloppy primitive boxing; sloppy nullish global this rejects. Example source generated, but local compilers were unavailable, so parsing and execution remain unverified. Symbol boxing and broad validation remain open.
+
+Lua, R and PHP now emit dynamic-receiver functions with strict primitive retention and supported sloppy primitive boxing; sloppy nullish global this rejects. Example source generated, but local runtimes were unavailable, so parsing, shared dispatch and execution remain unverified. Symbol boxing and broad validation remain open.
