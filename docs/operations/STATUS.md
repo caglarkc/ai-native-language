@@ -4498,3 +4498,5 @@ PHP source now generates Date prototype own-string order and modeled deletion/re
 Lua source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; Lua parsing, local-variable limits and runtime execution remain unverified, and unmodeled descriptor access stays guarded.
 
 R source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; R parsing/runtime verification remains outstanding, and unmodeled descriptor access stays guarded.
+
+C/C++ generated heaps now synthesize Date prototype own string names and track modeled deletion/reinsertion ordering with project-owned memory. Generated C and C++ runtimes compiled and passed basic initial-name and delete/reinsert smokes. The enumeration allocates synthetic name data within the context for each iterator, so allocation behavior remains a limitation. AMD64 lowering reuses C but this feature has not been checked in assembly; unmodeled descriptors remain guarded.
