@@ -4042,3 +4042,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby, Dart and Swift source generation now lowers default-hint `jsToPrimitive` and bounded primitive string conversion for experimental JavaScript addition. Ruby and Dart ran an object-to-text plus integer case; Swift source parsed, but its BigInt module is unavailable for type checking. Number string formatting remains restricted to the common subset, and broader callback/target behavior is unverified.
 
 - Kotlin and C# now generate default-hint `jsToPrimitive` and bounded primitive string conversion for experimental JavaScript addition. One C# output passed syntax parsing and Kotlin source generated; compilers and runtimes are unavailable, so type checking, callbacks, Number formatting and execution remain unverified.
+
+- Rust now generates default-hint `jsToPrimitive` and bounded primitive string conversion for experimental JavaScript addition. A generated source passed syntax parsing; Rust compiler/type checks, execution, callback lifetime and Number formatting beyond the bounded common subset remain unverified.
