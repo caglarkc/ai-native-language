@@ -467,6 +467,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if assignment.get('type')!='AssignmentExpression' or assignment.get('operator')!='=': fail('UNSUPPORTED_FEATURE','JavaScript callable setter body')
                                 if target.get('type')=='Identifier' and target.get('name') in local and local[target['name']][1].startswith('cell:'):
                                     cell,cell_kind=local[target['name']];value,vt=expression(assignment['right'],body,local,depth+1)
+                                    if cell_kind=='cell:dynamic': value=dynamic_value(value,vt,body);vt='dynamic'
                                     if vt!=cell_kind[5:]: fail('UNSUPPORTED_FEATURE','JavaScript captured variable type change')
                                     zero=ident();value=array_box(value,vt,body);body.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'returnUnit'}])
                                 else:
