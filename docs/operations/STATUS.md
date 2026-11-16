@@ -4844,3 +4844,5 @@ Java now supports `jsFunctionNewVariadic`, retaining actual argument values in t
 Ruby now supports `jsFunctionNewVariadic` by allocating the actual-argument array in the active heap at invocation. Three narrow generated Ruby programs passed for rest length, fixed plus rest and captured rest. Shared callback lifetime, host integration, resource behavior and broad conformance remain unverified.
 
 Dart now supports `jsFunctionNewVariadic`, allocating actual arguments on the callback's owning heap and retaining the shared graph dispatch path. Three narrow generated Dart programs passed for rest length, fixed plus rest and captured rest. Cross-entry lifetime, shared-project dispatch, host input and resource boundaries remain unverified.
+
+Swift source now emits `jsFunctionNewVariadic`, retaining weak heap/project lifetime and the callback graph check while allocating the actual-argument array on invocation. A generated rest example passed `swiftc -parse`; type checking, execution, BigInt-linked profiles, shared lifetime and runtime behavior remain unverified.
