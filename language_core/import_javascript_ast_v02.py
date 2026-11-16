@@ -762,7 +762,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 for i in range(len(names)):
                                     index=ident();prologue.append({'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)});indices.append(index)
                                 def save_nested(_name,item,index): nested_body.append({'op':'arrayStore','array':slot,'index':indices[index],'value':item})
-                                if nested_kind=='object': lower_nested_object(tree,value,nested_body,dict(local),names,[0,save_nested])
+                                if nested_kind=='object':
+                                    following=list(names)
+                                    for later,_,_ in elements[element_position+1:]:
+                                        if later is not None: following.extend(later[1] if isinstance(later,tuple) else [later])
+                                    lower_nested_object(tree,value,nested_body,dict(local),following,[0,save_nested])
                                 else:
                                     leaf=[0]
                                     def lower_inner_array(items,source,region,inner_scope,level=0):
