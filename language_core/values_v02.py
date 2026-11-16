@@ -832,8 +832,9 @@ class Heap:
         text=''.join(chr(x) for x in raw.units).strip('\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
         if not text: return 0
         if re.fullmatch(r'0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+',text):
-            if len(text[2:].lstrip('0'))>20: return float('inf')
-            return int(text,0)
+            if len(text[2:].lstrip('0'))>1024: fail('UNSUPPORTED_FEATURE','JavaScript array length numeric string limit')
+            try: return float(int(text,0))
+            except OverflowError: return float('inf')
         if re.fullmatch(r'[+-]?(?:Infinity|(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))',text): return float(text)
         return float('nan')
     def js_array_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable,*,soft=False):
