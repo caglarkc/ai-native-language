@@ -3418,3 +3418,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Go JS null/undefined dynamic host fabrikaları bağımsız üretimde de erişilebilir; null echo temel Go çalışmasında geçti. Başka dynamic aggregate ve kapsamlı doğrulama açık.
 
 - Go/Kotlin/C# dynamic handle etiketi null ve undefined ayrımını görünür kılar; Kotlin/C# scalar okuması dizileri kopyalar ve heap nesnelerini opaque tutar. Swift bağımsız scalar sonuç erişimi eklendi; Swift null/undefined ayrımı ve Go etiket ayrımı temel çalışmada geçti. Kotlin/C# derlemesi doğrulanmadı.
+
+- Java ortak proje dynamic değerleri için scalar/dynamic türde array ve dictionary handle sarma/açma, nullable etiketler ve heap sahipliği eklendi; dynamic koleksiyonlar başka dynamic koleksiyonlara yerleştirilebilir. Temel JDK kontrolünde generic P dynamic giriş echo, nested array/dictionary, foreign heap ve yanlış etiket reddi geçti. JS kaynak dynamic girişi doğal P array/dict değerlerini hâlâ JS-kind sınırında reddeder; döngüsel grafikler, tüm container türleri, diğer hedefler ve kapsamlı ömür doğrulaması açık.
