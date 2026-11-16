@@ -434,7 +434,12 @@ class Heap:
             for method in ('call','apply'):
                 function=JSBuiltinPlaceholder('Function.prototype.'+method,self._heap_id)
                 self._js_builtin_functions[function.name]=function
-                self.js_object_define_data_descriptor(backing,Text.from_string(method),DynamicValue(Type('jsfunction'),function),True,False,True)
+                method_value=DynamicValue(Type('jsfunction'),function); method_backing=self.js_object_new()
+                self._js_function_backings[function]=method_backing; self._js_function_backing_values[method_backing]=method_value
+                self.js_object_set_prototype(method_backing,value)
+                self.js_object_define_data_descriptor(method_backing,Text.from_string('length'),DynamicValue(Type('i32'),1 if method=='call' else 2),False,False,True)
+                self.js_object_define_data_descriptor(method_backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string(method)),False,False,True)
+                self.js_object_define_data_descriptor(backing,Text.from_string(method),method_value,True,False,True)
             self._js_object(backing)['intrinsic']='Function'; self._js_function_prototype=value
         return self._js_function_prototype
     def js_function_new_object(self,arity,callback,captures,this_mode,name,constructible):
