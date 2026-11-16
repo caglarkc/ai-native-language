@@ -642,6 +642,8 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             lines.append('    { let symbol='+symbol+'; if !permissions.contains(&'+permission+') { return Err("INVALID_EFFECT_BINDING".into()) }; let bytes=artifacts.get(&symbol).ok_or("INVALID_EFFECT_BINDING")?; if format!("{:x}",sha2::Sha256::digest(bytes))!='+digest+' { return Err("INVALID_EFFECT_BINDING".into()) }; let adapter=adapters.get(&symbol).cloned().ok_or("INVALID_EFFECT_BINDING")?; out.insert(symbol,adapter); }')
         lines.extend(['    Ok(out)','}'])
         if global_manifest is not None: lines.append('struct _EffectGuard { heap:Rc<RefCell<Heap>>, previous:Option<std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>> } impl Drop for _EffectGuard { fn drop(&mut self) { if let Some(previous)=self.previous.take() { self.heap.borrow_mut().effects=previous; } } }')
+    if global_manifest is not None:
+        lines.append('struct _GraphGuard { heap:Rc<RefCell<Heap>>, previous:Option<String> } impl Drop for _GraphGuard { fn drop(&mut self) { self.heap.borrow_mut().callback_graph=self.previous.take(); } }')
     collection_cases=' '.join('if tag=='+rust_string(repr(Type(container,nullable=nullable,element=Type(kind))))+'.as_str() { return Some(("'+container+'","'+kind+'",'+str(nullable).lower()+')) }' for container,kinds in (('array',('bool','i32','i64','f64','dynamic')),('dict',('bool','i32','i64','f64','unicode','dynamic'))) for kind in kinds for nullable in (False,True))
     lines.append('fn _dynamic_collection_spec(tag:&str)->Option<(&\'static str,&\'static str,bool)> { '+collection_cases+' None }')
     lines.append('fn _owned_dynamic_collection(heap:&Heap,d:&Dynamic)->bool { let (container,kind,nullable)=match _dynamic_collection_spec(&d.tag) { Some(x)=>x, None=>return false }; match (&d.value,container) { (Value::Array(None),"array") | (Value::Dict(None),"dict") => nullable, (Value::Array(Some(a)),"array") => heap.arrays.iter().any(|x| Rc::ptr_eq(x,a)) && a.borrow().kind==kind, (Value::Dict(Some(dct)),"dict") => heap.dictionaries.iter().any(|x| Rc::ptr_eq(x,dct)) && dct.borrow().kind==kind, _=>false } }')
@@ -795,8 +797,8 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if _owned_aggregate:
         roots=[v(op['id'])+'.map(|h| h.value.clone())' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         claim=' if let Err(e)=heap.borrow_mut().claim_owned(vec!['+', '.join(roots)+']) { return Outcome {result:Err(e),events:vec![]} };'
-    graph_enter=' let previous_graph=heap.borrow_mut().callback_graph.replace('+rust_string(graph_id)+');' if global_manifest is not None else ''
-    graph_exit=' heap.borrow_mut().callback_graph=previous_graph;' if global_manifest is not None else ''
+    graph_enter=' let previous_graph=heap.borrow_mut().callback_graph.replace('+rust_string(graph_id)+'); let graph_guard=_GraphGuard { heap:heap.clone(),previous:previous_graph };' if global_manifest is not None else ''
+    graph_exit=' drop(graph_guard);' if global_manifest is not None else ''
     lines.append('pub fn run('+', '.join(args)+') -> Outcome { '+heap_init+bind+claim+graph_enter+' let result=_execute(&heap'+(' , '+values if values else '')+');'+graph_exit+' let events='+events+'; Outcome { result, events } }')
     if has_exception:
         at=next(i for i,x in enumerate(lines) if x.startswith('use std::rc::Rc;'))+2
