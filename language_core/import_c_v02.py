@@ -775,6 +775,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if kind=='IfStmt' and len(children) in (2,3):
                 return {'kind':'if','condition':children[0],'then':cfg_record(children[1],depth+1),'else':cfg_record(children[2],depth+1) if len(children)==3 else {'kind':'sequence','items':[]}}
             if kind=='WhileStmt' and len(children)==2: return {'kind':'loop','condition':children[0],'body':cfg_record(children[1],depth+1)}
+            if kind=='DoStmt' and len(children)==2: return {'kind':'loop','condition':children[1],'body':cfg_record(children[0],depth+1),'postTest':True}
             if kind=='ForStmt' and len(children)==5 and not children[1]:
                 init,_,test,post,body_node=children
                 prefix=[] if not init else [cfg_record(init,depth+1)]
@@ -940,7 +941,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         pending=[body];has_loop=False
         while pending:
             item=pending.pop()
-            if item.get('kind') in ('WhileStmt','ForStmt'): has_loop=True;break
+            if item.get('kind') in ('WhileStmt','DoStmt','ForStmt'): has_loop=True;break
             pending.extend(item.get('inner',[]))
         lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop or len(body.get('inner',[]))!=1 or returns=='unit' else statement(body)
         if returns=='unit': lowered.append({'op':'returnUnit'})
