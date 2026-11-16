@@ -4636,3 +4636,5 @@ C# source now generates generic Date.prototype.toJSON conversion and dynamic met
 Rust source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch, with heap borrows scoped around lookup. Only source generation was checked; rustc, borrow checking, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
 
 PHP source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch. Only source generation was checked; parsing, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
+
+Lua source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch. Only source generation was checked; parsing, local-variable limits, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
