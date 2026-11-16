@@ -1047,6 +1047,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     {'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},
                     {'id':no,'params':[],'body':no_body,'term':{'kind':'yield','value':no_value}}]
             blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':descriptor(yes_type),'entry':entry,'args':[],'blocks':blocks});return out,yes_type
+        if language=='kotlin' and kind=='infix_expression':
+            parts=children(node)
+            if len(parts)!=3 or parts[1]['type']!='identifier' or text(parts[1]) not in ('and','or','xor'): fail('UNSUPPORTED_FEATURE','Kotlin infix operator')
+            left,lt=expression(parts[0],region,scope,depth+1);right,rt=expression(parts[2],region,scope,depth+1)
+            if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin bitwise operands')
+            return bit_binary(region,ident,left,right,lt,text(parts[1])),lt
         if kind=='binary_expression':
             left_node=field(node,'left');right_node=field(node,'right')
             operator=raw[left_node['end']:right_node['start']].decode('utf-8').strip()
@@ -1182,6 +1188,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             left,lt=expression(receiver,region,scope,depth+1);right,rt=expression(arguments[0],region,scope,depth+1)
             if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Rust intrinsic type')
             out=ident();region.append({'op':operations[name],'id':out,'left':left,'right':right});return out,lt
+        if language=='kotlin' and kind=='call_expression':
+            parts=children(node)
+            if len(parts)==2 and parts[0]['type']=='navigation_expression' and parts[1]['type']=='value_arguments':
+                member=children(parts[0]);arguments=children(parts[1])
+                if len(member)==2 and member[1]['type']=='identifier' and text(member[1])=='inv' and not arguments:
+                    value,t=expression(member[0],region,scope,depth+1)
+                    if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin bitwise operand')
+                    return bit_not(region,ident,value,t),t
         call_types={'csharp':'invocation_expression','kotlin':'call_expression','rust':'call_expression','php':'function_call_expression','lua':'function_call'}
         if kind==call_types[language]:
             if language=='lua':
