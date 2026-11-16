@@ -2609,3 +2609,5 @@ Go now emits function-identity-aware accessor updates, explicit undefined getter
 Ruby now emits function-identity-aware accessor updates, explicit undefined getter/setter removal, and ordered dynamic descriptor-object conversion. Small reused-function and dynamic data descriptor examples returned true. Primitive receivers, other targets and broad validation remain open.
 
 Dart now emits function-identity-aware accessor updates, explicit undefined getter/setter removal, and ordered dynamic descriptor-object conversion. Small reused-function and dynamic data descriptor examples returned true. Primitive receivers, other targets and broad validation remain open.
+
+Swift now emits function-identity-aware accessor updates, explicit undefined getter/setter removal, and ordered dynamic descriptor-object conversion. Small reused-function and dynamic data descriptor examples returned true. Primitive receivers, other targets and broad validation remain open.
