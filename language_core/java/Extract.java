@@ -43,6 +43,7 @@ class Extract {
   static Object initializer(TreePath path, Element currentClass, int depth) {
     if(depth>64) throw new IllegalArgumentException("initializer depth");
     Tree t=path.getLeaf(); String resultType=trees.getTypeMirror(path).toString();
+    if(resultType.equals("double")) throw new IllegalArgumentException("floating static initializer");
     if(t instanceof LiteralTree literal && (literal.getValue() instanceof Number || literal.getValue() instanceof Boolean)) return literal.getValue();
     if(t instanceof IdentifierTree) {
       Element target=trees.getElement(path);
@@ -116,7 +117,7 @@ class Extract {
       if(!extended || ++dimensions>4) return false;
       t=t.substring(0,t.length()-2);
     }
-    if(Set.of("int","long","boolean").contains(t) || extended && t.equals("void")) return true;
+    if(Set.of("int","long","boolean").contains(t) || extended && (t.equals("void") || t.equals("double"))) return true;
     return extended && (t.equals("java.lang.String") || nestedClasses.containsKey(t));
   }
   static String type(TreePath path) {
@@ -124,9 +125,9 @@ class Extract {
     if(!supportedType(t) && !(extended && t.equals("char") && path.getLeaf() instanceof MethodInvocationTree)) throw new IllegalArgumentException("unsupported type");
     return t;
   }
-  static boolean exactOrWiden(TreePath value,String target) { String actual=type(value); return actual.equals(target) || actual.equals("int") && target.equals("long"); }
+  static boolean exactOrWiden(TreePath value,String target) { String actual=type(value); return actual.equals(target) || actual.equals("int") && target.equals("long") || extended && target.equals("double") && Set.of("int","long").contains(actual); }
   static boolean sameOrSubclass(TreePath value,String target) {
-    String actual=type(value);if(actual.equals(target) || actual.equals("int") && target.equals("long")) return true;
+    String actual=type(value);if(actual.equals(target) || actual.equals("int") && target.equals("long") || extended && target.equals("double") && Set.of("int","long").contains(actual)) return true;
     ClassTree targetClass=nestedClasses.get(target);
     return targetClass!=null && nestedClasses.containsKey(actual) && javaTypes.isSubtype(trees.getTypeMirror(value),trees.getTypeMirror(nestedPaths.get(targetClass)));
   }
@@ -168,7 +169,7 @@ class Extract {
     if(t instanceof ParenthesizedTree p) return expression(new TreePath(path,p.getExpression()),depth+1);
     if(extended && t instanceof TypeCastTree cast && ty.equals("int")) { TreePath operand=new TreePath(path,cast.getExpression()); if(type(operand).equals("int")) return expression(operand,depth+1); if(type(operand).equals("long")) return "{\"kind\":\"narrow\",\"type\":\"int\",\"value\":"+expression(operand,depth+1)+"}"; throw new IllegalArgumentException("numeric cast"); }
     if(t instanceof LiteralTree l) {
-      Object v=l.getValue(); if(!(v instanceof Integer || v instanceof Long || v instanceof Boolean || (extended && v instanceof String))) throw new IllegalArgumentException("literal");
+      Object v=l.getValue(); if(!(v instanceof Integer || v instanceof Long || v instanceof Boolean || (extended && (v instanceof String || v instanceof Double)))) throw new IllegalArgumentException("literal");
       return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(v.toString())+"}";
     }
     if(extended && t instanceof UnaryTree u && u.getKind()==Tree.Kind.BITWISE_COMPLEMENT && Set.of("int","long").contains(ty)) {
@@ -180,6 +181,7 @@ class Extract {
     if(extended && t instanceof BinaryTree b && (t.getKind()==Tree.Kind.CONDITIONAL_AND || t.getKind()==Tree.Kind.CONDITIONAL_OR)) {
       return "{\"kind\":\"logical\",\"type\":\"boolean\",\"operator\":"+q(t.getKind()==Tree.Kind.CONDITIONAL_AND ? "and" : "or")+",\"left\":"+expression(new TreePath(path,b.getLeftOperand()),depth+1)+",\"right\":"+expression(new TreePath(path,b.getRightOperand()),depth+1)+"}";
     }
+    if(extended && t instanceof UnaryTree u && ty.equals("double") && (u.getKind()==Tree.Kind.UNARY_MINUS || u.getKind()==Tree.Kind.UNARY_PLUS)) { return "{\"kind\":\"floatUnary\",\"type\":\"double\",\"negative\":"+(u.getKind()==Tree.Kind.UNARY_MINUS)+",\"value\":"+expression(new TreePath(path,u.getExpression()),depth+1)+"}"; }
     if(t instanceof UnaryTree u && u.getKind()==Tree.Kind.UNARY_MINUS && u.getExpression() instanceof LiteralTree l && l.getValue() instanceof Number n) {
       long v=-n.longValue(); return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(Long.toString(v))+"}";
     }
@@ -250,10 +252,10 @@ class Extract {
       return "{\"kind\":\"parameter\",\"type\":"+q(ty)+",\"name\":"+q(e.getSimpleName().toString())+"}";
     }
     if(t instanceof BinaryTree b) {
-      String op=switch(t.getKind()) {case PLUS -> "add"; case MINUS -> "sub"; case MULTIPLY -> "mul"; case DIVIDE -> "div"; case EQUAL_TO -> "eq"; case LESS_THAN -> "lt"; case AND -> "bitAnd"; case OR -> "bitOr"; case XOR -> "bitXor"; case LEFT_SHIFT -> "shiftLeft"; case RIGHT_SHIFT -> "shiftRight"; case UNSIGNED_RIGHT_SHIFT -> "shiftUnsignedRight"; default -> throw new IllegalArgumentException("binary operator");};
+      String op=switch(t.getKind()) {case PLUS -> "add"; case MINUS -> "sub"; case MULTIPLY -> "mul"; case DIVIDE -> "div"; case EQUAL_TO -> "eq"; case NOT_EQUAL_TO -> "ne"; case LESS_THAN -> "lt"; case LESS_THAN_EQUAL -> "le"; case GREATER_THAN -> "gt"; case GREATER_THAN_EQUAL -> "ge"; case AND -> "bitAnd"; case OR -> "bitOr"; case XOR -> "bitXor"; case LEFT_SHIFT -> "shiftLeft"; case RIGHT_SHIFT -> "shiftRight"; case UNSIGNED_RIGHT_SHIFT -> "shiftUnsignedRight"; default -> throw new IllegalArgumentException("binary operator");};
       TreePath lp=new TreePath(path,b.getLeftOperand()), rp=new TreePath(path,b.getRightOperand());
       if((op.startsWith("bit") || op.startsWith("shift")) && (!extended || !Set.of("int","long").contains(ty))) throw new IllegalArgumentException("bitwise operand type");
-      if(!type(lp).equals(type(rp)) && !(Set.of("int","long").contains(type(lp)) && Set.of("int","long").contains(type(rp))) && !(ty.equals("java.lang.String") && op.equals("add") && Set.of("java.lang.String","int","long","boolean").contains(type(lp)) && Set.of("java.lang.String","int","long","boolean").contains(type(rp)))) throw new IllegalArgumentException("implicit numeric promotion");
+      if(!type(lp).equals(type(rp)) && !(Set.of("int","long","double").contains(type(lp)) && Set.of("int","long","double").contains(type(rp))) && !(ty.equals("java.lang.String") && op.equals("add") && Set.of("java.lang.String","int","long","boolean").contains(type(lp)) && Set.of("java.lang.String","int","long","boolean").contains(type(rp)))) throw new IllegalArgumentException("implicit numeric promotion");
       if(type(lp).equals("java.lang.String") && !op.equals("add")) throw new IllegalArgumentException("string identity operator");
       return "{\"kind\":\"binary\",\"type\":"+q(ty)+",\"op\":"+q(op)+",\"left\":"+expression(lp,depth+1)+",\"right\":"+expression(rp,depth+1)+"}";
     }
