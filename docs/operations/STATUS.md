@@ -2995,3 +2995,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust runtime source now contains extensibility state and property/receiver/prototype checks for the modeled object subset. The generated shared-project example remains explicitly rejected by the existing callback/throw guard; Rust compilation and comprehensive behavior remain unverified.
 
 - P and JavaScript runtime now support a bounded Reflect.apply array-like object path, preserving length and indexed property read order and receiver invocation. Object/string length coercion and callable argument-list objects are explicitly unsupported; other target runtimes retain explicit unsupported behavior. One zero-argument shared-project P/Node smoke passed; broader verification is deferred.
+
+- Java and Go emitted runtimes now implement the same bounded Reflect.apply array-like path; one zero-argument shared-project smoke passed on each. Function argument-list objects and object/string length conversion remain unsupported; comprehensive verification is deferred.
