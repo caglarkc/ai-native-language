@@ -402,6 +402,12 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 if depth>64: fail('RESOURCE_LIMIT','Java CFG depth')
                 kind=node['kind']
                 if kind=='sequence': return {'kind':'sequence','items':[cfg_record(x,depth+1) for x in node['items']]}
+                if kind=='switch':
+                    name='@switch_'+ident();selector=node['selector'];cases=[]
+                    for case in node['cases']:
+                        test=case['test'];condition=None if test is None else {'kind':'binary','type':'boolean','op':'eq','left':{'kind':'parameter','name':name,'type':selector['type']},'right':test}
+                        cases.append({'condition':condition,'body':cfg_record(case['body'],depth+1)})
+                    return {'kind':'sequence','items':[{'kind':'local','synthetic':'switchInit','name':name,'source':selector},{'kind':'switch','cases':cases,'dropNames':[name]}]}
                 if kind=='if': return {'kind':'if','condition':node['condition'],'then':cfg_record(node['then'],depth+1),'else':cfg_record(node['else'],depth+1)}
                 if kind=='loop': return {'kind':'loop','condition':node['condition'],'body':cfg_record(node['body'],depth+1),'post':cfg_record(node.get('post',{'kind':'sequence','items':[]}),depth+1),'postTest':node.get('postTest',False)}
                 if kind=='try': return {'kind':'try','stateful':node.get('stateful',False),'body':cfg_record(node['body'],depth+1),'handlers':[{'type':entry['type'],'body':cfg_record(entry['body'],depth+1)} for entry in node['handlers']],'finally':cfg_record(node['finally'],depth+1)}
@@ -420,6 +426,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 fail('UNSUPPORTED_FEATURE','Java CFG statement')
             def cfg_leaf(node,local,depth):
                 source=node['source']
+                if node.get('synthetic')=='switchInit':
+                    region=[];value,t=expression(source,region,local,depth);local[node['name']]=(value,t);return region
                 if source['kind']=='assign':
                     name=source['name']
                     if name not in local: fail('UNRESOLVED_BINDING','Java CFG local assignment')

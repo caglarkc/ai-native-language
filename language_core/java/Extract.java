@@ -362,6 +362,7 @@ class Extract {
       @Override public Boolean visitDoWhileLoop(DoWhileLoopTree n,Void p) { return true; }
       @Override public Boolean visitForLoop(ForLoopTree n,Void p) { return true; }
       @Override public Boolean visitLabeledStatement(LabeledStatementTree n,Void p) { return true; }
+      @Override public Boolean visitSwitch(SwitchTree n,Void p) { return true; }
     }.scan(tree,null);
     return Boolean.TRUE.equals(found);
   }
@@ -410,6 +411,26 @@ class Extract {
     if(t instanceof LabeledStatementTree labeled) {
       StatementTree body=labeled.getStatement();
       return "{\"kind\":\"label\",\"label\":"+q(labeled.getLabel().toString())+",\"loop\":"+(body instanceof WhileLoopTree || body instanceof DoWhileLoopTree || body instanceof ForLoopTree)+",\"body\":"+cfgStatement(new TreePath(path,body),returns,depth+1)+"}";
+    }
+    if(t instanceof SwitchTree sw) {
+      TreePath selector=new TreePath(path,sw.getExpression());if(!type(selector).equals("int")) throw new IllegalArgumentException("CFG switch selector type");
+      StringJoiner cases=new StringJoiner(",","[","]");
+      for(CaseTree branch:sw.getCases()) {
+        if(branch.getCaseKind()!=CaseTree.CaseKind.STATEMENT || branch.getStatements()==null) throw new IllegalArgumentException("CFG switch rule");
+        TreePath bp=new TreePath(path,branch);StringJoiner statements=new StringJoiner(",","[","]");
+        for(StatementTree part:branch.getStatements()) {
+          Boolean declares=new TreeScanner<Boolean,Void>() { @Override public Boolean reduce(Boolean a,Boolean b) { return Boolean.TRUE.equals(a)||Boolean.TRUE.equals(b); } @Override public Boolean visitVariable(VariableTree n,Void p) { return true; } }.scan(part,null);
+          if(Boolean.TRUE.equals(declares)) throw new IllegalArgumentException("CFG switch local declaration");
+          statements.add(cfgStatement(new TreePath(bp,part),returns,depth+1));
+        }
+        String body="{\"kind\":\"sequence\",\"items\":"+statements+"}";List<? extends ExpressionTree> labels=branch.getExpressions();
+        if(labels.isEmpty()) cases.add("{\"test\":null,\"body\":"+body+"}");
+        else for(int i=0;i<labels.size();i++) {
+          TreePath lp=new TreePath(bp,labels.get(i));if(!type(lp).equals("int")) throw new IllegalArgumentException("CFG switch case type");
+          cases.add("{\"test\":"+expression(lp,0)+",\"body\":"+(i+1==labels.size()?body:"{\"kind\":\"sequence\",\"items\":[]}")+"}");
+        }
+      }
+      return "{\"kind\":\"switch\",\"selector\":"+expression(selector,0)+",\"cases\":"+cases+"}";
     }
     if(t instanceof IfTree branch) {
       TreePath test=new TreePath(path,branch.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");
