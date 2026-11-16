@@ -4080,3 +4080,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - PHP target source now generates exact-rational shortest-decimal Number formatting using GMP and binary64 round-trip checks, with a 64-bit integer-width guard. Generated PHP passed syntax parsing; PHP runtime/GMP were unavailable, so candidate conversion behavior, numeric rounding, uncommon ties and execution remain unverified.
 
 - R target source now generates GMP exact-rational shortest-decimal Number formatting, with a decimal-locale guard and canonical handling of R missing/NaN representations. R source generation succeeded; R/GMP runtime and parser are unavailable, so syntax, parsing/rounding environment, rare ties and execution remain unverified.
+
+- Lua target source now generates a shortest-round-trip Number formatter by testing one through 17 significant decimal digits and applying JavaScript display thresholds, with explicit decimal-locale and observed rounding-mode guards. Generated Lua passed syntax parsing; Lua runtime is unavailable, and libc formatting/parser correctness, unusual ties, rounding-mode detection and execution remain unverified.
