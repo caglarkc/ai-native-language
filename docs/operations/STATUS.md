@@ -3336,3 +3336,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby and Dart now lazily provide function-object backing for modeled iterator builtins. A source example using `arr.values.call` with a string receiver returned true in each; other intrinsic functions, mutation, descriptors and shared host lifetime remain unverified.
 
 - Swift and C-family targets now lazily provide function-object backing for modeled iterator builtins. A source example using `arr.values.call` with a string receiver compiled and returned true in Swift/C; C++/AMD64 execution, mutation, descriptors and shared host lifetime remain unverified.
+
+- Kotlin and C# emit lazy function-object backing for modeled iterator builtins. Only source generation was checked; compilation, execution, descriptors and shared lifetime remain unverified.
