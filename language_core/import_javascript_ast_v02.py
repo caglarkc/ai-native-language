@@ -60,10 +60,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             elif isinstance(item,list): pending_date.extend((v,parent,key,grand) for v in item)
     if global_bindings is None: global_bindings={}
     if not isinstance(global_bindings,dict): fail('INVALID_FORMAT','JavaScript globals')
-    # Direct Date setters are allowed only in a sealed, standalone profile:
-    # no member mutation or external realm can replace the intrinsic method.
-    # Their arguments are literals, so property lookup has no observable gap
-    # before numeric conversion. General dynamic method dispatch remains open.
+    # Date setters in this sealed standalone profile cannot observe a replaced
+    # prototype method: member mutation, object literals and external realms
+    # are excluded. Numeric expressions evaluate left-to-right before mutation.
     has_date_setter=False
     if date_profile in ('locked-utc','locked-utc-clock'):
         pending_setter=[(tree,None,None)]
@@ -72,13 +71,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if isinstance(item,dict):
                 if item.get('type')=='MemberExpression' and not item.get('computed') and item.get('property',{}).get('name') in UTC_SETTERS:
                     has_date_setter=True
-                    recv=item.get('object',{})
-                    if not isinstance(parent,dict) or parent.get('type')!='CallExpression' or key!='callee' or parent.get('optional') or item.get('optional') or recv.get('type')!='NewExpression' or recv.get('callee',{}).get('name')!='Date': fail('UNSUPPORTED_FEATURE','Date setter requires direct fresh receiver')
+                    if not isinstance(parent,dict) or parent.get('type')!='CallExpression' or key!='callee' or parent.get('optional') or item.get('optional'): fail('UNSUPPORTED_FEATURE','Date setter requires direct method call')
                     args=parent.get('arguments',[])
                     if len(args)>UTC_SETTERS[item['property']['name']]: fail('UNSUPPORTED_FEATURE','Date setter extra arguments')
-                    for arg in args:
-                        number=arg.get('argument',{}) if arg.get('type')=='UnaryExpression' and arg.get('operator') in ('+','-') else arg
-                        if number.get('type')!='Literal' or type(number.get('value')) not in (int,float): fail('UNSUPPORTED_FEATURE','Date setter requires numeric literal arguments')
+                    if any(arg.get('type')=='SpreadElement' for arg in args): fail('UNSUPPORTED_FEATURE','Date setter spread arguments')
                 pending_setter.extend((v,item,k) for k,v in item.items())
             elif isinstance(item,list): pending_setter.extend((v,parent,key) for v in item)
     if has_date_setter:
@@ -88,6 +84,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             item=pending_setter.pop()
             if isinstance(item,dict):
                 kind=item.get('type')
+                if kind=='ObjectExpression': fail('UNSUPPORTED_FEATURE','Date setter profile excludes object literals')
                 if kind=='MemberExpression' and item.get('computed'): fail('UNSUPPORTED_FEATURE','Date setter profile excludes dynamic member access')
                 target=item.get('left') if kind=='AssignmentExpression' else item.get('argument') if kind in ('UpdateExpression','UnaryExpression') and (kind!='UnaryExpression' or item.get('operator')=='delete') else None
                 if isinstance(target,dict) and target.get('type')=='MemberExpression': fail('UNSUPPORTED_FEATURE','Date setter profile excludes member mutation')
@@ -860,7 +857,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     value,kind=expression(arg,region,scope,depth+1)
                     if kind=='i32':
                         converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value=converted
-                    elif kind!='f64': fail('UNSUPPORTED_FEATURE','Date setter numeric literal type')
+                    elif kind!='f64': fail('UNSUPPORTED_FEATURE','Date setter numeric argument type')
                     values.append(value)
                 out=ident();region.append({'op':'jsDateSetUTC','id':out,'object':receiver,'method':prop['name'],'args':values});return out,'f64'
             if date_profile in ('locked-utc','locked-utc-clock') and not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Date' and prop.get('type')=='Identifier' and prop.get('name')=='parse' and unshadowed_builtin('Date',scope):
