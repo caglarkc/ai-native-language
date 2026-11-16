@@ -4,7 +4,7 @@ import copy
 import hashlib
 import re
 import secrets
-from .bitwise_lower_v02 import bigint_shift_constant
+from .bitwise_lower_v02 import bigint_shift_constant, bit_not, bigint_bit_binary
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -330,6 +330,12 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             value,t=expr(node.operand,region,scope,depth+1)
             if t!='f64': fail('UNSUPPORTED_FEATURE','Python negation')
             result=ident();region.append({'op':'f64Neg','id':result,'value':value});return result,'f64'
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.Invert):
+            if integer_profile!='bigint': fail('UNSUPPORTED_FEATURE','Python arbitrary integer complement')
+            value,kind=expr(node.operand,region,scope,depth+1)
+            if kind=='bool': value=bool_as_integer(value,'bigint',region);kind='bigint'
+            if kind!='bigint': fail('UNSUPPORTED_FEATURE','Python complement operand')
+            return bit_not(region,ident,value,kind),kind
         if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.Not):
             value,t=expr(node.operand,region,scope,depth+1)
             value=truthy(value,t,region)
@@ -522,6 +528,18 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':negative,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'add','id':adjusted,'left':index,'right':length}],'term':{'kind':'yield','value':adjusted}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':index}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':normalized,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks})
             low=ident();valid=ident();invalid=ident();region.extend([{'op':'lt','id':low,'left':normalized,'right':zero},{'op':'if','condition':low,'then':index_error('string index out of range'),'else':[]},{'op':'lt','id':valid,'left':normalized,'right':length},{'op':'not','id':invalid,'value':valid},{'op':'if','condition':invalid,'then':index_error('string index out of range'),'else':[]}])
             result=ident();region.append({'op':'unicodeAt','id':result,'text':value,'index':normalized});return result,'unicode'
+        if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.BitAnd,ast.BitOr,ast.BitXor)):
+            if integer_profile!='bigint': fail('UNSUPPORTED_FEATURE','Python arbitrary integer bitwise')
+            left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
+            if lt==rt=='bool':
+                if isinstance(node.op,ast.BitXor):
+                    equal=ident();out=ident();region.extend([{'op':'eq','id':equal,'left':left,'right':right},{'op':'not','id':out,'value':equal}]);return out,'bool'
+                constant=ident();is_and=isinstance(node.op,ast.BitAnd);region.append({'op':'const','id':constant,'type':{'kind':'bool'},'value':not is_and})
+                entry,yes,no,out=(ident() for _ in range(4));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':right if is_and else constant}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':constant if is_and else right}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+            if lt=='bool': left=bool_as_integer(left,'bigint',region);lt='bigint'
+            if rt=='bool': right=bool_as_integer(right,'bigint',region);rt='bigint'
+            if lt!=rt or lt!='bigint': fail('UNSUPPORTED_FEATURE','Python bitwise operands')
+            return bigint_bit_binary(region,ident,left,right,{ast.BitAnd:'and',ast.BitOr:'or',ast.BitXor:'xor'}[type(node.op)]),'bigint'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.LShift,ast.RShift)):
             count=node.right.value if isinstance(node.right,ast.Constant) and type(node.right.value) is int else None
             if type(count) is not int or not 0<=count<=256 or integer_profile!='bigint': fail('UNSUPPORTED_FEATURE','Python bigint shift count')

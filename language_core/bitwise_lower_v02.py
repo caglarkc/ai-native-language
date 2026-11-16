@@ -3,7 +3,7 @@ from .codec import fail
 
 
 def bit_not(region, ident, value, kind):
-    if kind not in ('i32', 'i64'): fail('UNSUPPORTED_FEATURE', 'fixed-width bitwise type')
+    if kind not in ('i32', 'i64', 'bigint'): fail('UNSUPPORTED_FEATURE', 'bitwise complement type')
     minus=ident(); result=ident()
     region.extend([{'op':'const','id':minus,'type':{'kind':kind},'value':'-1'},
                    {'op':'sub','id':result,'left':minus,'right':value}])
@@ -93,3 +93,38 @@ def bigint_shift_constant(region, ident, value, count, mode):
                    'condition':[{'op':'lt','id':test,'left':zero,'right':remaining}],'test':test,
                    'body':[{'op':'mul' if mode=='left' else 'floorDiv','id':next_value,'left':cursor,'right':two},{'op':'sub','id':next_remaining,'left':remaining,'right':one}],
                    'next':[next_value,next_remaining]});return result
+
+
+def bigint_bit_binary(region, ident, left, right, operator):
+    """Bitwise operations on unbounded signed two's-complement integers."""
+    if operator not in ('and','or','xor'): fail('INVALID_PROGRAM','bigint bitwise operator')
+    def choose(body, condition, yes, no, typ):
+        entry,a,b,out=(ident() for _ in range(4))
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':a,'trueArgs':[],'falseTarget':b,'falseArgs':[]}},{'id':a,'params':[],'body':[],'term':{'kind':'yield','value':yes}},{'id':b,'params':[],'body':[],'term':{'kind':'yield','value':no}}]
+        blocks.sort(key=lambda block:block['id']);body.append({'op':'cfg','id':out,'type':{'kind':typ},'entry':entry,'args':[],'blocks':blocks});return out
+    def xor(body,a,b):
+        same,out=ident(),ident();body.extend([{'op':'eq','id':same,'left':a,'right':b},{'op':'not','id':out,'value':same}]);return out
+    def combine(body,a,b):
+        if operator=='and': return choose(body,a,b,false,'bool')
+        if operator=='or': return choose(body,a,true,b,'bool')
+        return xor(body,a,b)
+    zero,one,two,true,false=(ident() for _ in range(5));region.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'const','id':one,'type':{'kind':'bigint'},'value':'1'},{'op':'const','id':two,'type':{'kind':'bigint'},'value':'2'},{'op':'const','id':true,'type':{'kind':'bool'},'value':True},{'op':'const','id':false,'type':{'kind':'bool'},'value':False}])
+    sa,sb=ident(),ident();region.extend([{'op':'lt','id':sa,'left':left,'right':zero},{'op':'lt','id':sb,'left':right,'right':zero}])
+    # Calculate complements only on negative operands to avoid a spurious
+    # resource-limit error for a positive value at the configured digit limit.
+    def magnitude(value,sign):
+        entry,yes,no,out,complement=(ident() for _ in range(5))
+        minus=ident();region.append({'op':'const','id':minus,'type':{'kind':'bigint'},'value':'-1'})
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':sign,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'sub','id':complement,'left':minus,'right':value}],'term':{'kind':'yield','value':complement}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':value}}]
+        blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bigint'},'entry':entry,'args':[],'blocks':blocks});return out
+    left_mag=magnitude(left,sa);right_mag=magnitude(right,sb);result_sign=combine(region,sa,sb)
+    a,b,weight,acc,aend,bend,wend,result,test,az,bz=(ident() for _ in range(11))
+    condition=[{'op':'eq','id':az,'left':a,'right':zero},{'op':'eq','id':bz,'left':b,'right':zero}]
+    both=choose(condition,az,bz,false,'bool');condition.append({'op':'not','id':test,'value':both})
+    rem_a,rem_b,next_a,next_b,za,zb,ba,bb=(ident() for _ in range(8));body=[{'op':'mod','id':rem_a,'left':a,'right':two},{'op':'mod','id':rem_b,'left':b,'right':two},{'op':'floorDiv','id':next_a,'left':a,'right':two},{'op':'floorDiv','id':next_b,'left':b,'right':two},{'op':'eq','id':za,'left':rem_a,'right':zero},{'op':'eq','id':zb,'left':rem_b,'right':zero},{'op':'not','id':ba,'value':za},{'op':'not','id':bb,'value':zb}]
+    original_a=xor(body,ba,sa);original_b=xor(body,bb,sb);bit=combine(body,original_a,original_b);stored_bit=xor(body,bit,result_sign)
+    increment=choose(body,stored_bit,weight,zero,'bigint');next_acc=ident();body.append({'op':'add','id':next_acc,'left':acc,'right':increment})
+    next_az,next_bz=ident(),ident();body.extend([{'op':'eq','id':next_az,'left':next_a,'right':zero},{'op':'eq','id':next_bz,'left':next_b,'right':zero}]);done=choose(body,next_az,next_bz,false,'bool')
+    entry,stop,more,next_weight,doubled=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':done,'trueTarget':stop,'trueArgs':[],'falseTarget':more,'falseArgs':[]}},{'id':stop,'params':[],'body':[],'term':{'kind':'yield','value':weight}},{'id':more,'params':[],'body':[{'op':'mul','id':doubled,'left':weight,'right':two}],'term':{'kind':'yield','value':doubled}}];blocks.sort(key=lambda block:block['id']);body.append({'op':'cfg','id':next_weight,'type':{'kind':'bigint'},'entry':entry,'args':[],'blocks':blocks})
+    region.append({'op':'loop','state':[{'id':a,'initial':left_mag,'result':aend},{'id':b,'initial':right_mag,'result':bend},{'id':weight,'initial':one,'result':wend},{'id':acc,'initial':zero,'result':result}],'condition':condition,'test':test,'body':body,'next':[next_a,next_b,next_weight,next_acc]})
+    entry,yes,no,out,complement,minus=(ident() for _ in range(6));region.append({'op':'const','id':minus,'type':{'kind':'bigint'},'value':'-1'});blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':result_sign,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'sub','id':complement,'left':minus,'right':result}],'term':{'kind':'yield','value':complement}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':result}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bigint'},'entry':entry,'args':[],'blocks':blocks});return out

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from .codec import CoreError, fail
-from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_shift_constant
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_shift_constant, bigint_bit_binary
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
@@ -623,7 +623,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':str(-x)});return out,'i32'
             if node['operator']=='~':
                 value,t=expression(node['argument'],region,scope,depth+1)
-                if t!='i32': fail('UNSUPPORTED_FEATURE','JavaScript bitwise operand')
+                if t not in ('i32','bigint'): fail('UNSUPPORTED_FEATURE','JavaScript bitwise operand')
                 return bit_not(region,ident,value,t),t
             if node['operator']=='!':
                 value,t=expression(node['argument'],region,scope,depth+1);value=truthy(value,t,region)
@@ -701,6 +701,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return bit_shift(region,ident,left,count,'i32','left' if operator=='<<' else 'right'),'i32'
             if operator in ('&','|','^'):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+                if lt==rt=='bigint': return bigint_bit_binary(region,ident,left,right,{'&':'and','|':'or','^':'xor'}[operator]),'bigint'
                 if lt!='i32' or rt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript bitwise operand')
                 return bit_binary(region,ident,left,right,'i32',{'&':'and','|':'or','^':'xor'}[operator]),'i32'
             if operator=='+':
