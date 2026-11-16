@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from .codec import fail
-from .bitwise_lower_v02 import bit_not, bit_binary
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .values_v02 import Text
@@ -282,6 +282,11 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
             if typ=='text' and x['op']=='add':
                 left=java_string(left,lt,region);right=java_string(right,rt,region);result=ident();region.append({'op':'concat','id':result,'left':left,'right':right});nonnull_text_ids.add(result);return result,'text'
+            if x['op'] in ('shiftLeft','shiftRight','shiftUnsignedRight'):
+                if lt not in ('i32','i64') or rt not in ('i32','i64') or typ!=lt: fail('INVALID_PROGRAM','Java shift types')
+                if rt=='i64': narrowed=ident();region.append({'op':'i64ToI32','id':narrowed,'value':right});right=narrowed
+                count=masked_shift_count(region,ident,right,32 if lt=='i32' else 64)
+                return bit_shift(region,ident,left,count,lt,{'shiftLeft':'left','shiftRight':'right','shiftUnsignedRight':'unsignedRight'}[x['op']]),lt
             if lt!=rt:
                 if {lt,rt}!={'i32','i64'}: fail('UNSUPPORTED_FEATURE','Java conversion')
                 if lt=='i32': left=coerce(left,lt,'i64',region)

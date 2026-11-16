@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from .codec import CoreError, fail
-from .bitwise_lower_v02 import bit_not, bit_binary
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
@@ -679,6 +679,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 left,lt=expression(inner['left'],region,scope,depth+1);right,rt=expression(inner['right'],region,scope,depth+1)
                 if lt!='i32' or rt!='i32': fail('INVALID_PROGRAM','JavaScript arithmetic types')
                 out=ident();region.append({'op':'add' if inner['operator']=='+' else 'sub','id':out,'left':left,'right':right});return out,'i32'
+            if operator in ('<<','>>'):
+                left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+                if lt!='i32' or rt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript shift operand')
+                count=masked_shift_count(region,ident,right,32)
+                return bit_shift(region,ident,left,count,'i32','left' if operator=='<<' else 'right'),'i32'
             if operator in ('&','|','^'):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
                 if lt!='i32' or rt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript bitwise operand')
