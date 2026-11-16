@@ -4556,3 +4556,5 @@ C/C++ generated heaps now install the Date constructor descriptor during prototy
 Swift source now generates an early Date constructor descriptor and retains the constructor identity during later realm linkage without recreating a deleted property. Syntax parsing passed; type checking, execution, deletion behavior and remaining target changes are unverified.
 
 Kotlin source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; compilation, execution, deletion behavior and remaining target changes are unverified.
+
+C# source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; compilation, execution, deletion behavior and remaining target changes are unverified.
