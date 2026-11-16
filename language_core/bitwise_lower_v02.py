@@ -132,7 +132,7 @@ def bigint_bit_binary(region, ident, left, right, operator):
 
 def checked_shift_count(region, ident, value, kind, width, exception_type):
     """Validate a signed count and saturate it at the operand width."""
-    if kind not in ('i32','i64') or width not in (32,64) or not isinstance(exception_type,str) or not exception_type: fail('INVALID_PROGRAM','shift count contract')
+    if kind not in ('i32','i64') or width not in (8,16,32,64) or not isinstance(exception_type,str) or not exception_type: fail('INVALID_PROGRAM','shift count contract')
     zero,limit,negative,below,cap=(ident() for _ in range(5))
     region.extend([{'op':'const','id':zero,'type':{'kind':kind},'value':'0'},{'op':'const','id':limit,'type':{'kind':kind},'value':str(width)},{'op':'lt','id':negative,'left':value,'right':zero},{'op':'if','condition':negative,'then':[{'op':'throw','type':exception_type}],'else':[]},{'op':'lt','id':below,'left':value,'right':limit},{'op':'const','id':cap,'type':{'kind':'i32'},'value':str(width)}])
     entry,yes,no,out=(ident() for _ in range(4));yes_body=[];actual=value
@@ -174,6 +174,6 @@ def unsigned_i32_f64(region, ident, value):
 
 def unsigned_shift_count(region, ident, value, width):
     """Clamp a validated nonnegative bigint count to a fixed width."""
-    if width not in (32,64): fail('INVALID_PROGRAM','unsigned shift width')
+    if width not in (8,16,32,64): fail('INVALID_PROGRAM','unsigned shift width')
     limit,below,cap=(ident() for _ in range(3));region.extend([{'op':'const','id':limit,'type':{'kind':'bigint'},'value':str(width)},{'op':'lt','id':below,'left':value,'right':limit},{'op':'const','id':cap,'type':{'kind':'i32'},'value':str(width)}])
     entry,yes,no,actual,out=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':below,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'bigintToIndex','id':actual,'value':value}],'term':{'kind':'yield','value':actual}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':cap}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks});return out

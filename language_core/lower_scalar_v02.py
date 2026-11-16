@@ -22,7 +22,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
     revision=ident()
     struct_ids={};struct_fields={};slice_ids={}
     def descriptor(kind):
-        if kind in ('u32','u64'): return {'kind':'bigint'}
+        if kind in ('u8','u16','u32','u64'): return {'kind':'bigint'}
         if kind.startswith('ptr:struct:'): kind=kind[4:]
         if kind.startswith('struct:'):
             if kind not in struct_ids: fail('UNRESOLVED_BINDING','Scalar struct type')
@@ -33,7 +33,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         return {'kind':kind}
     signatures={n['name']:(ident(),[p['type'] for p in n['params']],n['returns']) for n in nodes}
     def unsigned_normalize(region,value,kind):
-        modulus=ident();result=ident();region.extend([{'op':'const','id':modulus,'type':{'kind':'bigint'},'value':str(1 << (32 if kind=='u32' else 64))},{'op':'mod','id':result,'left':value,'right':modulus}]);return result
+        modulus=ident();result=ident();region.extend([{'op':'const','id':modulus,'type':{'kind':'bigint'},'value':str(1 << int(kind[1:]))},{'op':'mod','id':result,'left':value,'right':modulus}]);return result
     def slice_box(value,kind,region):
         if kind!='bytes': return value
         result=ident();region.append({'op':'dynamicBox','id':result,'value':value});return result
@@ -50,7 +50,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         if depth>64: fail('RESOURCE_LIMIT','Scalar expression depth')
         k=node['kind'];t=node['type']
         if k=='global':
-            if t in ('u32','u64'): fail('UNSUPPORTED_FEATURE','unsigned global contract')
+            if t in ('u8','u16','u32','u64'): fail('UNSUPPORTED_FEATURE','unsigned global contract')
             out=ident();region.append({'op':'globalLoad','id':out,'name':node['name'],'type':descriptor(t)});return out,t
         if k=='variable':
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','Scalar variable')
@@ -59,13 +59,13 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             out=ident();region.append({'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
         if k=='castInteger':
             value,kind=expression(node['value'],region,scope,depth+1)
-            if t not in ('i32','i64','u32','u64') or kind not in ('i32','i64','u32','u64'): fail('INVALID_PROGRAM','integer cast contract')
+            if t not in ('i32','i64','u8','u16','u32','u64') or kind not in ('i32','i64','u8','u16','u32','u64'): fail('INVALID_PROGRAM','integer cast contract')
             if kind==t: return value,t
             if kind in ('i32','i64') and t in ('i32','i64'):
                 out=ident();region.append({'op':'i32ToI64' if kind=='i32' else 'i64ToI32','id':out,'value':value});return out,t
             if kind=='i32': wide=ident();region.append({'op':'i32ToBigint','id':wide,'value':value});value=wide
             elif kind=='i64': value=signed_i64_to_bigint(region,ident,value)
-            if t in ('u32','u64'): return unsigned_normalize(region,value,t),t
+            if t in ('u8','u16','u32','u64'): return unsigned_normalize(region,value,t),t
             return bigint_to_signed_width(region,ident,value,t),t
         if k=='derefStruct':
             value,kind=expression(node['value'],region,scope,depth+1)
@@ -225,26 +225,26 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             out=ident();region.append({'op':'load','id':out,'object':value,'field':'capacity'});return out,'i32'
         if k=='shiftDynamic':
             value,kind=expression(node['value'],region,scope,depth+1);count,count_kind=expression(node['count'],region,scope,depth+1);mode=node.get('mode');exception=node.get('exception')
-            if kind!=t or kind not in ('i32','i64','u32','u64') or count_kind not in ('i32','i64','u32','u64') or mode not in ('left','right') or exception not in ('dart.ArgumentError','go.runtime.Panic'): fail('INVALID_PROGRAM','Scalar dynamic shift')
-            width=32 if kind in ('i32','u32') else 64
-            count=unsigned_shift_count(region,ident,count,width) if count_kind in ('u32','u64') else checked_shift_count(region,ident,count,count_kind,width,exception)
-            if kind in ('u32','u64'):
+            if kind!=t or kind not in ('i32','i64','u8','u16','u32','u64') or count_kind not in ('i32','i64','u8','u16','u32','u64') or mode not in ('left','right') or exception not in ('dart.ArgumentError','go.runtime.Panic'): fail('INVALID_PROGRAM','Scalar dynamic shift')
+            width=int(kind[1:])
+            count=unsigned_shift_count(region,ident,count,width) if count_kind in ('u8','u16','u32','u64') else checked_shift_count(region,ident,count,count_kind,width,exception)
+            if kind in ('u8','u16','u32','u64'):
                 wide=ident();region.append({'op':'i32ToBigint','id':wide,'value':count});result=bigint_shift_dynamic(region,ident,value,wide,mode,reverse_negative=False)
                 return unsigned_normalize(region,result,kind) if mode=='left' else result,kind
             return bit_shift(region,ident,value,count,kind,mode),kind
         if k=='shiftConst':
             value,kind=expression(node['value'],region,scope,depth+1);count=node.get('count');mode=node.get('mode')
-            if kind!=t or kind not in ('i32','i64','u32','u64') or type(count) is not int or not 0<=count<=(32 if kind in ('i32','u32') else 64) or mode not in ('left','right'): fail('INVALID_PROGRAM','Scalar shift contract')
+            if kind!=t or kind not in ('i32','i64','u8','u16','u32','u64') or type(count) is not int or not 0<=count<=int(kind[1:]) or mode not in ('left','right'): fail('INVALID_PROGRAM','Scalar shift contract')
             count_id=ident();region.append({'op':'const','id':count_id,'type':{'kind':'i32'},'value':str(count)})
-            if kind in ('u32','u64'):
+            if kind in ('u8','u16','u32','u64'):
                 wide=ident();region.append({'op':'i32ToBigint','id':wide,'value':count_id});result=bigint_shift_dynamic(region,ident,value,wide,mode,reverse_negative=False)
                 return unsigned_normalize(region,result,kind) if mode=='left' else result,kind
             return bit_shift(region,ident,value,count_id,kind,mode),kind
         if k=='bitNot':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!=t: fail('INVALID_PROGRAM','Scalar bitwise type')
-            result=bit_not(region,ident,value,'bigint' if kind in ('u32','u64') else kind)
-            return unsigned_normalize(region,result,kind) if kind in ('u32','u64') else result,kind
+            result=bit_not(region,ident,value,'bigint' if kind in ('u8','u16','u32','u64') else kind)
+            return unsigned_normalize(region,result,kind) if kind in ('u8','u16','u32','u64') else result,kind
         if k=='not':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!='bool': fail('INVALID_PROGRAM','Scalar boolean operand')
@@ -314,7 +314,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
                 blocks.sort(key=lambda x:x['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
             right,rt=expression(node['right'],region,scope,depth+1)
             if lt!=rt: fail('INVALID_PROGRAM','Scalar operand types')
-            if lt in ('u32','u64'):
+            if lt in ('u8','u16','u32','u64'):
                 if op in ('bitAnd','bitOr','bitXor','bitAndNot'):
                     if t!=lt: fail('INVALID_PROGRAM','unsigned bitwise result')
                     if op=='bitAndNot': right=bit_not(region,ident,right,'bigint')
@@ -418,7 +418,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice assignment')
             value=slice_box(value,t,region);index=slice_index(node['index'],region,scope,depth);data=ident();offset=ident();physical=ident();region.extend([{'op':'load','id':data,'object':array,'field':'data'},{'op':'load','id':offset,'object':array,'field':'offset'},{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayStore','array':data,'index':physical,'value':value}])
         elif k=='globalSet':
-            if node['type'] in ('u32','u64'): fail('UNSUPPORTED_FEATURE','unsigned global contract')
+            if node['type'] in ('u8','u16','u32','u64'): fail('UNSUPPORTED_FEATURE','unsigned global contract')
             value,t=expression(node['value'],region,scope)
             if t!=node['type']: fail('INVALID_PROGRAM','Scalar global assignment')
             region.append({'op':'globalStore','name':node['name'],'type':descriptor(t),'value':value})
@@ -462,8 +462,8 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         # branches and all live locals; post executes on continue but not break.
         checks=[]
         for param,kind in zip(params,kinds):
-            if kind in ('u32','u64'):
-                zero,limit,negative,inside,outside=(ident() for _ in range(5));checks.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'bigint'},'value':str(1 << (32 if kind=='u32' else 64))},{'op':'lt','id':negative,'left':param['id'],'right':zero},{'op':'if','condition':negative,'then':[{'op':'throw','type':'go.InvalidInput'}],'else':[]},{'op':'lt','id':inside,'left':param['id'],'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':outside,'then':[{'op':'throw','type':'go.InvalidInput'}],'else':[]}])
+            if kind in ('u8','u16','u32','u64'):
+                zero,limit,negative,inside,outside=(ident() for _ in range(5));checks.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'bigint'},'value':str(1 << int(kind[1:]))},{'op':'lt','id':negative,'left':param['id'],'right':zero},{'op':'if','condition':negative,'then':[{'op':'throw','type':'go.InvalidInput'}],'else':[]},{'op':'lt','id':inside,'left':param['id'],'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':outside,'then':[{'op':'throw','type':'go.InvalidInput'}],'else':[]}])
         functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':checks+lower_cfg(n['body'],scope,ident=ident,expression=expression,descriptor=descriptor,leaf=lambda item,local,depth:statements(item,local,returns,depth))})
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
