@@ -1048,6 +1048,19 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
                 lines.insert(i,declarations)
                 break
     for i,line in enumerate(lines):
+        if 'static bool _js_object_set_receiver(Context *c,JSObj *o,const Text *key,Dynamic *value,Dynamic *receiver) {' in line:
+            line=line.replace('if(!_js_check(c,o) || !key || !value) return false;', 'if(!_js_check(c,o) || !key || !value || !_js_guard_object_static(c,o,key)) return false;',1)
+            line=line.replace('JSObj *target=receiver->value.data.j;', 'JSObj *target=receiver->value.data.j; if(!_js_guard_object_static(c,target,key)) return false;',1)
+        if 'static bool _js_object_delete(Context *c,JSObj *o,const Text *key) {' in line:
+            line=line.replace('_log(c,"js_property_delete",o->id,NULL,0);', 'if(!_js_guard_object_static(c,o,key)) return false; _log(c,"js_property_delete",o->id,NULL,0);',1)
+        if any(marker in line for marker in ('static void _js_object_set(Context *c,JSObj *o,const Text *key,Dynamic *value) {', 'static void _js_object_define_data(Context *c,JSObj *o,const Text *key,Dynamic *value) {', 'static void _js_object_define_data_descriptor(Context *c,JSObj *o,const Text *key,Dynamic *value')):
+            line=line.replace('JSProp *old=_js_find(o,key);', 'if(!_js_guard_object_static(c,o,key)) return; JSProp *old=_js_find(o,key);',1)
+        if 'static void _js_object_set(Context *c,JSObj *o,const Text *key,Dynamic *value) {' in line:
+            line=line.replace('_js_set_depth(c,o,key,value,0);', 'if(!_js_guard_object_static(c,o,key)) return; _js_set_depth(c,o,key,value,0);',1)
+        if 'static void _js_object_define_data_descriptor(Context *c,JSObj *o,const Text *key,Dynamic *value' in line:
+            line=line.replace('_js_kind(c,value); if(c->error) return; JSProp *p=_js_find(o,key);', 'if(!_js_guard_object_static(c,o,key)) return; _js_kind(c,value); if(c->error) return; JSProp *p=_js_find(o,key);',1)
+        if 'static void _js_object_apply_descriptor(Context *c,JSObj *o,Dynamic *key,JSDescriptorFields *fields) {' in line:
+            line=line.replace('if(kind!=7 && kind!=10) {', 'if(kind==7 && !_js_guard_object_static(c,o,key->value.data.t)) return; if(kind!=7 && kind!=10) {',1)
         if 'static bool _js_object_has(Context *c,JSObj *o,const Text *key,bool own) {' in line:
             line=line.replace('bool found=false;', 'if(!_js_guard_object_static(c,o,key)) return false; bool found=false;',1)
         if 'static Dynamic *_js_object_own_property_descriptor(Context *c,JSObj *o,Dynamic *key) {' in line:
