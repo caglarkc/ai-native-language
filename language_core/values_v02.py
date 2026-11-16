@@ -774,6 +774,20 @@ class Heap:
         finally: obj['array_exotic']=True
     def _js_array_length_number(self,value):
         kind,raw=self._js_value(value)
+        if kind=='jsobject':
+            exotic=self.js_object_get_symbol(raw,self.js_symbol_well_known('toPrimitive'))
+            exotic_kind,_=self._js_value(exotic)
+            if exotic_kind not in ('jsundefined','jsnull'):
+                if exotic_kind!='jsfunction': raise VMThrow('javascript.TypeError')
+                primitive=self.js_call(exotic,value,[DynamicValue(Type('text'),Text.from_string('number'))])
+                if self._js_value(primitive)[0] in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                return self._js_array_length_number(primitive)
+            for name in ('valueOf','toString'):
+                method=self.js_object_get(raw,Text.from_string(name))
+                if self._js_value(method)[0]!='jsfunction': continue
+                primitive=self.js_call(method,value,[])
+                if self._js_value(primitive)[0] not in ('jsobject','jsfunction'): return self._js_array_length_number(primitive)
+            raise VMThrow('javascript.TypeError')
         if kind=='i32': return raw
         if kind=='f64': return raw.to_float()
         if kind=='bool': return int(raw)
@@ -788,23 +802,30 @@ class Heap:
             return int(text,0)
         if re.fullmatch(r'[+-]?(?:Infinity|(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))',text): return float(text)
         return float('nan')
-    def js_array_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable):
+    def js_array_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable,*,soft=False):
         """Apply the bounded data-descriptor part of ArrayDefineOwnProperty."""
         obj=self._js_object(ref)
         if not obj.get('array_exotic'): fail('INVALID_PROGRAM','JavaScript array object')
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript array key')
-        length_key=Text.from_string('length'); length_value=obj['properties'][length_key.units]
-        old_length=length_value.value if length_value.type.kind=='i32' else int(length_value.value.to_float())
-        attrs=obj['data_descriptors'][length_key.units]; index=array_index(key.units)
+        length_key=Text.from_string('length'); index=array_index(key.units)
         if key.units==length_key.units:
+            first=self._js_array_length_number(value)
+            new_length=0 if not math.isfinite(first) or first==0 else math.trunc(first)%0x100000000
             number=self._js_array_length_number(value)
-            if not math.isfinite(number) or number<0 or number>0xffffffff or int(number)!=number: raise VMThrow('javascript.RangeError')
-            new_length=int(number)
+            if not math.isfinite(number) or number!=new_length: raise VMThrow('javascript.RangeError')
+            length_value=obj['properties'][length_key.units]
+            old_length=length_value.value if length_value.type.kind=='i32' else int(length_value.value.to_float())
+            attrs=obj['data_descriptors'][length_key.units]
+            if soft: writable=attrs[0]
             # Normal descriptor validation occurs before any truncation.
-            if configurable or enumerable or not attrs[0] and (writable or new_length!=old_length): raise VMThrow('javascript.TypeError')
+            if configurable or enumerable or not attrs[0] and (writable or new_length!=old_length):
+                if soft: return False
+                raise VMThrow('javascript.TypeError')
             if new_length>=old_length:
-                self._js_array_ordinary_define(ref,key,self._js_array_number(new_length),writable,False,False);return
-            if not attrs[0]: raise VMThrow('javascript.TypeError')
+                self._js_array_ordinary_define(ref,key,self._js_array_number(new_length),writable,False,False);return True
+            if not attrs[0]:
+                if soft: return False
+                raise VMThrow('javascript.TypeError')
             entries=[]
             for units in obj['properties']:
                 i=array_index(units)
@@ -815,8 +836,13 @@ class Heap:
             for units in plan.delete:
                 if not self.js_object_delete(ref,Text(units)): fail('INVALID_PROGRAM','array shrink plan changed')
             self._js_array_ordinary_define(ref,key,self._js_array_number(plan.length),writable,False,False)
-            if not plan.success: raise VMThrow('javascript.TypeError')
-            return
+            if not plan.success:
+                if soft: return False
+                raise VMThrow('javascript.TypeError')
+            return True
+        length_value=obj['properties'][length_key.units]
+        old_length=length_value.value if length_value.type.kind=='i32' else int(length_value.value.to_float())
+        attrs=obj['data_descriptors'][length_key.units]
         if index is None:
             self._js_array_ordinary_define(ref,key,value,writable,enumerable,configurable);return
         result=length_after_index_definition(old_length,index,attrs[0])
@@ -1311,6 +1337,8 @@ class Heap:
         if attrs is not None:
             if not attrs[0]: return False
             if target.get('array_exotic'):
+                if key.units==Text.from_string('length').units:
+                    return self.js_array_define_data_descriptor(receiver.value,key,value,*attrs,soft=True)
                 try: self.js_array_define_data_descriptor(receiver.value,key,value,*attrs)
                 except VMThrow as error:
                     if error.type_name!='javascript.TypeError': raise
