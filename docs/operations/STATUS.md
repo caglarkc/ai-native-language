@@ -3209,3 +3209,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C/C++ JS array length conversion now handles Boolean, null and undefined and rejects BigInt/Symbol with the JavaScript error category; strings and object coercion still explicitly reject. A minimal C emission compiled; these conversion paths and C++ emission have not been independently executed.
 
 - PHP array length now handles Boolean, null and undefined and assigns JavaScript TypeError to BigInt/Symbol; text and object conversion explicitly reject. Only source generation was checked; PHP is unavailable locally and execution remains unverified.
+
+- Kotlin array length source lowering handles Boolean, null and undefined and raises TypeError for BigInt/Symbol; text and object conversion remain explicit rejections. Only generation was checked, without Kotlin compilation or execution.
