@@ -106,6 +106,8 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
     while pending:
         x=pending.pop()
         if isinstance(x,dict):
+            if x.get('type')=='AssignmentExpression' and x.get('operator')=='=' and x.get('left',{}).get('type')=='Identifier' and x['left'].get('name')=='Reflect':
+                pending.append(x.get('right'));continue
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name')=='globalThis':
                 prop=x.get('property',{});name=prop.get('name') if not x.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                 if not isinstance(name,str) or name not in names | set(fn_names) | {'undefined','NaN','Infinity','Object','Symbol'}: fail('UNSUPPORTED_FEATURE','JavaScript script global observation')
@@ -165,6 +167,8 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
+                    if item.get('type')=='AssignmentExpression' and item.get('operator')=='=' and item.get('left',{}).get('type')=='Identifier' and item['left'].get('name')=='Reflect':
+                        pending.append(item.get('right'));continue
                     if step_kind=='statement' and item.get('type') in ('VariableDeclaration','FunctionDeclaration','ThrowStatement'): fail('UNSUPPORTED_FEATURE','JavaScript nested script declaration or throw')
                     if item.get('type') in ('NewExpression','FunctionExpression','ArrowFunctionExpression','ClassExpression','AwaitExpression','YieldExpression'):
                         fail('UNSUPPORTED_FEATURE','JavaScript script initializer callable')
