@@ -68,7 +68,7 @@ class SharedProject:
         if 'state' not in collection: fail('UNRESOLVED_BINDING','stored global state')
         manifest,initial=decode_initial_state(collection['state'])
         return cls(collection,manifest,initial,**options)
-    def __init__(self,collection,manifest,initial_values,*,max_objects=10000,max_events=100000,max_bigint_digits=4096,javascript_realm_setup=None):
+    def __init__(self,collection,manifest,initial_values,*,max_objects=10000,max_events=100000,max_bigint_digits=4096,javascript_realm_setup=None,symbol_agent=None):
         validate_collection(collection,allow_initializers=True);collection=copy.deepcopy(collection)
         if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list) or not isinstance(initial_values,dict): fail('INVALID_FORMAT','global manifest')
         if type(max_bigint_digits) is not int or not 1<=max_bigint_digits<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
@@ -113,7 +113,7 @@ class SharedProject:
                     elif isinstance(node,list): stack.extend(node)
         self._internal_global_names={name for name in self._types if name.startswith(('script::lexical::','script::lexical-init::'))} if self._internal_entries else set()
         self._initialization='open';self._used=False
-        self.heap=Heap(max_objects=max_objects,max_events=max_events)
+        self.heap=Heap(max_objects=max_objects,max_events=max_events,symbol_agent=symbol_agent)
         for name,fields in classes.items(): self.heap.define_class(name,fields,parents.get(name))
         for name,t in self._types.items():
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
@@ -235,6 +235,15 @@ class SharedProject:
             value=DynamicValue(Type('text'),Text.from_string(description))
         else: fail('INVALID_INPUT','JavaScript symbol description')
         return self.heap.js_symbol_new(value)
+    def registered_javascript_symbol(self,key):
+        """Resolve an agent-registered Symbol into this project's heap."""
+        from .values_v02 import Text
+        if type(key) is not str: fail('INVALID_INPUT','JavaScript symbol registry key')
+        return self.heap.js_registered_symbol(Text.from_string(key))
+    def import_registered_javascript_symbol(self,source,symbol):
+        """Bridge a registered symbol from another project using the same agent."""
+        if not isinstance(source,SharedProject): fail('INVALID_INPUT','source project')
+        return self.heap.js_import_registered_symbol(source.heap,symbol)
     def javascript_iterator_symbol(self):
         """Return this project's well-known iterator Symbol."""
         return self.heap.js_symbol_iterator()

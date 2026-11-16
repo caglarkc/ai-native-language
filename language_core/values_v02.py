@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Optional
 from .javascript_intrinsics_v02 import JS_WELL_KNOWN_SYMBOL_NAMES
 import secrets
+import threading
 import math
 import re
 from .codec import fail
@@ -296,10 +297,33 @@ def f64_round_f32(value):
     except OverflowError: rounded=math.copysign(math.inf,number)
     return Float64.from_float(rounded)
 
+class SymbolAgent:
+    """Explicit, process-local registry for realms that share an agent.
+
+    Symbols remain heap-owned; a registered symbol crosses a realm boundary
+    only through the checked bridge, which resolves the same agent entry into
+    the destination heap's local representation.
+    """
+    def __init__(self, *, max_registry_units=1000000, max_registry_entries=10000):
+        if type(max_registry_units) is not int or max_registry_units<0 or type(max_registry_entries) is not int or max_registry_entries<0:
+            fail('INVALID_INPUT','symbol agent resource policy')
+        self._max_units=max_registry_units;self._max_entries=max_registry_entries
+        self._units=0;self._entries={};self._lock=threading.Lock()
+    def _intern(self,key):
+        with self._lock:
+            token=self._entries.get(key)
+            if token is None:
+                if len(self._entries)>=self._max_entries or self._units+len(key)>self._max_units:
+                    fail('RESOURCE_LIMIT','symbol agent registry')
+                token=object();self._entries[key]=token;self._units+=len(key)
+            return token
+
 class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
-    def __init__(self, *, max_objects=10000, max_events=100000):
+    def __init__(self, *, max_objects=10000, max_events=100000, symbol_agent=None):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
+        if symbol_agent is not None and not isinstance(symbol_agent,SymbolAgent): fail('INVALID_INPUT','symbol agent')
+        self._symbol_agent=symbol_agent if symbol_agent is not None else SymbolAgent()
         self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_registry={}; self._js_symbol_registry_reverse={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_date_setters_enabled=False; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
         self._js_clock_adapter=None;self._js_timezone_adapter=None;self._js_timezone_to_local_adapter=None;self._js_timezone_name_adapter=None
@@ -741,6 +765,22 @@ class Heap:
         return self.js_object_has_property(self._js_function_own_backing(function),key,own=True)
     def js_function_own_delete(self,function,key):
         return self.js_object_delete_property(self._js_function_own_backing(function),key)
+    def js_registered_symbol(self,key):
+        if not isinstance(key,Text): fail('INVALID_INPUT','symbol registry key')
+        symbol=self._js_symbol_registry.get(key.units)
+        if symbol is None:
+            self._symbol_agent._intern(key.units)
+            symbol=self.js_symbol_new(DynamicValue(Type('text'),key))
+            self._js_symbol_registry[key.units]=symbol;self._js_symbol_registry_reverse[symbol.value]=key
+        return symbol
+    def js_import_registered_symbol(self,source,symbol):
+        if not isinstance(source,Heap) or source._symbol_agent is not self._symbol_agent:
+            fail('INVALID_INPUT','symbol agent mismatch')
+        kind,raw=source._js_value(symbol)
+        if kind!='jssymbol': fail('INVALID_INPUT','registered symbol')
+        key=source._js_symbol_registry_reverse.get(raw)
+        if key is None: fail('UNSUPPORTED_FEATURE','unregistered cross-realm symbol')
+        return self.js_registered_symbol(key)
     def js_symbol_new(self,description):
         kind,_=self._js_value(description)
         if kind=='jssymbol': raise VMThrow('javascript.TypeError')
@@ -1295,11 +1335,7 @@ class Heap:
         if name=='global.Symbol.for':
             arg=args[0] if args else DynamicValue(Type('jsundefined'),None)
             key=self.js_primitive_to_string(self.js_to_primitive(arg,'string'))
-            symbol=self._js_symbol_registry.get(key.units)
-            if symbol is None:
-                symbol=self.js_symbol_new(DynamicValue(Type('text'),key))
-                self._js_symbol_registry[key.units]=symbol;self._js_symbol_registry_reverse[symbol.value]=key
-            return symbol
+            return self.js_registered_symbol(key)
         if name=='global.Symbol.keyFor':
             arg=args[0] if args else DynamicValue(Type('jsundefined'),None)
             kind,symbol=self._js_value(arg)
