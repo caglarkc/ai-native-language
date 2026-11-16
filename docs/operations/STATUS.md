@@ -2759,3 +2759,5 @@ C/C++ multi-entry output now provides a separate realm-setup constructor that in
 Java and Go now perform inherited Symbol.toStringTag lookup for Object.prototype.toString, preserving accessor calls and UTF-16 tag units; unmodeled function objects and intrinsic lookups still reject. Minimal direct heap examples produced [object Tag] in both compiled targets. Other targets still need implementation and full behavior remains unverified.
 
 Ruby, Dart and Swift now perform inherited Symbol.toStringTag lookup for Object.prototype.toString, using their existing accessor path and UTF-16 tag units. Minimal direct heap examples returned [object Tag] in all three. Unmodeled function objects and intrinsic lookups still reject; full behavior remains unverified.
+
+C/C++ now perform inherited Symbol.toStringTag lookup for Object.prototype.toString, with bounded UTF-16 output and existing accessor dispatch; AMD64 uses the C lowering. A direct C heap example passed and C++ source compiled. AMD64 execution, function-object semantics and broad verification remain open.
