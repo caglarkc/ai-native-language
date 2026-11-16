@@ -174,6 +174,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if kind=='bigint':
             converted=ident();region.append({'op':'i32ToBigint','id':converted,'value':result});return converted
         return result
+    def exact_float(value,kind,region):
+        if kind=='f64': return value
+        if kind=='bool': value=bool_as_integer(value,'i32',region);kind='i32'
+        if kind!='i32': fail('UNSUPPORTED_FEATURE','Python exact float conversion')
+        converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});return converted
     def slice_range(node,obj,region,scope,depth):
         if literal_step(node)!=1: fail('UNSUPPORTED_FEATURE','Python slice step')
         operands=[]
@@ -433,6 +438,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 if not node.args:
                     result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':False});return result,'bool'
                 value,kind=expr(node.args[0],region,scope,depth+1);return truthy(value,kind,region),'bool'
+            if name=='float' and float_profile and len(node.args)<=1:
+                if not node.args:
+                    result=ident();region.append({'op':'f64','id':result,'bits':'0000000000000000'});return result,'f64'
+                value,kind=expr(node.args[0],region,scope,depth+1);return exact_float(value,kind,region),'f64'
             if name=='int' and len(node.args)<=1:
                 if not node.args:
                     result=ident();region.append({'op':'const','id':result,'type':{'kind':integer_profile},'value':'0'});return result,integer_profile
@@ -562,6 +571,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             return bigint_shift_dynamic(region,ident,value,count,'left' if isinstance(node.op,ast.LShift) else 'right',reverse_negative=False),'bigint'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
+            if float_profile and (lt=='f64' and rt in ('i32','bool') or rt=='f64' and lt in ('i32','bool')):
+                left=exact_float(left,lt,region);right=exact_float(right,rt,region);lt=rt='f64'
             if integer_profile=='bigint' and lt in ('bool','bigint') and rt in ('bool','bigint'):
                 if lt=='bool': left=bool_as_integer(left,'bigint',region);lt='bigint'
                 if rt=='bool': right=bool_as_integer(right,'bigint',region);rt='bigint'
@@ -599,6 +610,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.Eq,ast.NotEq,ast.Lt,ast.LtE,ast.Gt,ast.GtE)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.comparators[0],region,scope,depth+1)
             comparison=node.ops[0]
+            if float_profile and (lt=='f64' and rt in ('i32','bool') or rt=='f64' and lt in ('i32','bool')):
+                left=exact_float(left,lt,region);right=exact_float(right,rt,region);lt=rt='f64'
             if lt in ('bool',integer_profile) and rt in ('bool',integer_profile) and (lt!=rt or lt=='bool' and not isinstance(comparison,(ast.Eq,ast.NotEq))):
                 if lt=='bool': left=bool_as_integer(left,integer_profile,region);lt=integer_profile
                 if rt=='bool': right=bool_as_integer(right,integer_profile,region);rt=integer_profile
