@@ -16,7 +16,7 @@ def emit_lua_project(collection):
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
-    manifest,initial=decode_initial_state(collection['state']);parts=[];names={};entry_inputs={}
+    manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);parts=[];names={};entry_inputs={};input_types={}
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -25,7 +25,7 @@ def emit_lua_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[i for i,op in enumerate(x for x in ops if x['op']=='input') if op['type'].kind=='dynamic'];source=emit_lua(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
+            _,ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[i for i,op in enumerate(x for x in ops if x['op']=='input') if op['type'].kind=='dynamic'];input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];source=emit_lua(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];key='string.char('+', '.join(str(x) for x in name.encode('utf-8'))+')'
@@ -36,8 +36,31 @@ def emit_lua_project(collection):
         elif kind=='bigint': expression='"'+str(value)+'"'
         elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='{tag="'+repr(Type(value.type.kind))+'"}'
         elif kind in ('i32','i64'): expression='math.mininteger' if value==-(1<<63) else str(value)
+        elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and isinstance(value,dict) and value.get('kind') in ('goUnsignedSliceNil','goUnsignedSliceLiteral'): expression='{kind="'+value['kind']+'",values={'+', '.join('"'+x+'"' for x in value.get('values',[]))+'}}'
         else: fail('UNSUPPORTED_FEATURE','Lua project global initializer')
         values.append('['+key+']='+expression)
+    if unsigned_slice:
+        if len(names)!=1 or collection.get('initializers') or internal_entries or any(kind not in ('bool','i32','i64','bigint') for kinds in input_types.values() for kind in kinds): fail('UNSUPPORTED_FEATURE','Lua sealed slice project requires one entry, scalar inputs and no initializers')
+        stack=[collection['modules']]
+        while stack:
+            node=stack.pop()
+            if isinstance(node,dict):
+                op=node.get('op')
+                if isinstance(op,str) and (op.startswith('js') or op=='effectCall'): fail('UNSUPPORTED_FEATURE','Lua sealed slice project does not expose effects or JavaScript')
+                stack.extend(node.values())
+            elif isinstance(node,list): stack.extend(node)
+        first=next(iter(names.values())).removeprefix('run_');entry='_entry_'+first
+        api=['local _sealed_states=setmetatable({}, {__mode="k"})', 'local function _sealed_state(token) local p=_sealed_states[token]; if not p then error("invalid or closed project") end; return p end',
+          'local function _sealed_new() local p='+entry+'.newProject({'+', '.join(values)+'}); local token={}; _sealed_states[token]=p; return token end',
+          'local function _sealed_close(token) if not _sealed_states[token] then error("invalid or closed project") end; _sealed_states[token]=nil end',
+          'local function _sealed_read(token,name,index) local p=_sealed_state(token); local o=p:read_internal(name); if not p.heap.objects[o] or math.type(index)~="integer" or index<0 or index>=o.fields.length then error("invalid slice access") end; return '+entry+'.publicValue(p.heap:array_load(o.fields.data,o.fields.offset+index)) end',
+          'local function _sealed_write(token,name,index,value) local p=_sealed_state(token); local o=p:read_internal(name); if not p.heap.objects[o] or math.type(index)~="integer" or index<0 or index>=o.fields.length or type(value)~="string" then error("invalid slice access") end; p.heap:array_store(o.fields.data,o.fields.offset+index,'+entry+'.parseBig(value)) end',
+          'local function _sealed_replace(token,name,values,nil_slice) local p=_sealed_state(token); if type(values)~="table" or type(nil_slice)~="boolean" or #values>1000000 or nil_slice and #values~=0 then error("invalid slice") end; local copy={}; local n=0; for k,v in pairs(values) do if math.type(k)~="integer" or k<1 or k>#values or type(v)~="string" then error("invalid slice") end; copy[k]=v; n=n+1 end; if n~=#values then error("invalid slice") end; p:write_internal(name,{kind=nil_slice and "goUnsignedSliceNil" or "goUnsignedSliceLiteral",values=copy}) end']
+        exports=['newInitializedProject=_sealed_new','closeProject=_sealed_close','unsignedSliceRead=_sealed_read','unsignedSliceWrite=_sealed_write','unsignedSliceReplace=_sealed_replace']
+        for key,public in names.items():
+            suffix=public.removeprefix('run_');count=len(input_types[key]);target='_entry_'+suffix
+            exports.append(public+'=function(...) local args=table.pack(...); if args.n~='+str(count+1)+' then error("invalid input count") end; args[args.n]=_sealed_state(args[args.n]); local r='+target+'.run(table.unpack(args,1,args.n)); return {kind=r.kind,value='+target+'.publicValue(r.value)} end')
+        return {'source':'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(exports)+'}\n','public':names,'status':'unverified'}
     def lua(value): return 'string.char('+', '.join(str(x) for x in value.encode('utf-8'))+')'
     classes={};class_mro={}
     for module in collection['modules']:
