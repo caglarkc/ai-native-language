@@ -44,7 +44,11 @@ func extractGraph() {
         gen,ok:=decl.(*ast.GenDecl);if !ok || gen.Tok==token.IMPORT { continue };if gen.Tok==token.TYPE { for _,spec:=range gen.Specs { ts,ok:=spec.(*ast.TypeSpec);if !ok || ts.TypeParams!=nil || ts.Assign.IsValid() { reject() };if _,ok:=ts.Type.(*ast.StructType);!ok { reject() };kind(info.Defs[ts.Name].Type()) };continue };if gen.Tok!=token.VAR { reject() }
         for _,item:=range gen.Specs {
             spec,ok:=item.(*ast.ValueSpec);if !ok || len(spec.Names)!=1 || spec.Names[0].Name=="_" || len(spec.Values)>1 { reject() }
-            obj:=info.Defs[spec.Names[0]];if obj==nil { reject() }; k:=kind(obj.Type());if strings.HasPrefix(k,"slice:") || strings.HasPrefix(k,"struct:") || strings.HasPrefix(k,"ptr:") { reject() }; name:=packages[file]+"::"+spec.Names[0].Name;e.globals[obj]=name
+            obj:=info.Defs[spec.Names[0]];if obj==nil { reject() }; k:=kind(obj.Type());if strings.HasPrefix(k,"slice:") && !strings.HasPrefix(k,"slice:u") || strings.HasPrefix(k,"struct:") || strings.HasPrefix(k,"ptr:") { reject() }; name:=packages[file]+"::"+spec.Names[0].Name;e.globals[obj]=name
+            if strings.HasPrefix(k,"slice:u") {
+                if len(spec.Values)!=0 { id,ok:=spec.Values[0].(*ast.Ident);if !ok { reject() };if _,ok:=info.Uses[id].(*types.Nil);!ok { reject() } }
+                state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":map[string]any{"kind":"goUnsignedSliceNil"}});continue
+            }
             var initial any
             if len(spec.Values)==0 { if k=="bool" { initial=false } else if k=="bytes" { initial=[]int{} } else { initial="0" } } else {
                 v:=info.Types[spec.Values[0]].Value;if v==nil { reject() }

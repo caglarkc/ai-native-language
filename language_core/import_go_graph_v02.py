@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
 from .codec import canonical, fail
-from .lower_scalar_v02 import lower_scalar
+from .lower_scalar_v02 import lower_scalar, scalar_slice_nominal
 
 
 def verify_go_graph_sources(manifest,sources):
@@ -91,7 +91,12 @@ def import_go_graph(manifest,sources,*,program_id=None,go=None,timeout=30,_colle
                 runtime_steps.append({'module':package,'name':n['name'][len(package)+2:]})
     internal=any(entry==step['module']+'::'+step['name'] for step in runtime_steps)
     namespace=hashlib.sha256(canonical({'profile':'go-graph-nominals-v1','sources':manifest['sources'],'byteStrings':manifest['byteStrings']})).hexdigest()
-    program=lower_scalar(nodes,entry_name=entry,program_id=program_id,symbol_metadata=symbols,allow_internal=internal and _collection,nominal_namespace=namespace)
+    extra_slices=[]
+    for item in globals_:
+        kind=item.get('type',{}).get('kind')
+        if kind in ('slice:u8','slice:u16','slice:u32','slice:u64'):
+            extra_slices.append(kind);item['type']={'kind':'ref','nominal':scalar_slice_nominal(namespace,kind),'nullable':False};item['constraint']='unsigned-slice:'+kind[6:]
+    program=lower_scalar(nodes,entry_name=entry,program_id=program_id,symbol_metadata=symbols,allow_internal=internal and _collection,nominal_namespace=namespace,extra_slice_kinds=sorted(set(extra_slices)))
     globals_.sort(key=lambda x:x['name']);state={'format':'0.1','globals':globals_}
     from .shared_project_v02 import decode_initial_state
     decode_initial_state(state)

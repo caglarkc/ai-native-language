@@ -13,7 +13,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=True)
         global_manifest=parse(canonical(global_manifest))
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_nested_handles=global_manifest is not None,allow_dynamic_ref=True,allow_address=True)

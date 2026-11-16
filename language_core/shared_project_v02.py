@@ -11,7 +11,7 @@ from .runtime_v02 import evaluate
 from .values_v02 import Heap, Type
 
 def _valid_constraint(constraint, descriptor):
-    return constraint=='js-object-or-nullish' and descriptor=={'kind':'dynamic'} or constraint in ('unsigned:u8','unsigned:u16','unsigned:u32','unsigned:u64') and descriptor=={'kind':'bigint'}
+    return constraint=='js-object-or-nullish' and descriptor=={'kind':'dynamic'} or constraint in ('unsigned:u8','unsigned:u16','unsigned:u32','unsigned:u64') and descriptor=={'kind':'bigint'} or constraint in ('unsigned-slice:u8','unsigned-slice:u16','unsigned-slice:u32','unsigned-slice:u64') and isinstance(descriptor,dict) and descriptor.get('kind')=='ref' and descriptor.get('nullable') is False
 
 
 def decode_initial_state(state):
@@ -23,7 +23,9 @@ def decode_initial_state(state):
         if 'constraint' in item and not _valid_constraint(item['constraint'],item['type']): fail('INVALID_FORMAT','global constraint')
         name=item['name'];t=_type(item['type']);v=item['initial']
         if not isinstance(name,str) or not name or name in initial: fail('INVALID_FORMAT','stored global name')
-        if t.kind=='dynamic' and isinstance(v,dict) and set(v)=={'kind'} and v['kind'] in ('jsnull','jsundefined'):
+        if t.kind=='ref' and item.get('constraint','').startswith('unsigned-slice:') and v=={'kind':'goUnsignedSliceNil'}:
+            v={'kind':'goUnsignedSliceNil'}
+        elif t.kind=='dynamic' and isinstance(v,dict) and set(v)=={'kind'} and v['kind'] in ('jsnull','jsundefined'):
             from .values_v02 import DynamicValue, Type
             v=DynamicValue(Type(v['kind']),None)
         elif t.kind=='unicode' and not t.nullable and isinstance(v,list): v=UnicodeText(tuple(v))
@@ -102,8 +104,11 @@ class SharedProject:
         for name,fields in classes.items(): self.heap.define_class(name,fields,parents.get(name))
         for name,t in self._types.items():
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
-            self._check_global(name,t,initial_values[name])
-            self._values[name]=initial_values[name]
+            value=initial_values[name]
+            if self._constraints.get(name,'').startswith('unsigned-slice:') and value=={'kind':'goUnsignedSliceNil'}:
+                data=self.heap.allocate_array(Type('bigint'),0);value=self.heap.allocate(t.nominal,{'data':data,'length':0,'capacity':0,'offset':0,'isNil':True})
+            self._check_global(name,t,value)
+            self._values[name]=value
         if javascript_realm_setup is not None:
             self._initialization='configuring'
             try: javascript_realm_setup(self)
@@ -119,6 +124,7 @@ class SharedProject:
         self._check_value(t,value)
         constraint=self._constraints.get(name,'')
         if constraint.startswith('unsigned:') and not 0<=value<(1<<int(constraint[10:])): fail('INVALID_INPUT','unsigned global constraint')
+        if constraint.startswith('unsigned-slice:'): self.heap.claim_unsigned_slice(value,int(constraint[16:]))
     def _check_value(self,t,value):
         from .values_v02 import DynamicValue, bounded_bigint
         self.heap._check(t,value)
@@ -382,7 +388,7 @@ class SharedProject:
     def globals(self): return copy.deepcopy(self._values)
 
 
-def validate_global_manifest(program,manifest,*,allow_constraints=False,allow_unsigned=False):
+def validate_global_manifest(program,manifest,*,allow_constraints=False,allow_unsigned=False,allow_unsigned_slice=False):
     """Check every P global operation against an explicit type contract."""
     if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list): fail('INVALID_FORMAT','global manifest')
     declared={}
@@ -390,7 +396,7 @@ def validate_global_manifest(program,manifest,*,allow_constraints=False,allow_un
         if not isinstance(item,dict) or set(item) not in ({'name','type'},{'name','type','constraint'}) or not isinstance(item['name'],str) or not item['name'] or item['name'] in declared: fail('INVALID_FORMAT','global declaration')
         if 'constraint' in item:
             if not _valid_constraint(item['constraint'],item['type']): fail('INVALID_FORMAT','global constraint')
-            if not allow_constraints or item['constraint'].startswith('unsigned:') and not allow_unsigned: fail('UNSUPPORTED_FEATURE','target global constraint')
+            if not allow_constraints or item['constraint'].startswith('unsigned:') and not allow_unsigned or item['constraint'].startswith('unsigned-slice:') and not allow_unsigned_slice: fail('UNSUPPORTED_FEATURE','target global constraint')
         declared[item['name']]=_type(item['type'])
     _,instructions=materialize(program)
     if any('constraint' in item for item in manifest['globals']) and any(op.get('op')=='input' and op['type'].kind in ('dynamic','jsobject','jsiterator') for op in instructions): fail('UNSUPPORTED_FEATURE','constrained project raw dynamic input ABI')

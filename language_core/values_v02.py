@@ -229,6 +229,7 @@ class Heap:
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
         self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -303,6 +304,7 @@ class Heap:
         nominal,values=self._object(ref)
         if not isinstance(field,str) or field not in self._classes[nominal]: fail('UNRESOLVED_BINDING','field not defined')
         self._check(self._classes[nominal][field],value)
+        if ref.object_id in self._unsigned_slice_headers and value!=values[field]: fail('INVALID_INPUT','unsigned slice header cannot be changed')
         if (ref.object_id,field) in self._owned_edges and value!=values[field]: fail('INVALID_PROGRAM','owned subobject cannot be rebound')
         self._log(('store',ref.object_id,field)); values[field]=value
     def claim_object_graph(self,root):
@@ -1791,11 +1793,27 @@ class Heap:
         if type(index) is not int: fail('INVALID_PROGRAM','array index')
         if not 0<=index<len(values): raise VMThrow('java.lang.ArrayIndexOutOfBoundsException')
         self._log(('array_load',ref.object_id,index));return values[index]
+    def claim_unsigned_slice(self,header,bits):
+        if bits not in (8,16,32,64): fail('INVALID_FORMAT','unsigned slice width')
+        _,fields=self._object(header)
+        if set(fields)!={'data','length','capacity','offset','isNil'}: fail('INVALID_INPUT','unsigned slice header')
+        data=fields['data'];element,values=self._array(data);length=fields['length'];capacity=fields['capacity'];offset=fields['offset'];nil=fields['isNil']
+        if element!=Type('bigint') or any(type(v) is not int for v in (length,capacity,offset)) or type(nil) is not bool or not 0<=length<=capacity or not 0<=offset<=len(values) or capacity>len(values)-offset or nil and capacity!=0: fail('INVALID_INPUT','unsigned slice header')
+        limit=1<<bits;end=offset+capacity
+        if any(type(v) is not int or not 0<=v<limit for v in values[offset:end]): fail('INVALID_INPUT','unsigned slice element')
+        ranges=self._unsigned_array_ranges.get(data.object_id,[]);entry=(offset,end,bits)
+        if entry not in ranges:
+            if self._unsigned_range_count>=1000000: fail('RESOURCE_LIMIT','unsigned slice contracts')
+            self._unsigned_array_ranges.setdefault(data.object_id,[]).append(entry);self._unsigned_range_count+=1
+        self._unsigned_slice_headers.add(header.object_id)
     def array_store(self,ref,index,value):
         element,values=self._array(ref)
         if type(index) is not int: fail('INVALID_PROGRAM','array index')
         if not 0<=index<len(values): raise VMThrow('java.lang.ArrayIndexOutOfBoundsException')
-        self._check(element,value);self._log(('array_store',ref.object_id,index));values[index]=value
+        self._check(element,value)
+        for start,end,bits in self._unsigned_array_ranges.get(ref.object_id,()):
+            if start<=index<end and (type(value) is not int or not 0<=value<(1<<bits)): fail('INVALID_INPUT','unsigned slice element')
+        self._log(('array_store',ref.object_id,index));values[index]=value
     def _address(self,address):
         if address is None: raise VMThrow('c.UndefinedBehavior')
         if not isinstance(address,Address) or address.heap_id!=self._heap_id or not isinstance(address.handle_id,str) or address.handle_id not in self._addresses: fail('INVALID_PROGRAM','invalid address handle')

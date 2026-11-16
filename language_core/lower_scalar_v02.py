@@ -9,7 +9,12 @@ from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
 
-def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_internal=False,nominal_namespace=None):
+def scalar_slice_nominal(namespace, kind):
+    if not isinstance(namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',namespace) or not isinstance(kind,str) or not kind.startswith('slice:'): fail('INVALID_FORMAT','scalar slice identity')
+    return hashlib.sha256(('scalar-slice-v1\0'+namespace+'\0'+kind).encode('utf-8')).hexdigest()[:32]
+
+
+def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_internal=False,nominal_namespace=None,extra_slice_kinds=()):
     if nominal_namespace is not None and (not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','scalar nominal namespace')
     entries=[n for n in nodes if (allow_internal or n.get('public',True)) and n['name']==entry_name]
     if len(entries)!=1: fail('UNRESOLVED_BINDING','scalar entry')
@@ -33,11 +38,13 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             if kind not in slice_ids:
                 if nominal_namespace is None: slice_ids[kind]=ident()
                 else:
-                    nominal=hashlib.sha256(('scalar-slice-v1\0'+nominal_namespace+'\0'+kind).encode('utf-8')).hexdigest()[:32]
+                    nominal=scalar_slice_nominal(nominal_namespace,kind)
                     if nominal=='0'*32 or nominal in issued: fail('CONFLICT','scalar nominal identity')
                     issued.add(nominal);slice_ids[kind]=nominal
             return {'kind':'ref','nominal':slice_ids[kind],'nullable':False}
         return {'kind':kind}
+    if not isinstance(extra_slice_kinds,(tuple,list)) or any(k not in ('slice:u8','slice:u16','slice:u32','slice:u64') for k in extra_slice_kinds): fail('INVALID_FORMAT','scalar extra slice kinds')
+    for slice_kind in extra_slice_kinds: descriptor(slice_kind)
     signatures={n['name']:(ident(),[p['type'] for p in n['params']],n['returns']) for n in nodes}
     def unsigned_normalize(region,value,kind):
         modulus=ident();result=ident();region.extend([{'op':'const','id':modulus,'type':{'kind':'bigint'},'value':str(1 << int(kind[1:]))},{'op':'mod','id':result,'left':value,'right':modulus}]);return result
@@ -59,7 +66,6 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         if depth>64: fail('RESOURCE_LIMIT','Scalar expression depth')
         k=node['kind'];t=node['type']
         if k=='global':
-            if t.startswith('slice:u'): fail('UNSUPPORTED_FEATURE','unsigned slice global contract')
             out=ident();region.append({'op':'globalLoad','id':out,'name':node['name'],'type':descriptor(t)})
             if t in ('u8','u16','u32','u64'): unsigned_check(region,out,t)
             return out,t
@@ -429,7 +435,6 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice assignment')
             value=slice_box(value,t,region);index=slice_index(node['index'],region,scope,depth);data=ident();offset=ident();physical=ident();region.extend([{'op':'load','id':data,'object':array,'field':'data'},{'op':'load','id':offset,'object':array,'field':'offset'},{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayStore','array':data,'index':physical,'value':value}])
         elif k=='globalSet':
-            if node['type'].startswith('slice:u'): fail('UNSUPPORTED_FEATURE','unsigned slice global contract')
             value,t=expression(node['value'],region,scope)
             if t!=node['type']: fail('INVALID_PROGRAM','Scalar global assignment')
             if t in ('u8','u16','u32','u64'): unsigned_check(region,value,t)
