@@ -3314,3 +3314,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - P and JavaScript now model Array.prototype.keys and entries in addition to values, using the shared live-length iterator; entries create modeled two-element arrays. P passed a keys example and P/Node passed an entries example. Other targets still reject these intrinsic methods or are unverified; getter effects, mutation and resource edges remain unverified.
 
 - Java target now emits Array.prototype.keys and entries using the modeled iterator. One entries spread source example compiled and returned true; getter effects, mutation and broader behavior remain unverified.
+
+- Go target now emits Array.prototype.keys and entries using the modeled iterator. One entries spread source example compiled and returned true; getter effects, mutation and broader behavior remain unverified.
