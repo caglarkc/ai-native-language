@@ -528,6 +528,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return expr(children[0],region,depth+1,condition=True)
             if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1 and n.get('castKind')=='IntegralToBoolean' and typename in ('_Bool','bool') and children[0].get('type',{}).get('qualType') in ('int','long'):
                 return expr(children[0],region,depth+1,condition=True)
+            if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1 and n.get('castKind')=='FloatingToBoolean' and typename in ('_Bool','bool') and children[0].get('type',{}).get('qualType')=='double':
+                return expr(children[0],region,depth+1,condition=True)
+            if condition and typename=='double':
+                operand,t=expr(n,region,depth+1)
+                if t!='f64': fail('UNSUPPORTED_FEATURE','C floating condition')
+                zero=ident();equal=ident();value=ident();region.extend([{'op':'f64','id':zero,'bits':'0000000000000000'},{'op':'f64Eq','id':equal,'left':operand,'right':zero},{'op':'not','id':value,'value':equal}]);return value,'bool'
             if condition and typename in ('int','long') and not (kind=='BinaryOperator' and n.get('opcode') in ('<','>','<=','>=','==','!=','&&','||') or kind=='UnaryOperator' and n.get('opcode')=='!'):
                 operand,t=expr(n,region,depth+1)
                 if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C scalar condition')
