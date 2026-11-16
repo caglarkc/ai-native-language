@@ -32,7 +32,6 @@ def emit_c_project(collection,*,cpp=False):
                 if node['op']=='input' and node.get('type',{}).get('kind')=='dynamic': has_dynamic_input=True
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)
-    if effect_manifest is not None and unsigned_slice and has_js_ops: fail('UNSUPPORTED_FEATURE','C sealed slice JavaScript effects')
     primitive_dynamic=unsigned_slice and has_dynamic_input and not has_js_ops
     shared_js=has_js_ops or (has_dynamic_input and not primitive_dynamic)
     for module in collection['modules']:
@@ -166,7 +165,8 @@ static void _jsHostRegister(Project *p) { if(_jsHostSerial==UINT64_MAX) return; 
 static void _jsHostRelease(Project *p) { JSHostProject **r=&_jsHostProjects; while(*r && (*r)->project!=p) r=&(*r)->next; if(!*r) return; JSHostProject *old=*r; *r=old->next; JSHostValue *v=old->values; while(v) { JSHostValue *next=v->next; free(v); v=next; } free(old); }
 static JSHostProject *_jsHostProject(uint64_t id) { for(JSHostProject *p=_jsHostProjects;p;p=p->next) if(p->id==id && p->project->ctx.project==p->project) return p; return NULL; }
 static Dynamic *_jsHostResolve(JSHostProject *p,JSHostHandle h) { if(!p || h.project!=p->id || !h.value) return NULL; for(JSHostValue *v=p->values;v;v=v->next) if(v->id==h.value) return v->value; return NULL; }
-static bool _jsHostStore(JSHostProject *p,Dynamic *value,JSHostHandle *out) { if(!p || !value || !out || p->count>=1000000 || _jsHostSerial==UINT64_MAX) return false; JSHostValue *v=(JSHostValue*)malloc(sizeof *v); if(!v) return false; v->id=++_jsHostSerial; v->value=value; v->next=p->values; p->values=v; p->count++; out->project=p->id; out->value=v->id; return true; }"""
+static bool _jsHostStore(JSHostProject *p,Dynamic *value,JSHostHandle *out) { if(!p || !value || !out || p->count>=1000000 || _jsHostSerial==UINT64_MAX) return false; JSHostValue *v=(JSHostValue*)malloc(sizeof *v); if(!v) return false; v->id=++_jsHostSerial; v->value=value; v->next=p->values; p->values=v; p->count++; out->project=p->id; out->value=v->id; return true; }
+static void _jsHostDrop(JSHostProject *p,JSHostHandle h) { if(!p || p->id!=h.project) return; JSHostValue **slot=&p->values; while(*slot && (*slot)->id!=h.value) slot=&(*slot)->next; if(*slot) { JSHostValue *old=*slot; *slot=old->next; free(old); p->count--; } }"""
         prefix=prefix.replace('const Event *events; bool borrowed; } Result;', 'const Event *events; bool borrowed; uint64_t project_id; } Result;')
         prefix,n=re.subn(r'(typedef struct \{ Context ctx; Value slots\[\d+\]; \} Project;)',lambda m:m.group(1)+'\n'+registry,prefix,count=1)
         if n!=1: fail('INVALID_PROGRAM','C project registry layout')
@@ -220,6 +220,14 @@ static bool _sliceResolveValue(uint64_t project,uint64_t handle,Value *out) { if
         prefix=prefix.replace('bool borrowed; uint64_t project_id; } Result;', 'bool borrowed; uint64_t project_id; uint64_t slice_value; } Result;').replace('bool borrowed; } Result;', 'bool borrowed; uint64_t slice_value; } Result;')
         prefix,n=re.subn(r'(typedef struct \{ Context ctx; Value slots\[\d+\]; \} Project;)',lambda m:m.group(1)+'\n'+registry,prefix,count=1)
         if n!=1: fail('INVALID_PROGRAM','C slice registry layout')
+        if shared_js:
+            for i,line in enumerate(api):
+                if line.startswith(link+'bool projectJSResult('):
+                    api[i]=link+'bool projectJSResult(uint64_t id,Result result,JSHostHandle *out) { JSHostProject *p=_jsHostProject(id); if(!p || !out || result.project_id!=id || result.error || !result.slice_value) return false; SliceProjectRecord *s=_sliceProjects; while(s && s->project!=p->project) s=s->next; Value value; if(!s || !_sliceResolveValue(s->id,result.slice_value,&value) || value.tag!=11 || !value.data.y) return false; return _jsHostStore(p,value.data.y,out); }'
+                    break
+            else: fail('INVALID_PROGRAM','C shared JS result layout')
+            api.append(link+'bool projectJSToSlice(uint64_t id,JSHostHandle value,uint64_t *output) { Project *p=_sliceProject(id); JSHostProject *host=_jsHostProject(value.project); Dynamic *d=_jsHostResolve(host,value); if(!p || !host || host->project!=p || !d || !output) return false; uint64_t result=_sliceStoreValue(p,_value_y(d)); if(!result) return false; *output=result; return true; }')
+            api.append(link+'bool projectSliceToJS(uint64_t id,uint64_t handle,JSHostHandle *output) { Project *p=_sliceProject(id); if(!p || !output) return false; JSHostProject *host=_jsHostProjects; while(host && host->project!=p) host=host->next; Value value; if(!host || !_sliceResolveValue(id,handle,&value) || value.tag!=11 || !value.data.y) return false; return _jsHostStore(host,value.data.y,output); }')
         prefix=prefix.replace('void project_release(Project *p) { if(!p) return;', 'void project_release(Project *p) { if(!p) return; _sliceRelease(p);',1)
         api.append('static bool _sliceResultFieldIndex(const char *kind,const char *field,size_t *index) {')
         for cid,fields in sorted(classes.items()):
@@ -300,11 +308,16 @@ static bool _sliceResolveValue(uint64_t project,uint64_t handle,Value *out) { if
         for key,public in names.items():
             types=entry_inputs[key]
             if key in internal_entries or any(t.kind not in ('bool','i32','i64','f64','bigint','text','unicode','bytes','ref','array','dict','address','dynamic') for t in types): continue
-            checks=[];args=[];init=[];big_cleanup=[];has_big=any(t.kind=='bigint' for t in types);has_text=any(t.kind in ('text','unicode','bytes') for t in types);has_dynamic=any(t.kind=='dynamic' for t in types);tag_map={'bool':(1,'b'),'i32':(2,'i'),'i64':(3,'l'),'f64':(9,'d'),'ref':(6,'o'),'array':(7,'a'),'dict':(10,'m'),'address':(13,'p')}
-            if has_dynamic and not primitive_dynamic: continue
+            checks=[];args=[];init=[];big_cleanup=[];dynamic_init=[];dynamic_cleanup=[];has_big=any(t.kind=='bigint' for t in types);has_text=any(t.kind in ('text','unicode','bytes') for t in types);has_dynamic=any(t.kind=='dynamic' for t in types);tag_map={'bool':(1,'b'),'i32':(2,'i'),'i64':(3,'l'),'f64':(9,'d'),'ref':(6,'o'),'array':(7,'a'),'dict':(10,'m'),'address':(13,'p')}
             for i,t in enumerate(types):
                 if t.kind=='dynamic':
-                    checks.append('  if(!dynamics) return bad; DynamicInput dyn'+str(i)+'=dynamics['+str(i)+']; if(dyn'+str(i)+'.kind==DYNAMIC_OWNED) { Value owned; if(!_sliceResolveValue(id,handles['+str(i)+'],&owned) || owned.tag!=11 || !owned.data.y) return bad; dyn'+str(i)+'.value=owned; }');args.append('dyn'+str(i));continue
+                    if primitive_dynamic:
+                        checks.append('  if(!dynamics) return bad; DynamicInput dyn'+str(i)+'=dynamics['+str(i)+']; if(dyn'+str(i)+'.kind==DYNAMIC_OWNED) { Value owned; if(!_sliceResolveValue(id,handles['+str(i)+'],&owned) || owned.tag!=11 || !owned.data.y) return bad; dyn'+str(i)+'.value=owned; }')
+                    else:
+                        checks.append('  Value owned'+str(i)+'; if(!_sliceResolveValue(id,handles['+str(i)+'],&owned'+str(i)+') || owned'+str(i)+'.tag!=11 || !owned'+str(i)+'.data.y) return bad;')
+                        dynamic_init.append('  JSHostHandle dyn'+str(i)+'={0,0}; if(!_jsHostStore(jsproject,owned'+str(i)+'.data.y,&dyn'+str(i)+')) { '+''.join(dynamic_cleanup)+''.join(big_cleanup)+' return bad; }')
+                        dynamic_cleanup.append(' _jsHostDrop(jsproject,dyn'+str(i)+');')
+                    args.append('dyn'+str(i));continue
                 if t.kind=='bigint':
                     checks.append('  if(!bigints || !bigints['+str(i)+']) return bad; { const char *s=bigints['+str(i)+']; if(*s==45) s++; size_t n=0; while(n<=4096 && s[n]) { if(s[n]<48 || s[n]>57) return bad; n++; } if(!n || n>4096) return bad; }')
                     init.append('  BigInt big'+str(i)+'; mpz_init(big'+str(i)+'.value); if(mpz_set_str(big'+str(i)+'.value,bigints['+str(i)+'],10)!=0) abort();')
@@ -319,13 +332,14 @@ static bool _sliceResolveValue(uint64_t project,uint64_t handle,Value *out) { if
                     args.append('arg'+str(i)+'.data.'+field)
                 else:
                     checks.append('  if(values['+str(i)+'].tag!='+str(tag)+') return bad;');args.append('values['+str(i)+'].data.'+field)
-            suffix='_handles'+('_big' if has_big else '')+('_text' if has_text else '')+('_primitive' if has_dynamic else '');extra=(',const char *const *bigints' if has_big else '')+(',const Text *const *texts' if has_text else '')+(',const DynamicInput *dynamics' if has_dynamic else '')
+            suffix='_handles'+('_big' if has_big else '')+('_text' if has_text else '')+('_primitive' if has_dynamic and primitive_dynamic else '');extra=(',const char *const *bigints' if has_big else '')+(',const Text *const *texts' if has_text else '')+(',const DynamicInput *dynamics' if has_dynamic and primitive_dynamic else '')
             effect_args=['effectBindings','effectCount'] if effect_manifest is not None else []
             call=public+'('+', '.join(args+['p']+effect_args)+')'
-            result=('  Result result='+call+';\n'+'\n'.join(big_cleanup)+'\n  return result;' if has_big else '  return '+call+';')
+            if has_dynamic and not primitive_dynamic: dynamic_init.insert(0,'  JSHostProject *jsproject=_jsHostProjects; while(jsproject && jsproject->project!=p) jsproject=jsproject->next; if(!jsproject) { '+''.join(big_cleanup)+' return bad; }')
+            result=('  Result result='+call+';\n'+''.join(dynamic_cleanup)+'\n'+'\n'.join(big_cleanup)+'\n  return result;' if has_big or dynamic_cleanup else '  return '+call+';')
             effect_params=',const EffectBinding *effectBindings,size_t effectCount' if effect_manifest is not None else ''
             effect_check=' if(!_validate_effects(effectBindings,effectCount)) { bad.error="INVALID_EFFECT_BINDING"; return bad; }' if effect_manifest is not None else ''
-            api.append(link+'Result '+public+suffix+'(uint64_t id,const Value *values,const uint64_t *handles'+extra+',size_t count'+effect_params+') { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,false}; Project *p=_sliceProject(id); if(!p || count!='+str(len(types))+' || (count && (!values || !handles))) return bad;'+effect_check+'\n'+'\n'.join(checks+init)+'\n'+result+' }')
+            api.append(link+'Result '+public+suffix+'(uint64_t id,const Value *values,const uint64_t *handles'+extra+',size_t count'+effect_params+') { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,false}; Project *p=_sliceProject(id); if(!p || count!='+str(len(types))+' || (count && (!values || !handles))) return bad;'+effect_check+'\n'+'\n'.join(checks+init+dynamic_init)+'\n'+result+' }')
     realm_body=('  if(!failure) return NULL; memset(failure,0,sizeof *failure);\n')+('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n  if(!p) return NULL;\n  if(setup && !setup(p,user)) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; *failure=bad; project_release(p); return NULL; }\n'+'\n'.join(startup)+'\n  return p;'
     if guard_lifecycle: realm_body=realm_body.replace('  if(!p) return NULL;\n','  if(!p) return NULL; p->ctx.initialization_state=1;\n',1).replace('  return p;','  p->ctx.initialization_state=0; return p;',1)
     if unsigned_slice: realm_body=realm_body.replace('  if(!p) return NULL;', '  if(!p) return NULL; if(!_sliceRegister(p)) { project_release(p); return NULL; }',1)

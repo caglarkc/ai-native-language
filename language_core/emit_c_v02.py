@@ -33,7 +33,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=_project_dynamic,allow_unsigned_slice=_unsigned_slice_project,allow_primitive_dynamic=_primitive_project_dynamic)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=_project_dynamic,allow_unsigned_slice=_unsigned_slice_project,allow_primitive_dynamic=_primitive_project_dynamic,allow_guarded_dynamic=_shared_js and _unsigned_slice_project)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
@@ -48,7 +48,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     has_js |= _shared_js
     if _primitive_project_dynamic and has_js: fail('UNSUPPORTED_FEATURE','C primitive dynamic profile excludes JavaScript operations')
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
-    if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','C JavaScript bigint shared-project or effect ABI')
+    if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None) and not (_shared_js and _unsigned_slice_project): fail('UNSUPPORTED_FEATURE','C JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
     if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     encoded_program=json.dumps(program,sort_keys=True)
