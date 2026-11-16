@@ -632,6 +632,17 @@ class Heap:
                 self.js_object_define_data_descriptor(backing,Text.from_string('setPrototypeOf'),self.js_intrinsic_callable('Object.setPrototypeOf'),True,False,True)
                 for method in ('create','defineProperties','assign','keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols','getOwnPropertyDescriptors','freeze','seal','isFrozen','isSealed','fromEntries','groupBy'):
                     self.js_object_define_data_descriptor(backing,Text.from_string(method),self.js_intrinsic_callable('Object.'+method),True,False,True)
+            if raw.name=='global.Symbol':
+                backing=self.js_object_new()
+                self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
+                self._js_object(backing)['symbol_static_pending']=True
+                self.js_object_set_prototype(backing,self.js_function_default_prototype())
+                self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),0),False,False,True)
+                self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string('Symbol')),False,False,True)
+                self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),self._js_primitive_prototype('Symbol')),False,False,False)
+                for name in ('iterator','toPrimitive','toStringTag'):
+                    value=self.js_symbol_iterator() if name=='iterator' else self.js_symbol_well_known(name)
+                    self.js_object_define_data_descriptor(backing,Text.from_string(name),value,False,False,False)
             names={'ThrowTypeError':'','Array.prototype.values':'values','Array.prototype.keys':'keys','Array.prototype.entries':'entries','ArrayIterator.prototype.next':'next','String.prototype.iterator':'[Symbol.iterator]','StringIterator.prototype.next':'next','Iterator.prototype.iterator':'[Symbol.iterator]'}
             from .javascript_intrinsics_v02 import DATE_METHOD_ARITY
             metadata={name:(label,0) for name,label in names.items()}
@@ -661,6 +672,7 @@ class Heap:
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
     _JS_OBJECT_STATIC_NAMES=()
+    _JS_SYMBOL_UNMODELED_STATIC_NAMES=('for','keyFor','asyncIterator','hasInstance','isConcatSpreadable','match','matchAll','replace','search','species','split','unscopables','dispose','asyncDispose')
 
     def _js_reject_missing_object_static(self,ref,key):
         self._js_guard_pending_object_static(self._js_object(ref),key)
@@ -668,6 +680,8 @@ class Heap:
     def _js_guard_pending_object_static(self,obj,key):
         if obj.get('object_static_pending') and key.units not in obj['properties'] and any(key.units==tuple(map(ord,name)) for name in self._JS_OBJECT_STATIC_NAMES):
             fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
+        if obj.get('symbol_static_pending') and key.units not in obj['properties'] and any(key.units==tuple(map(ord,name)) for name in self._JS_SYMBOL_UNMODELED_STATIC_NAMES):
+            fail('UNSUPPORTED_FEATURE','JavaScript Symbol static intrinsic not modeled')
 
     def js_function_own_get(self,function,key):
         backing=self._js_function_own_backing(function)
@@ -2486,7 +2500,7 @@ class Heap:
     def js_keys_iterator(self,ref,*,all_keys=False):
         obj=self._js_object(ref)
         if all_keys:
-            for name in self._JS_OBJECT_STATIC_NAMES:
+            for name in self._JS_OBJECT_STATIC_NAMES+self._JS_SYMBOL_UNMODELED_STATIC_NAMES:
                 key=Text.from_string(name)
                 if key.units not in obj['properties']: self._js_reject_missing_object_static(ref,key)
         if obj.get('intrinsic') is not None and obj.get('intrinsic')!='Date': fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
