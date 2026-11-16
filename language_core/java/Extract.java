@@ -403,8 +403,13 @@ class Extract {
       for(StatementTree child:block.getStatements()) items.add(cfgStatement(new TreePath(path,child),returns,depth+1));
       return "{\"kind\":\"sequence\",\"items\":"+items+"}";
     }
-    if(t instanceof BreakTree b) { if(b.getLabel()!=null) throw new IllegalArgumentException("labeled break");return "{\"kind\":\"break\"}"; }
-    if(t instanceof ContinueTree c) { if(c.getLabel()!=null) throw new IllegalArgumentException("labeled continue");return "{\"kind\":\"continue\"}"; }
+    if(t instanceof BreakTree b) return "{\"kind\":\"break\""+(b.getLabel()==null?"":",\"label\":"+q(b.getLabel().toString()))+"}";
+    if(t instanceof ContinueTree c) return "{\"kind\":\"continue\""+(c.getLabel()==null?"":",\"label\":"+q(c.getLabel().toString()))+"}";
+    if(t instanceof LabeledStatementTree labeled) {
+      StatementTree body=labeled.getStatement();
+      if(!(body instanceof WhileLoopTree) && !(body instanceof ForLoopTree)) throw new IllegalArgumentException("non-loop label");
+      return "{\"kind\":\"label\",\"label\":"+q(labeled.getLabel().toString())+",\"body\":"+cfgStatement(new TreePath(path,body),returns,depth+1)+"}";
+    }
     if(t instanceof IfTree branch) {
       TreePath test=new TreePath(path,branch.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");
       String other=branch.getElseStatement()==null ? "{\"kind\":\"sequence\",\"items\":[]}" : cfgStatement(new TreePath(path,branch.getElseStatement()),returns,depth+1);

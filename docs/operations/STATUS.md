@@ -3516,3 +3516,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - JavaScript user-iterator bodies now route break/continue/return through the completion guard so a failing `return()` is not caught and called again by the same iterator's throw guard. Supported labeled loop exits are allowed through this path. A P host iterator whose `return()` throws was called once; nested labeled string iterators passed in P/generated JavaScript. Broader exception precedence, getter effects and remaining target parity are unverified.
 
 - A basic P shared-project check of labeled `break` across two host iterators observed close order inner then outer. Other abrupt paths, failure precedence and target runtimes are not comprehensively validated.
+
+- Java's javac-resolved importer now maps labels on supported while/for loops and labeled break/continue into shared CFG targets; labeled non-loop statements remain explicitly unsupported. Basic nested labeled break passed in P, and labeled continue passed in P/generated JavaScript using the existing local JDK 17. Broader Java control-flow/cleanup and all-target parity remain unverified.

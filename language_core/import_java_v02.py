@@ -405,7 +405,14 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 if kind=='if': return {'kind':'if','condition':node['condition'],'then':cfg_record(node['then'],depth+1),'else':cfg_record(node['else'],depth+1)}
                 if kind=='loop': return {'kind':'loop','condition':node['condition'],'body':cfg_record(node['body'],depth+1),'post':cfg_record(node.get('post',{'kind':'sequence','items':[]}),depth+1)}
                 if kind=='try': return {'kind':'try','stateful':node.get('stateful',False),'body':cfg_record(node['body'],depth+1),'handlers':[{'type':entry['type'],'body':cfg_record(entry['body'],depth+1)} for entry in node['handlers']],'finally':cfg_record(node['finally'],depth+1)}
-                if kind in ('break','continue'): return {'kind':kind}
+                if kind in ('break','continue'):
+                    result={'kind':kind}
+                    if 'label' in node: result['label']=node['label']
+                    return result
+                if kind=='label':
+                    result=cfg_record(node['body'],depth+1);loop=result if result.get('kind')=='loop' else result['items'][-1]
+                    if loop.get('kind')!='loop' or loop.get('label') is not None: fail('UNSUPPORTED_FEATURE','Java nested loop label')
+                    loop['label']=node['label'];return result
                 if kind=='assign': return {'kind':'local','source':node}
                 if kind=='leaf': return {'kind':'return' if node['value']['kind'] in ('return','returnUnit') else 'local','source':node['value']}
                 fail('UNSUPPORTED_FEATURE','Java CFG statement')
