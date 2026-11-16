@@ -15,6 +15,7 @@ def emit_swift_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
+    internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
@@ -31,6 +32,7 @@ def emit_swift_project(collection):
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','Swift runtime mismatch')
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('public func run(', 'public func '+public+'(')
+            if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('public func '+public+'(', 'fileprivate func '+public+'(',1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -113,4 +115,4 @@ def emit_swift_project(collection):
         startup.append('  _ = try '+call+'(p).result.get()')
     if startup: prefix=prefix.replace('public init(_ initial:[String:Value])', 'fileprivate init(_ initial:[String:Value])',1)
     init='\npublic func newInitializedProject(realmSetup:((ProjectState) throws -> Void)?=nil) throws -> ProjectState {\n  let p=try ProjectState(['+(', '.join(values) if values else ':')+'])\n  try realmSetup?(p)\n'+'\n'.join(startup)+'\n  return p\n}\n'
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

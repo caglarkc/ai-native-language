@@ -14,10 +14,12 @@ def emit_dart_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
+    internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={}
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix;klass='Program_'+suffix
+            if module['name']+'::'+entry['name'] in internal_entries: public='_'+public;klass='_'+klass
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
             source_manifest=entry.get('sourceManifest',{})
@@ -108,4 +110,4 @@ def emit_dart_project(collection):
     if startup: prefix=prefix.replace('ProjectState(Map<String,Object?> initial)', 'ProjectState._(Map<String,Object?> initial)',1)
     constructor='ProjectState._' if startup else 'ProjectState'
     init='\nProjectState newInitializedProject([void Function(ProjectState)? realmSetup]) { final p='+constructor+'({'+', '.join(values)+'}); realmSetup?.call(p);\n'+'\n'.join(startup)+'\n  return p; }\n'
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

@@ -15,6 +15,7 @@ def emit_rust_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
+    internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     pending=[collection['modules']]; operations=set()
     while pending:
@@ -39,6 +40,7 @@ def emit_rust_project(collection):
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','Rust runtime mismatch')
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('pub fn run(', 'pub fn '+public+'(')
+            if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('pub fn '+public+'(', 'fn '+public+'(',1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -144,4 +146,4 @@ def emit_rust_project(collection):
     if startup: prefix=prefix.replace('pub fn new_project(', 'fn new_project(',1)
     error_type='PError' if startup and 'pub enum PError' in prefix else 'String'
     init='\npub fn new_initialized_project()->Result<Project,'+error_type+'> { new_initialized_project_with_realm(None) }\npub fn new_initialized_project_with_realm(setup:Option<&dyn Fn(&Project)->Result<(),String>>)->Result<Project,'+error_type+'> { let mut initial=std::collections::HashMap::new();\n'+'\n'.join(values)+'\n  let p=new_project(initial)?; if let Some(f)=setup { f(&p)?; }\n'+'\n'.join(startup)+'\n  Ok(p)\n}\n'
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

@@ -15,6 +15,7 @@ def emit_kotlin_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
+    internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
@@ -31,6 +32,7 @@ def emit_kotlin_project(collection):
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','Kotlin runtime mismatch')
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('  fun run(', '  fun '+public+'(')
+            if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('  fun '+public+'(', '  private fun '+public+'(',1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -114,4 +116,4 @@ def emit_kotlin_project(collection):
         startup.append('    run { val r='+call+'(p); if(r.kind!="return") { val value=r.value; if(value is PException) throw VMThrow(value.type,value); throw VMThrow(value as String) } }')
     if startup: prefix=prefix.replace('  fun newProject(', '  private fun newProject(',1)
     init='  fun newInitializedProject(realmSetup:((Project)->Unit)?=null):Project {\n    val p=newProject(mapOf('+', '.join(values)+'))\n    realmSetup?.invoke(p)\n'+'\n'.join(startup)+'\n    return p\n  }\n'
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

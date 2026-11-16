@@ -17,6 +17,7 @@ def emit_go_project(collection):
     # All entries share one nominal universe.  Materialize the union in each
     # emitted program so runtime helpers and address-field contracts agree.
     shared_classes=shared_class_declarations(collection)
+    internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     manifest,initial=decode_initial_state(collection['state'])
     prefix=None;parts=[];names={};function_ids=set();shared_js=True
     pending=[collection['modules']]
@@ -30,6 +31,7 @@ def emit_go_project(collection):
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24]
             public='Run_'+suffix
+            if module['name']+'::'+entry['name'] in internal_entries: public='_'+public
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
@@ -108,4 +110,4 @@ def emit_go_project(collection):
     if startup:
         prefix=prefix.replace('func NewProject(', 'func _newProject(',1);constructor='_newProject'
     init='\nfunc NewInitializedProject() *Project { return NewInitializedProjectWithRealm(nil) }\nfunc NewInitializedProjectWithRealm(setup func(*Project)) *Project { p:='+constructor+'(map[string]any{'+', '.join(values)+'}); if setup!=nil { setup(p) };'+startup+' return p }\n'
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

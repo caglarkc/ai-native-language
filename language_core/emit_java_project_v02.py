@@ -17,6 +17,7 @@ def emit_java_project(collection):
     # All entries share one nominal universe.  Materialize the union in each
     # emitted program so runtime helpers and address-field contracts agree.
     shared_classes=shared_class_declarations(collection)
+    internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();contracts={}
     from .java_build_v02 import effect_manifest_from_build
     for module in collection['modules']:
@@ -51,6 +52,7 @@ def emit_java_project(collection):
             # Keep each entry's static functions distinct; graph equality is checked at callback invocation.
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('public static Result run(', 'public static Result '+public+'(')
+            if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('public static Result '+public+'(', 'private static Result '+public+'(',1)
             source_manifest=entry.get('sourceManifest',{})
             if source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True:
                 _,instructions=materialize(program)
@@ -121,6 +123,6 @@ def emit_java_project(collection):
         startup.append('    { Result r='+call+'(p); if(!r.kind().equals("return")) { if(r.value() instanceof PException e) throw new PThrow(e); throw new PThrow((String)r.value()); } }')
     if startup: prefix=prefix.replace('public static Project newProject(', 'private static Project newProject(',1)
     init='  public static Project newInitializedProject() { return newInitializedProject(null); }\n  public static Project newInitializedProject(java.util.function.Consumer<Project> realmSetup) { java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    Project p=newProject(initial); if(realmSetup!=null) realmSetup.accept(p);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
-    result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
+    result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
     if effect_manifest is not None: result['effectManifest']=effect_manifest
     return result

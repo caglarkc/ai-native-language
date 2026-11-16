@@ -14,6 +14,7 @@ def emit_r_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
+    internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={}
     for module in collection['modules']:
         for entry in module['exports']:
@@ -105,5 +106,6 @@ def emit_r_project(collection):
       'jsReadBool=function(p,value) '+host+'(p,"readBool",list(value))',
       'jsReadGlobal=function(p,name) '+host+'(p,"readGlobal",list(name))',
       'jsWriteGlobal=function(p,name,value) '+host+'(p,"writeGlobal",list(name,value))'])
-    for public in names.values(): fields.append(public+'=.entry_'+public.removeprefix('run_')+'$run')
-    return {'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':names,'status':'unverified'}
+    for key,public in names.items():
+        if key not in internal_entries: fields.append(public+'=.entry_'+public.removeprefix('run_')+'$run')
+    return {'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

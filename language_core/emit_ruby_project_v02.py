@@ -14,6 +14,7 @@ def emit_ruby_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
+    internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={};shared_header=None
     for module in collection['modules']:
         for entry in module['exports']:
@@ -28,6 +29,10 @@ def emit_ruby_project(collection):
             header,body=source.split('class Program\n',1)
             if shared_header is None: shared_header=header
             elif shared_header!=header: fail('INCOMPATIBLE_BUNDLE','Ruby runtime mismatch')
+            if module['name']+'::'+entry['name'] in internal_entries:
+                marker='@heap.js_mark_realm_used; _event_start=@heap.events.length'
+                if body.count(marker)!=1: fail('INVALID_PROGRAM','Ruby script initializer layout')
+                body=body.replace(marker,'@heap.js_mark_realm_used; @heap.js_claim_script_initializer; _event_start=@heap.events.length',1)
             parts.append('class '+public+'\n'+body);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -98,4 +103,4 @@ def emit_ruby_project(collection):
     private='\n'.join(name+'.send(:private,:create_project_state)' for name in names.values()) if startup else ''
     create=first+'.new.send(:create_project_state, {'+', '.join(values)+'})' if startup else first+'.new.create_project_state({'+', '.join(values)+'})'
     factory='\n'+private+'\nmodule ProjectFactory\n'+'\n'.join(api)+'\n  def self.new_initialized_project(&realm_setup)\n    state='+create+'\n    realm_setup.call(state) if realm_setup\n'+'\n'.join(startup)+'\n    state\n  end\nend\n'
-    return {'source':shared_header+'\n'.join(parts)+factory,'public':names,'status':'unverified'}
+    return {'source':shared_header+'\n'.join(parts)+factory,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

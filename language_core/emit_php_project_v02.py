@@ -15,6 +15,7 @@ def emit_php_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
+    internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
@@ -31,6 +32,10 @@ def emit_php_project(collection):
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','PHP runtime mismatch')
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('function run(', 'function '+public+'(')
+            if module['name']+'::'+entry['name'] in internal_entries:
+                marker='$_heap->jsRealmUsed=true; $eventStart=count($_heap->events);'
+                if tail.count(marker)!=1: fail('INVALID_PROGRAM','PHP script initializer layout')
+                tail=tail.replace(marker,'$_heap->jsRealmUsed=true; if($_heap->jsScriptInitializerUsed) throw new RuntimeException("CONFLICT: script initializer already invoked"); $_heap->jsScriptInitializerUsed=true; $eventStart=count($_heap->events);',1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -108,4 +113,4 @@ def emit_php_project(collection):
     if startup: prefix=prefix.replace('function newProject(', 'function _newProject(',1)
     constructor='_newProject' if startup else 'newProject'
     init='\nfunction newInitializedProject($realmSetup=null) { $p='+constructor+'(['+', '.join(values)+']); if($realmSetup!==null) { if(!is_callable($realmSetup)) throw new InvalidArgumentException("invalid realm setup"); $realmSetup($p); }\n'+'\n'.join(startup)+'\n  return $p; }\n'
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

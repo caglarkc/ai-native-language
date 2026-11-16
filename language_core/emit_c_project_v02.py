@@ -16,6 +16,7 @@ def emit_c_project(collection,*,cpp=False):
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
+    internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();shared_js=False
     pending=[collection['modules']]
     while pending:
@@ -39,6 +40,7 @@ def emit_c_project(collection,*,cpp=False):
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','C runtime mismatch')
             tail=re.sub(r'\b(_(?:f|jsg|jss|jsf|jsrg|jsrs))([0-9a-f]{32})\b',lambda m:m.group(1)+m.group(2)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('Result run(', 'Result '+public+'(')
+            if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('extern "C" Result '+public+'(', 'static Result '+public+'(',1) if cpp else tail.replace('Result '+public+'(', 'static Result '+public+'(',1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     declarations=[];values=[];cleanup=[]
     for index,declaration in enumerate(manifest['globals']):
@@ -164,4 +166,4 @@ static bool _jsHostStore(JSHostProject *p,Dynamic *value,JSHostHandle *out) { if
           link+'bool projectJSReadBool(uint64_t id,JSHostHandle value,bool *out) { JSHostProject *p=_jsHostProject(id); Dynamic *v=_jsHostResolve(p,value); if(!p || !v || !out) return false; Context *c=&p->project->ctx; c->error=NULL; c->exception=NULL; if(_js_kind(c,v)!=4) return false; *out=v->value.data.b; return true; }'])
     realm_body=('  if(!failure) return NULL; memset(failure,0,sizeof *failure);\n')+('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n  if(!p) return NULL;\n  if(setup && !setup(p,user)) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; *failure=bad; project_release(p); return NULL; }\n'+'\n'.join(startup)+'\n  return p;'
     init='\n'+link+'Project *newInitializedProjectWithRealm(Result *failure,bool (*setup)(Project*,void*),void *user) {\n'+realm_body+'\n}\n'+link+'Project *newInitializedProject('+('Result *failure' if startup else 'void')+') { '+('return newInitializedProjectWithRealm(failure,NULL,NULL);' if startup else 'Result ignored={0}; return newInitializedProjectWithRealm(&ignored,NULL,NULL);')+' }\n' 
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
