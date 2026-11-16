@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 from .codec import fail
-from .bitwise_lower_v02 import bit_not, bit_binary
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .lua_string_v02 import lua_short_string
@@ -1049,10 +1049,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':descriptor(yes_type),'entry':entry,'args':[],'blocks':blocks});return out,yes_type
         if language=='kotlin' and kind=='infix_expression':
             parts=children(node)
-            if len(parts)!=3 or parts[1]['type']!='identifier' or text(parts[1]) not in ('and','or','xor'): fail('UNSUPPORTED_FEATURE','Kotlin infix operator')
-            left,lt=expression(parts[0],region,scope,depth+1);right,rt=expression(parts[2],region,scope,depth+1)
+            if len(parts)!=3 or parts[1]['type']!='identifier' or text(parts[1]) not in ('and','or','xor','shl','shr','ushr'): fail('UNSUPPORTED_FEATURE','Kotlin infix operator')
+            left,lt=expression(parts[0],region,scope,depth+1);right,rt=expression(parts[2],region,scope,depth+1);operator=text(parts[1])
+            if operator in ('shl','shr','ushr'):
+                if lt not in ('i32','i64') or rt!='i32': fail('UNSUPPORTED_FEATURE','Kotlin shift operands')
+                count=masked_shift_count(region,ident,right,32 if lt=='i32' else 64)
+                return bit_shift(region,ident,left,count,lt,{'shl':'left','shr':'right','ushr':'unsignedRight'}[operator]),lt
             if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin bitwise operands')
-            return bit_binary(region,ident,left,right,lt,text(parts[1])),lt
+            return bit_binary(region,ident,left,right,lt,operator),lt
         if kind=='binary_expression':
             left_node=field(node,'left');right_node=field(node,'right')
             operator=raw[left_node['end']:right_node['start']].decode('utf-8').strip()
@@ -1080,6 +1084,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
                         {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
                 blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+            if language=='csharp' and operator in ('<<','>>','>>>'):
+                left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
+                if lt not in ('i32','i64') or rt!='i32': fail('UNSUPPORTED_FEATURE','C# shift operands')
+                count=masked_shift_count(region,ident,right,32 if lt=='i32' else 64)
+                return bit_shift(region,ident,left,count,lt,{'<<':'left','>>':'right','>>>':'unsignedRight'}[operator]),lt
             if language in ('rust','csharp','php','lua') and operator in ('&','|','^','~'):
                 if operator=='~' and language!='lua' or operator=='^' and language=='lua': fail('UNSUPPORTED_FEATURE','source bitwise operator')
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
