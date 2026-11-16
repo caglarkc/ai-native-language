@@ -4792,3 +4792,5 @@ Kotlin source now generates `jsRelational` for UTF-16 strings, callback-aware pr
 C# source now generates `jsRelational` with UTF-16 ordering, callback-aware primitive conversion, bounded BigInt/string parsing and exact mixed BigInt/binary64 comparisons. BigInt and object examples generated source only; a C# compiler was unavailable, so parsing, execution, reentrancy and IEEE boundaries are unverified.
 
 PHP source now generates `jsRelational` with UTF-16 order, callback-aware primitive conversion and GMP-backed BigInt comparisons. BigInt and object examples generated source only; PHP/GMP were unavailable, so syntax, execution, numeric edge cases and callback behavior remain unverified.
+
+Rust source now generates `jsRelational` with callback-aware primitive conversion, UTF-16 order and BigInt comparisons in the existing BigInt profile. Heap borrows are released before conversion callbacks. BigInt and object source generation succeeded; rustc was unavailable and the existing generated Rust runtime has known parser issues, so compilation, execution, exception handling and semantics remain unverified.
