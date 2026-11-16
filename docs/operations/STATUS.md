@@ -2923,3 +2923,5 @@ C/C++ and Rust now generate backed callable Reflect.get/has/deleteProperty own-p
 P, Python and JavaScript/TypeScript now support partial callable-own accessor descriptor updates using existing function-handle identity and the original callable as receiver. A direct P/Node sloppy getter smoke returned the same callable identity. Other target emitters explicitly reject the new operation; source lowering, general inherited accessors and broad shared-lifetime verification remain open.
 
 Java and Go now emit callable own accessor descriptor updates and retain the callable as accessor receiver for setter dispatch. Basic generated sloppy-getter receiver-identity examples executed and returned true; setter behavior, shared callback lifetime and broader descriptor transitions remain unverified.
+
+Ruby, Dart and Swift now emit callable own accessor descriptor updates and retain callable receiver identity during setter dispatch. Basic generated sloppy-getter receiver-identity examples executed and returned true; setter execution, shared lifetime and wider descriptor transitions remain unverified.
