@@ -33,7 +33,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project,allow_binary32=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
@@ -625,7 +625,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:'):
                 nominal=string_literal(t['nominal']);width=declaration['constraint'][16:]
                 lines.append('      Obj o; var initial=value as UnsignedSliceInitial; if(initial!=null) { var a=heap.ArrayNew("bigint",initial.Values.Length); for(int i=0;i<initial.Values.Length;i++) heap.ArrayStore(a,i,initial.Values[i]); o=heap.Allocate('+nominal+',new string[]{"data","length","capacity","offset","isNil"},new object[]{a,initial.Values.Length,initial.Values.Length,0,initial.Nil}); } else { o=value as Obj; } return heap.ClaimUnsignedSlice(o,'+nominal+','+width+');')
-            elif kind=='f64': lines.append('      if (!(value is F64)) throw new System.ArgumentException("invalid global"); return value;')
+            elif kind=='f64':
+                check=' if (_f64RoundF32((F64)value).Bits!=((F64)value).Bits) throw new System.ArgumentException("binary32 global constraint");' if declaration.get('constraint')=='binary32' else ''
+                lines.append('      if (!(value is F64)) throw new System.ArgumentException("invalid global");'+check+' return value;')
             elif kind=='bigint':
                 unsigned=declaration.get('constraint','');check=' if (b.Sign<0 || b >= (System.Numerics.BigInteger.One << '+unsigned[10:]+')) throw new System.ArgumentException("unsigned global constraint");' if unsigned.startswith('unsigned:') else ''
                 lines.append('      if (!(value is System.Numerics.BigInteger b)) throw new System.ArgumentException("invalid global");'+check+' return _big(b);')

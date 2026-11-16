@@ -29,7 +29,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project,allow_binary32=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
@@ -595,7 +595,9 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:'):
                 nominal=text(t['nominal']);width=declaration['constraint'][16:]
                 lines.append('    if(value is _UnsignedSliceInitial) { final initial=value; final a=heap.arrayNew("bigint",initial.values.length); for(var i=0;i<initial.values.length;i++) { heap.arrayStore(a,i,initial.values[i]); } value=heap.allocate('+nominal+',<String,Object?>{"data":a,"length":a.values.length,"capacity":a.values.length,"offset":0,"isNil":initial.nil}); } if(value is! Obj) throw ArgumentError("invalid slice global"); return heap.claimUnsignedSlice(value,'+nominal+','+width+');')
-            elif kind=='f64': lines.append('    if(value is! F64) throw ArgumentError("invalid global"); return value;')
+            elif kind=='f64':
+                check=' final r=_f64RoundF32(value); if(r.hi!=value.hi || r.lo!=value.lo) throw ArgumentError("binary32 global constraint");' if declaration.get('constraint')=='binary32' else ''
+                lines.append('    if(value is! F64) throw ArgumentError("invalid global");'+check+' return value;')
             elif kind=='bigint':
                 unsigned=declaration.get('constraint','');check=' if(value.isNegative || value.bitLength>'+unsigned[10:]+') throw ArgumentError("unsigned global constraint");' if unsigned.startswith('unsigned:') else ''
                 lines.append('    if(value is! BigInt) throw ArgumentError("invalid global");'+check+' return _big(value);')

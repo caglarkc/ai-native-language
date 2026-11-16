@@ -29,7 +29,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project,allow_binary32=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
@@ -605,7 +605,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:'):
                 nominal=text(t['nominal']);width=declaration['constraint'][16:]
                 lines.append('      val o=if(value is UnsignedSliceInitial) { val a=heap.arrayNew("bigint",value.values.size); value.values.forEachIndexed { i,v -> heap.arrayStore(a,i,v) }; heap.allocate('+nominal+',listOf("data","length","capacity","offset","isNil"),listOf(a,value.values.size,value.values.size,0,value.nil)) } else value as? Obj ?: error("invalid slice global"); return heap.claimUnsignedSlice(o,'+nominal+','+width+')')
-            elif kind=='f64': lines.append('      require(value is F64); return value')
+            elif kind=='f64':
+                check=' require(_f64RoundF32(value).bits==value.bits);' if declaration.get('constraint')=='binary32' else ''
+                lines.append('      require(value is F64);'+check+' return value')
             elif kind=='bigint':
                 unsigned=declaration.get('constraint','');check=' require(value.signum()>=0 && value.bitLength()<='+unsigned[10:]+');' if unsigned.startswith('unsigned:') else ''
                 lines.append('      require(value is java.math.BigInteger);'+check+' return _big(value)')
