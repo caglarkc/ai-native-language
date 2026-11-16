@@ -847,9 +847,8 @@ class Heap:
             self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
             from .javascript_intrinsics_v02 import DATE_PROTOTYPE_OWN_STRING_ORDER
             for name in DATE_PROTOTYPE_OWN_STRING_ORDER:
-                if name=='constructor': continue  # The realm constructor is linked separately.
                 target='toUTCString' if name=='toGMTString' else name
-                identity='Date.prototype.'+target
+                identity='global.Date' if name=='constructor' else 'Date.prototype.'+target
                 builtin=self._js_builtin_functions.get(identity)
                 if builtin is None:
                     builtin=JSBuiltinPlaceholder(identity,self._heap_id);self._js_builtin_functions[identity]=builtin
@@ -878,8 +877,9 @@ class Heap:
     def js_date_constructor(self):
         prototype=self.js_date_enable_setters();name='global.Date'
         builtin=self._js_builtin_functions.get(name)
-        if builtin is None:
-            builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin
+        if builtin is None or builtin not in self._js_function_backings:
+            if builtin is None:
+                builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin
             function=DynamicValue(Type('jsfunction'),builtin);backing=self.js_object_new()
             self._js_function_backings[builtin]=backing;self._js_function_backing_values[backing]=function
             self.js_object_set_prototype(backing,self.js_function_default_prototype())
@@ -892,10 +892,6 @@ class Heap:
             self.js_object_define_data_descriptor(backing,Text.from_string('UTC'),DynamicValue(Type('jsfunction'),utc_builtin),True,False,True)
             now_builtin=JSBuiltinPlaceholder('global.Date.now',self._heap_id);self._js_builtin_functions[now_builtin.name]=now_builtin
             self.js_object_define_data_descriptor(backing,Text.from_string('now'),DynamicValue(Type('jsfunction'),now_builtin),True,False,True)
-            date_proto=self._js_object(prototype);date_proto['intrinsic']=None
-            try: self.js_object_define_data_descriptor(prototype,Text.from_string('constructor'),function,True,False,True)
-            finally: date_proto['intrinsic']='Date'
-            date_proto['date_modeled_keys'].add(Text.from_string('constructor').units)
         return DynamicValue(Type('jsfunction'),builtin)
     def js_construct(self,function,args):
         kind,target=self._js_value(function)
