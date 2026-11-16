@@ -16,6 +16,24 @@ def emit_javascript_project(collection,*,typescript=False):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     manifest,initial=decode_initial_state(collection['state']);names={};parts=[];first=None;layout=None;owned_inputs={};internal_entries=set()
+    from .java_build_v02 import effect_manifest_from_build
+    contracts={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            source=entry.get('sourceManifest',{});build=source.get('build') if isinstance(source,dict) else None
+            if build is not None:
+                for item in effect_manifest_from_build(build,entry['program'])['effects']:
+                    if item['symbol'] in contracts and contracts[item['symbol']]!=item: fail('INCOMPATIBLE_BUNDLE','JavaScript project effect conflict')
+                    contracts[item['symbol']]=item
+            else:
+                pending=[entry['program']['instructions']]
+                while pending:
+                    node=pending.pop()
+                    if isinstance(node,dict):
+                        if node.get('op')=='effectCall': fail('UNSUPPORTED_FEATURE','JavaScript project effect provenance required')
+                        pending.extend(node.values())
+                    elif isinstance(node,list): pending.extend(node)
+    if contracts and collection.get('initializers'): fail('UNSUPPORTED_FEATURE','JavaScript project effect initializers')
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -24,7 +42,11 @@ def emit_javascript_project(collection,*,typescript=False):
             classes,instructions=materialize(program);current=(dict(classes),getattr(classes,'parents',{}))
             if layout is None: layout=current
             elif layout!=current: fail('INCOMPATIBLE_BUNDLE','JavaScript shared heap class layout')
-            source=emit_javascript(program,global_manifest=manifest)
+            source_manifest=entry.get('sourceManifest',{});build=source_manifest.get('build') if isinstance(source_manifest,dict) else None
+            effect=effect_manifest_from_build(build,program) if build is not None else None
+            if effect is not None and not effect['effects']: effect=None
+            if effect is not None and source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True: fail('UNSUPPORTED_FEATURE','JavaScript owned project effects')
+            source=emit_javascript(program,global_manifest=manifest,effect_manifest=effect)
             parts.append('const _entry_'+suffix+'=(()=>{ const module={exports:{}};\n'+source+'\nreturn module.exports; })();')
             names[module['name']+'::'+entry['name']]=public
             source_manifest=entry.get('sourceManifest',{})
@@ -77,4 +99,6 @@ def emit_javascript_project(collection,*,typescript=False):
     visible_names={key:value for key,value in names.items() if key not in internal_entries}
     exports=['newInitializedProject']+list(visible_names.values())
     lines.append(('export {'+', '.join(exports)+'};') if typescript else ('module.exports = {'+', '.join(exports)+'};'))
-    return {'source':('// @ts-nocheck\n' if typescript else '')+'\n'.join(lines)+'\n','public':visible_names,'status':'unverified'}
+    result={'source':('// @ts-nocheck\n' if typescript else '')+'\n'.join(lines)+'\n','public':visible_names,'status':'unverified'}
+    if contracts: result['effectManifest']={'format':'0.1','effects':[contracts[name] for name in sorted(contracts)]}
+    return result
