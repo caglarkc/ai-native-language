@@ -4366,3 +4366,5 @@ Swift dynamic-realm project source now generates an explicitly permitted SHA-256
 PHP shared project source now generates permission- and SHA-256-checked clock binding with integer result validation, connected to Date.now and zero-argument construction. Source generation succeeded; PHP syntax, runtime execution, host lifetime and other edge cases are unverified locally.
 
 R shared-project source now generates a project clock host operation with permission, OpenSSL SHA-256 and GMP i64 result checks, connected to Date.now and zero-argument construction. Source generation succeeded; no R parser or runtime was available, so callback handling, integer conversion and execution remain unverified. R `openssl` and `gmp` are required.
+
+Lua shared project source now generates a permission- and `openssl.digest`-verified clock binding with integer result checks, connected to Date.now and zero-argument construction. Source generation succeeded; Lua, openssl.digest and bint runtime execution and syntax remain unverified. Missing dependencies or inadequate integer width explicitly reject.
