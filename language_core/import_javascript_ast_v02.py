@@ -2490,6 +2490,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if captured_mutables and complex_control: fail('UNSUPPORTED_FEATURE','mutable accessor capture across control flow')
         # Conditional expressions must retain every mutated local across either
         # branch. Reuse the existing captured-variable cells for these bindings.
+        numeric_update_names=set()
         pending_logical=[(top,None)]
         while pending_logical:
             part,parent=pending_logical.pop()
@@ -2498,7 +2499,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): continue
             if part.get('type')=='UpdateExpression':
                 target=part.get('argument',{})
-                if target.get('type')=='Identifier' and target.get('name') in let_names: captured_mutables.add(target['name'])
+                if target.get('type')=='Identifier' and target.get('name') in let_names:
+                    captured_mutables.add(target['name']);numeric_update_names.add(target['name'])
             if part.get('type')=='AssignmentExpression' and part.get('operator') in ('=','+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^=') and parent!='ExpressionStatement':
                 target=part.get('left',{})
                 if target.get('type')=='Identifier' and target.get('name') in let_names: captured_mutables.add(target['name'])
@@ -2591,6 +2593,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if forward:
                             cell=scope[var][0];value=dynamic_value(value,t,region);zero,one,ready,boxed=(ident() for _ in range(4));region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':ready,'type':{'kind':'bool'},'value':True},{'op':'dynamicBox','id':boxed,'value':ready},{'op':'arrayStore','array':cell,'index':one,'value':boxed}]);continue
                         if var in captured_mutables:
+                            if var in numeric_update_names and t=='i32':
+                                converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value,t=converted,'f64'
                             if t not in ('bool','i32','f64','bigint','text','dynamic','jsobject','symbol'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
                             length=ident();zero=ident();cell=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t in ('text','jsobject','symbol') else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
                         else: scope[var]=(value,t)
@@ -2724,6 +2728,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if branch: fail('UNSUPPORTED_FEATURE','JavaScript loop branch assignment')
                     value,t=expression(assignment['right'],region,scope)
                     if scope[var][1] in ('dynamic','cell:dynamic','cell:tdz-let','cell:tdz-const'): value=dynamic_value(value,t,region);t='dynamic'
+                    if scope[var][1] in ('f64','cell:f64') and t=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value,t=converted,'f64'
                     if scope[var][1].startswith('cell:'):
                         if scope[var][1] in ('cell:tdz-let','cell:tdz-const'): guard_lexical_cell(region,scope[var][0])
                         expected='dynamic' if scope[var][1] in ('cell:tdz-let','cell:tdz-const') else scope[var][1][5:]
@@ -3101,6 +3106,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     pending.extend(candidate.values())
                                 elif isinstance(candidate,list): pending.extend(candidate)
                             if init['kind']=='let':
+                                pending_updates=[item.get('body'),item.get('update')]
+                                while pending_updates:
+                                    candidate=pending_updates.pop()
+                                    if isinstance(candidate,list): pending_updates.extend(candidate);continue
+                                    if not isinstance(candidate,dict): continue
+                                    if candidate.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): continue
+                                    target=candidate.get('argument',{}) if candidate.get('type')=='UpdateExpression' else {}
+                                    if target.get('type')=='Identifier' and target.get('name') in local_names:
+                                        numeric_update_names.add(target['name']);captured_mutables.add(target['name'])
+                                    pending_updates.extend(candidate.values())
                                 for name in local_names:
                                     captured=captures_name(item,name)
                                     if captured: captured_for.append(name);captured_mutables.add(name)

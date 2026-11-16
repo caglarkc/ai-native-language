@@ -885,11 +885,12 @@ class Heap:
             metadata['Function.prototype.hasInstance']=('[Symbol.hasInstance]',1)
             metadata['global.Array.isArray']=('isArray',1);metadata['global.Array.from']=('from',1);metadata['global.Array.of']=('of',0);metadata['Array.species']=('get [Symbol.species]',0)
             metadata.update({'String.prototype.'+method:(method,2 if method in ('slice','substring') else 1) for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd')})
-            metadata.update({'String.prototype.'+method:(method,0) for method in ('trim','trimStart','trimEnd')});metadata['String.prototype.codePointAt']=('codePointAt',1);metadata['String.prototype.charCodeAt']=('charCodeAt',1);metadata.update({'String.prototype.'+method:(method,2) for method in ('split','replace','replaceAll')})
+            metadata.update({'String.prototype.'+method:(method,0) for method in ('trim','trimStart','trimEnd')});metadata.update({'String.prototype.'+method:(method,1) for method in ('match','search')});metadata['String.prototype.codePointAt']=('codePointAt',1);metadata['String.prototype.charCodeAt']=('charCodeAt',1);metadata.update({'String.prototype.'+method:(method,2) for method in ('split','replace','replaceAll')})
             metadata['global.String.fromCharCode']=('fromCharCode',1);metadata['global.String.fromCodePoint']=('fromCodePoint',1);metadata['global.String.raw']=('raw',1);metadata['global.JSON.parse']=('parse',2);metadata['global.JSON.stringify']=('stringify',3)
             metadata.update({'global.Number.'+name:(name,1) for name in ('isFinite','isNaN','isInteger','isSafeInteger')})
             metadata['global.parseInt']=('parseInt',2);metadata['global.parseFloat']=('parseFloat',1)
             metadata['global.BigInt.asIntN']=('asIntN',2);metadata['global.BigInt.asUintN']=('asUintN',2);metadata['BigInt#valueOf']=('valueOf',0);metadata['BigInt#toString']=('toString',1)
+            metadata.update({'RegExp.prototype.symbol.'+name:('[Symbol.'+name+']',1) for name in ('match','search')})
             metadata['RegExp.species']=('get [Symbol.species]',0);metadata.update({'RegExp.prototype.'+method:(method,1 if method in ('exec','test') else 0) for method in ('exec','test','toString')});metadata.update({'RegExp.prototype.get.'+key:('get '+key,0) for key in ('source','flags','global','sticky','hasIndices','ignoreCase','multiline','dotAll','unicode','unicodeSets')})
             for category in ('String','Number','Boolean'):
                 metadata[category+'#valueOf']=('valueOf',0);metadata[category+'#toString']=('toString',1 if category=='Number' else 0)
@@ -1174,10 +1175,10 @@ class Heap:
                         point-=0x10000;units.extend((0xd800+(point>>10),0xdc00+(point&1023)))
                 if len(units)>1000000: fail('RESOURCE_LIMIT','JavaScript String code point output')
             return DynamicValue(Type('text'),Text(tuple(units)))
-        if name in ('String.prototype.charAt','String.prototype.at','String.prototype.slice','String.prototype.includes','String.prototype.startsWith','String.prototype.endsWith','String.prototype.indexOf','String.prototype.lastIndexOf','String.prototype.substring','String.prototype.concat','String.prototype.repeat','String.prototype.padStart','String.prototype.padEnd','String.prototype.trim','String.prototype.trimStart','String.prototype.trimEnd','String.prototype.codePointAt','String.prototype.charCodeAt','String.prototype.split','String.prototype.replace','String.prototype.replaceAll'):
+        if name in ('String.prototype.charAt','String.prototype.at','String.prototype.slice','String.prototype.includes','String.prototype.startsWith','String.prototype.endsWith','String.prototype.indexOf','String.prototype.lastIndexOf','String.prototype.substring','String.prototype.concat','String.prototype.repeat','String.prototype.padStart','String.prototype.padEnd','String.prototype.trim','String.prototype.trimStart','String.prototype.trimEnd','String.prototype.codePointAt','String.prototype.charCodeAt','String.prototype.split','String.prototype.replace','String.prototype.replaceAll','String.prototype.match','String.prototype.search'):
             if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
             undefined=DynamicValue(Type('jsundefined'),None);method=name.rsplit('.',1)[1]
-            if method in ('split','replace','replaceAll'):
+            if method in ('split','replace','replaceAll','match','search'):
                 search=args[0] if args else undefined;other=args[1] if len(args)>1 else undefined
                 search_kind,_=self._js_value(search)
                 if search_kind not in ('jsnull','jsundefined'):
@@ -1185,12 +1186,16 @@ class Heap:
                     if method=='replaceAll' and search_kind in ('jsobject','jsfunction'):
                         match=self.js_object_get_property_receiver(base,self.js_symbol_well_known('match'),search)
                         if self._js_value(match)[0]!='jsundefined' and self.js_truthy(match): fail('UNSUPPORTED_FEATURE','RegExp replaceAll')
-                    symbol='split' if method=='split' else 'replace'
+                    symbol=method if method in ('split','match','search') else 'replace'
                     handler=self.js_object_get_property_receiver(base,self.js_symbol_well_known(symbol),search);handler_kind,_=self._js_value(handler)
                     if handler_kind not in ('jsundefined','jsnull'):
                         if handler_kind!='jsfunction': raise VMThrow('javascript.TypeError')
-                        return self.js_call(handler,search,[receiver,other])
+                        return self.js_call(handler,search,[receiver] if method in ('match','search') else [receiver,other])
             text=self.js_primitive_to_string(self.js_to_primitive(receiver,'string'));units=text.units;length=len(units)
+            if method in ('match','search'):
+                regexp=self.js_regexp_construct([search],self.js_intrinsic_callable('RegExp'))
+                handler=self.js_object_get_property_receiver(regexp.value,self.js_symbol_well_known(method),regexp)
+                return self.js_call(handler,regexp,[DynamicValue(Type('text'),text)])
             def integer(value):
                 number=self.js_to_number(value).to_float()
                 return 0 if math.isnan(number) or number==0 else number if math.isinf(number) else math.trunc(number)
@@ -3467,6 +3472,7 @@ class Heap:
 
     def js_regexp_call(self,name,receiver,args):
         undefined=DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(receiver);method=name[len('RegExp.prototype.'):]
+        if method in ('symbol.match','symbol.search'): return self.js_regexp_symbol(method[7:],receiver,args)
         if method.startswith('symbol.'): fail('UNSUPPORTED_FEATURE','RegExp symbol protocol')
         if method=='toString':
             if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
@@ -3509,6 +3515,47 @@ class Heap:
             text=self.js_primitive_to_string(self.js_to_primitive(args[0] if args else undefined,'string'))
             return self.js_regexp_exec(receiver,text)
         fail('UNSUPPORTED_FEATURE','JavaScript RegExp method')
+
+    def js_regexp_exec_abstract(self,receiver,text):
+        ref=self.js_property_base(receiver);key=DynamicValue(Type('text'),Text.from_string('exec'))
+        method=self.js_object_get_property_receiver(ref,key,receiver)
+        if self._js_value(method)[0]=='jsfunction':
+            result=self.js_call(method,receiver,[DynamicValue(Type('text'),text)]);kind,_=self._js_value(result)
+            if kind not in ('jsnull','jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            return result
+        return self.js_regexp_exec(receiver,text)
+
+    def js_regexp_symbol(self,method,receiver,args):
+        kind,_=self._js_value(receiver)
+        if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+        undefined=DynamicValue(Type('jsundefined'),None);ref=self.js_property_base(receiver)
+        text=self.js_primitive_to_string(self.js_to_primitive(args[0] if args else undefined,'string'))
+        key=lambda name:DynamicValue(Type('text'),Text.from_string(name))
+        last=key('lastIndex');zero=DynamicValue(Type('i32'),0)
+        def get(k): return self.js_object_get_property_receiver(ref,k,receiver)
+        def set_last(value):
+            if not self.js_object_set_property_receiver(ref,last,value,receiver): raise VMThrow('javascript.TypeError')
+        if method=='search':
+            previous=get(last)
+            if not self._js_same_value(previous,zero): set_last(zero)
+            result=self.js_regexp_exec_abstract(receiver,text);current=get(last)
+            if not self._js_same_value(current,previous): set_last(previous)
+            if self._js_value(result)[0]=='jsnull': return DynamicValue(Type('i32'),-1)
+            return self.js_object_get_property_receiver(self.js_property_base(result),key('index'),result)
+        flags=self.js_primitive_to_string(self.js_to_primitive(get(key('flags')),'string')).units
+        if 103 not in flags: return self.js_regexp_exec_abstract(receiver,text)
+        full_unicode=117 in flags or 118 in flags;set_last(zero);out=self.js_array_new();count=0
+        while True:
+            if count>=1000000: fail('RESOURCE_LIMIT','JavaScript RegExp match count')
+            result=self.js_regexp_exec_abstract(receiver,text)
+            if self._js_value(result)[0]=='jsnull': return DynamicValue(Type('jsnull'),None) if count==0 else DynamicValue(Type('jsobject'),out)
+            item=self.js_object_get_property_receiver(self.js_property_base(result),key('0'),result)
+            matched=self.js_primitive_to_string(self.js_to_primitive(item,'string'))
+            self.js_object_define_data(out,Text.from_string(str(count)),DynamicValue(Type('text'),matched));count+=1
+            if not matched.units:
+                index=self._js_argument_length(get(last));advance=1
+                if full_unicode and index+1<len(text.units) and 0xd800<=text.units[index]<=0xdbff and 0xdc00<=text.units[index+1]<=0xdfff: advance=2
+                set_last(self._js_array_number(index+advance))
 
     def js_regexp_exec(self,receiver,text):
         kind,ref=self._js_value(receiver)
@@ -3751,7 +3798,7 @@ class Heap:
                 for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd'):
                     text_key=Text.from_string(method).units;builtin=JSBuiltinPlaceholder('String.prototype.'+method,self._heap_id)
                     self._js_builtin_functions[builtin.name]=builtin;p['properties'][text_key]=DynamicValue(Type('jsfunction'),builtin);p['data_descriptors'][text_key]=(True,False,True);p['non_enumerable'].add(text_key);self._dict_key_units+=len(text_key)
-                for method in ('trim','trimStart','trimEnd','codePointAt','charCodeAt','split','replace','replaceAll'):
+                for method in ('trim','trimStart','trimEnd','codePointAt','charCodeAt','split','replace','replaceAll','match','search'):
                     text_key=Text.from_string(method).units;builtin=JSBuiltinPlaceholder('String.prototype.'+method,self._heap_id)
                     self._js_builtin_functions[builtin.name]=builtin;p['properties'][text_key]=DynamicValue(Type('jsfunction'),builtin);p['data_descriptors'][text_key]=(True,False,True);p['non_enumerable'].add(text_key);self._dict_key_units+=len(text_key)
                 for alias,target in (('trimLeft','trimStart'),('trimRight','trimEnd')):
@@ -3809,7 +3856,7 @@ class Heap:
         if obj.get('intrinsic')=='Date': return
         if obj.get('intrinsic')=='Function': return
         if obj.get('intrinsic') is not None:
-            known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator or obj.get('intrinsic') in ('Array','String') and self._js_well_known_symbols.get('toStringTag') is not None and symbol==self._js_well_known_symbols['toStringTag'].value or obj.get('intrinsic')=='Array' and self._js_well_known_symbols.get('isConcatSpreadable') is not None and symbol==self._js_well_known_symbols['isConcatSpreadable'].value or obj.get('intrinsic') in ('String','Boolean','Number','BigInt') and self._js_well_known_symbols.get('toPrimitive') is not None and symbol==self._js_well_known_symbols['toPrimitive'].value or obj.get('intrinsic') in ('String','Boolean','Number','BigInt') and any(self._js_well_known_symbols.get(name) is not None and symbol==self._js_well_known_symbols[name].value for name in ('split','replace','match'))
+            known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator or obj.get('intrinsic') in ('Array','String') and self._js_well_known_symbols.get('toStringTag') is not None and symbol==self._js_well_known_symbols['toStringTag'].value or obj.get('intrinsic')=='Array' and self._js_well_known_symbols.get('isConcatSpreadable') is not None and symbol==self._js_well_known_symbols['isConcatSpreadable'].value or obj.get('intrinsic') in ('String','Boolean','Number','BigInt') and self._js_well_known_symbols.get('toPrimitive') is not None and symbol==self._js_well_known_symbols['toPrimitive'].value or obj.get('intrinsic') in ('String','Boolean','Number','BigInt') and any(self._js_well_known_symbols.get(name) is not None and symbol==self._js_well_known_symbols[name].value for name in ('split','replace','match','search'))
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
     def _js_check_symbol_mutation(self,obj,symbol):
         if obj.get('boxed') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper symbol mutation')
