@@ -1374,11 +1374,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         elif isinstance(candidate,list): pending.extend(candidate)
                                     if captured: captured_for.append(name);captured_mutables.add(name)
                             allowed_decls.add(id(init));prefix.append({'kind':'local','source':init})
-                        elif init.get('type')=='AssignmentExpression': prefix.append({'kind':'local','source':{'type':'ExpressionStatement','expression':init}})
+                        elif init.get('type') in ('AssignmentExpression','SequenceExpression'):
+                            parts=init.get('expressions',[]) if init['type']=='SequenceExpression' else [init]
+                            if not parts or any(part.get('type')!='AssignmentExpression' for part in parts): fail('UNSUPPORTED_FEATURE','JavaScript for initializer')
+                            prefix.extend({'kind':'local','source':{'type':'ExpressionStatement','expression':part}} for part in parts)
                         else: fail('UNSUPPORTED_FEATURE','JavaScript for initializer')
                     if update is not None:
-                        if update.get('type')!='AssignmentExpression': fail('UNSUPPORTED_FEATURE','JavaScript for update')
-                        post={'kind':'local','source':{'type':'ExpressionStatement','expression':update}}
+                        parts=update.get('expressions',[]) if update.get('type')=='SequenceExpression' else [update]
+                        if not parts or any(part.get('type')!='AssignmentExpression' for part in parts): fail('UNSUPPORTED_FEATURE','JavaScript for update')
+                        post={'kind':'sequence','items':[{'kind':'local','source':{'type':'ExpressionStatement','expression':part}} for part in parts]}
                     if captured_for:
                         post={'kind':'sequence','items':[{'kind':'local','synthetic':'forCloneBindings','bindings':captured_for},post]}
                 body=cfg_record(item['body'],depth+1,handled)
