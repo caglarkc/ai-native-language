@@ -3001,3 +3001,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby, Dart and Swift runtimes now implement the bounded Reflect.apply array-like path; one zero-argument shared-project smoke passed on each. Function argument-list objects and object/string length conversion remain unsupported; comprehensive verification is deferred.
 
 - C runtime now emits the bounded Reflect.apply array-like path. One generated C/C++ example compiled and AMD64 source was produced; execution and comprehensive verification are deferred. Callable list objects and string/object length conversion remain unsupported.
+
+- Kotlin and C# emitted runtimes generate the bounded Reflect.apply array-like path; only source generation was checked. Callable list objects and string/object length conversion remain unsupported; compilation and comprehensive verification are deferred.
