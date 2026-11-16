@@ -3320,3 +3320,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby and Dart targets now emit Array.prototype.keys and entries using the modeled iterator. An entries spread source example returned true in each; getter effects, mutation and broader behavior remain unverified.
 
 - Swift and C-family targets now emit Array.prototype.keys and entries using the modeled iterator. One entries spread example returned true in Swift/C, and single-program AMD64 assembly was generated. C++/AMD64 execution, reentrant getter effects, mutation and broader behavior remain unverified.
+
+- Kotlin and C# now emit Array.prototype.keys and entries using the modeled iterator. Only source generation was checked; compilation, getter effects, mutation and broader behavior remain unverified.
