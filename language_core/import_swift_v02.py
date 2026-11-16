@@ -68,6 +68,44 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
     def expr(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','Swift expression depth')
         k=node.get('_kind');t=typ(node.get('type'))
+        if k=='single_value_stmt_expr':
+            switch=node.get('stmt',{})
+            if switch.get('_kind')!='switch_stmt': fail('UNSUPPORTED_FEATURE','Swift value statement')
+            selector,selector_type=expr(switch['subject_expr'],region,scope,depth+1)
+            if selector_type not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Swift switch value selector')
+            tests=[];blocks=[];default=None;bool_patterns=set();only_bool=True
+            source_cases=switch.get('cases',[])
+            if not source_cases: fail('UNSUPPORTED_FEATURE','Swift switch value cases')
+            for case_index,case in enumerate(source_cases):
+                labels=case.get('case_label_items',[]);body=case.get('body',{});elements=body.get('elements',[])
+                if case.get('_kind')!='case_stmt' or not labels or body.get('_kind')!='brace_stmt' or len(elements)!=1 or elements[0].get('_kind')!='then_stmt' or not elements[0].get('implicit'): fail('UNSUPPORTED_FEATURE','Swift switch value arm')
+                arm_region=[];arm_value,arm_type=expr(elements[0]['result'],arm_region,dict(scope),depth+1)
+                if arm_type!=t: fail('UNSUPPORTED_FEATURE','Swift switch value type')
+                arm_id=ident();blocks.append({'id':arm_id,'params':[],'body':arm_region,'term':{'kind':'yield','value':arm_value}})
+                for label in labels:
+                    if label.get('_kind')!='case_label_item' or 'where_expr' in label: fail('UNSUPPORTED_FEATURE','Swift switch value guard')
+                    if label.get('default') is True:
+                        if default is not None or case_index+1!=len(source_cases) or len(labels)!=1: fail('UNSUPPORTED_FEATURE','Swift switch value default')
+                        default=arm_id;continue
+                    pattern=label.get('pattern',{})
+                    if pattern.get('_kind')=='pattern_bool' and selector_type=='bool' and pattern.get('value') in ('true','false'):
+                        literal={'_kind':'boolean_literal_expr','type':'$sSbD','value':pattern['value']};bool_patterns.add(pattern['value'])
+                    else:
+                        only_bool=False;match=pattern.get('match_expr',{});args=match.get('args',{}).get('args',[])
+                        if pattern.get('_kind')!='pattern_expr' or match.get('_kind')!='binary_expr' or match.get('fn',{}).get('decl',{}).get('decl_usr')!='s:s2teoiySbx_xtSQRzlF' or len(args)!=2: fail('UNSUPPORTED_FEATURE','Swift switch value pattern')
+                        literal=args[0].get('expr',{})
+                        if literal.get('_kind')!='integer_literal_expr' or literal.get('type')!=switch['subject_expr'].get('type'): fail('UNSUPPORTED_FEATURE','Swift switch value literal')
+                    tests.append((literal,arm_id))
+            if default is None and selector_type=='bool' and only_bool and bool_patterns=={'true','false'} and tests:
+                default=tests[-1][1];tests=tests[:-1]
+            if default is None: fail('UNSUPPORTED_FEATURE','Swift switch value exhaustiveness')
+            test_ids=[ident() for _ in tests]
+            for index,(literal,arm_id) in enumerate(tests):
+                test_region=[];right,rt=expr(literal,test_region,scope,depth+1)
+                if rt!=selector_type: fail('UNSUPPORTED_FEATURE','Swift switch value pattern type')
+                equal=ident();test_region.append({'op':'eq','id':equal,'left':selector,'right':right});other=test_ids[index+1] if index+1<len(tests) else default
+                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':equal,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
+            result=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':t},'entry':test_ids[0] if test_ids else default,'args':[],'blocks':blocks});return result,t
         if k=='load_expr':
             value,kind=expr(node['sub_expr'],region,scope,depth+1)
             if kind!=t: fail('INVALID_PROGRAM','Swift load type')
