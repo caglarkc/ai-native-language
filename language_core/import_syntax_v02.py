@@ -1811,7 +1811,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 name='@rust_match_'+ident();body=field(item,'body');arms=children(body);cases=[];default_seen=False;bool_patterns=set();only_bool=True
                 if body['type']!='match_block' or not arms: fail('UNSUPPORTED_FEATURE','Rust match body')
                 for arm_index,arm in enumerate(arms):
-                    if arm['type']!='match_arm': fail('UNSUPPORTED_FEATURE','Rust match arm')
+                    if arm['type']!='match_arm' or any(part.get('field') not in ('pattern','value') for part in arm['children']): fail('UNSUPPORTED_FEATURE','Rust match arm')
                     pattern=field(arm,'pattern');value=field(arm,'value')
                     if pattern['type']!='match_pattern' or value['type']!='block': fail('UNSUPPORTED_FEATURE','Rust match form')
                     if any(part.get('field')=='condition' for part in pattern['children']): fail('UNSUPPORTED_FEATURE','Rust match guard')

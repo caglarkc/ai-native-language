@@ -3602,3 +3602,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Closed Ruby scalar case matchers now accept negative integer literals. A Ruby P example and an existing Go negative switch case passed basic checks; general matcher semantics and target parity remain open.
 
 - The closed C# source profile now also accepts bool literal switch labels with matching bool selectors. A bool/default example passed in P; default-only bool switches, native C# exhaustiveness and target parity remain unverified or restricted.
+
+- Rust scalar match arms now reject additional unmodeled named AST elements rather than silently ignoring them; one ordinary arm P smoke passed. Conditional attributes, guards and broader Rust semantics remain unsupported.
