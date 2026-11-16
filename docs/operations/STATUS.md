@@ -4624,3 +4624,5 @@ Go generated heaps now implement generic Date.prototype.toJSON using ToObject, n
 Java generated heaps now implement generic Date.prototype.toJSON using ToObject, number-hint ToPrimitive, non-finite Number null and dynamic toISOString lookup/call. A generated Java heap compiled and passed valid/invalid Date and overridden-method smokes. Getter/side-effect cases, source integration and remaining targets are unverified or explicitly unsupported.
 
 Ruby generated heaps now implement generic Date.prototype.toJSON using ToObject, number-hint ToPrimitive, non-finite Number null and dynamic toISOString lookup/call. A generated Ruby heap smoke covered valid/invalid Date and an overridden method. Getter/side-effect cases, source integration and remaining targets are unverified or explicitly unsupported.
+
+Dart generated heaps now implement generic Date.prototype.toJSON using ToObject, number-hint ToPrimitive, non-finite Number null and dynamic toISOString lookup/call. A generated Dart heap smoke covered valid/invalid Date and an overridden method. Getter/side-effect cases, source integration and remaining targets are unverified or explicitly unsupported.
