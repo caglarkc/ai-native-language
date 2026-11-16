@@ -164,7 +164,7 @@ class SharedProject:
         obj=self.heap.js_object_new()
         self.heap.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),prototype))
         return DynamicValue(Type('jsobject'),obj)
-    def bootstrap_javascript_global_this(self):
+    def bootstrap_javascript_global_this(self, *, install_date=False):
         """Install the globalThis property and bind a host-owned realm object.
 
         Object and Symbol callables, partial Reflect and scalar globals are installed; other
@@ -172,6 +172,7 @@ class SharedProject:
         The globalThis data property is writable and configurable.
         """
         from .values_v02 import Text
+        if type(install_date) is not bool: fail('INVALID_FORMAT','JavaScript Date realm option')
         if self._used or self.heap._js_global_this is not None: fail('CONFLICT','JavaScript realm already used or configured')
         value=self.new_javascript_object()
         self.heap.js_object_define_data_descriptor(value.value,Text.from_string('globalThis'),value,True,False,True)
@@ -187,6 +188,7 @@ class SharedProject:
             self.heap.js_object_define_data_descriptor(reflect.value,Text.from_string(name),self.heap.js_intrinsic_callable('Reflect.'+name),True,False,True)
         self.heap.js_object_update_property_data_descriptor(reflect.value,self.heap.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('Reflect')),True,False,False,True)
         self.heap.js_object_define_data_descriptor(value.value,Text.from_string('Reflect'),reflect,True,False,True)
+        if install_date: self.heap.js_object_define_data_descriptor(value.value,Text.from_string('Date'),self.heap.js_date_constructor(),True,False,True)
         self.configure_javascript_global_this(value)
         return value
     def new_javascript_symbol(self,description=None):

@@ -487,7 +487,7 @@ class Heap:
         units=1+len(captures)
         if self._js_function_units+units>1000000: fail('RESOURCE_LIMIT','JavaScript function limit')
         identifier=self._js_allocate_id();ref=JSUserFunction(self._heap_id,identifier)
-        self._js_user_functions[identifier]={'arity':arity,'callback':callback,'captures':captures,'this_mode':this_mode};self._js_function_units+=units;self._log(('js_function_new',identifier));return DynamicValue(Type('jsfunction'),ref)
+        self._js_user_functions[identifier]={'arity':arity,'callback':callback,'captures':captures,'this_mode':this_mode,'constructible':False};self._js_function_units+=units;self._log(('js_function_new',identifier));return DynamicValue(Type('jsfunction'),ref)
     def js_function_default_prototype(self):
         if self._js_function_prototype is None:
             builtin=JSBuiltinPlaceholder('Function.prototype',self._heap_id)
@@ -511,6 +511,7 @@ class Heap:
     def js_function_new_object(self,arity,callback,captures,this_mode,name,constructible):
         if not isinstance(name,str) or len(name)>4096 or type(constructible) is not bool: fail('INVALID_PROGRAM','JavaScript function object metadata')
         function=self.js_function_new(arity,callback,captures,this_mode)
+        self._js_user_functions[function.value.object_id]['constructible']=constructible
         backing=self.js_object_new();self._js_function_backings[function.value]=backing;self._js_function_backing_values[backing]=function
         self.js_object_set_prototype(backing,self.js_function_default_prototype())
         self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),arity),False,False,True)
@@ -855,6 +856,41 @@ class Heap:
         if self._js_date_prototype is not None and not self._js_date_setters_enabled: fail('UNSUPPORTED_FEATURE','Date realm already initialized without setters')
         self._js_date_setters_enabled=True
         return self.js_date_default_prototype()
+    def js_date_constructor(self):
+        prototype=self.js_date_enable_setters();name='global.Date'
+        builtin=self._js_builtin_functions.get(name)
+        if builtin is None:
+            builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin
+            function=DynamicValue(Type('jsfunction'),builtin);backing=self.js_object_new()
+            self._js_function_backings[builtin]=backing;self._js_function_backing_values[backing]=function
+            self.js_object_set_prototype(backing,self.js_function_default_prototype())
+            self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string('Date')),False,False,True)
+            self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),7),False,False,True)
+            self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),prototype),False,False,False)
+        return DynamicValue(Type('jsfunction'),builtin)
+    def js_construct(self,function,args):
+        kind,target=self._js_value(function)
+        if kind!='jsfunction': raise VMThrow('javascript.TypeError')
+        if isinstance(target,JSBuiltinPlaceholder):
+            if target.name!='global.Date': fail('UNSUPPORTED_FEATURE','JavaScript builtin constructor')
+            if not args: fail('UNSUPPORTED_FEATURE','Date constructor requires explicit clock')
+            if len(args)!=1: fail('UNSUPPORTED_FEATURE','Date constructor multiple arguments')
+            value=args[0];value_kind,raw=self._js_value(value)
+            if value_kind=='jsobject' and 'date_time' in self._js_object(raw):
+                stamp=self._js_object(raw)['date_time'];number=Float64(0x7ff8000000000000) if stamp is None else Float64.from_float(float(stamp))
+            else:
+                primitive=self.js_to_primitive(value,'default');primitive_kind,raw=self._js_value(primitive)
+                number=self.js_date_parse_extended(raw) if primitive_kind=='text' else self.js_to_number(primitive)
+            return DynamicValue(Type('jsobject'),self.js_date_new(number))
+        info=self._js_user_functions[target.object_id]
+        if not info.get('constructible',False): raise VMThrow('javascript.TypeError')
+        key=DynamicValue(Type('text'),Text.from_string('prototype'));prototype=self.js_function_own_get(function,key)
+        proto_kind,proto_value=self._js_value(prototype)
+        if proto_kind=='jsfunction': proto_value=self._js_function_own_backing(prototype);proto_kind='jsobject'
+        if proto_kind!='jsobject': proto_value=self.js_object_default_prototype()
+        obj=self.js_object_new();self.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),proto_value))
+        receiver=DynamicValue(Type('jsobject'),obj);result=self.js_call(function,receiver,args)
+        return result if self._js_value(result)[0] in ('jsobject','jsfunction') else receiver
     def js_date_new(self, value):
         if not isinstance(value,Float64): fail('INVALID_PROGRAM','JavaScript Date timestamp')
         number=value.to_float();timestamp=math.trunc(number) if math.isfinite(number) and abs(number)<=8640000000000000 else None

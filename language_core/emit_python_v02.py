@@ -161,6 +161,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind in ('jsCallBuiltin','jsCall'):
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.'+('js_call_builtin' if kind=='jsCallBuiltin' else 'js_call')+'('+v(op['function'])+', '+v(op['receiver'])+', ['+', '.join(v(x) for x in op['args'])+'])')
             elif kind=='jsObjectGetPrototype': scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_object_get_prototype('+v(op['object'])+')')
+            elif kind=='jsDateConstructor': scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_date_constructor()')
+            elif kind=='jsConstruct': scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_construct('+v(op['function'])+', ['+', '.join(v(x) for x in op['args'])+'])')
             elif kind=='jsDateEnableSetters': scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_date_enable_setters()')
             elif kind=='jsDateParseExtended': scope[op['id']]=Type('f64');lines.append(prefix+v(op['id'])+' = _heap.js_date_parse_extended('+v(op['value'])+')')
             elif kind=='jsDateParseIso': scope[op['id']]=Type('f64');lines.append(prefix+v(op['id'])+' = _heap.js_date_parse_iso('+v(op['value'])+')')

@@ -275,6 +275,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'));t=resolve(scope,op['value'])
                 if t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic box type')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsDateConstructor':
+                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsConstruct':
+                record(op,('op','id','function','args'))
+                if resolve(scope,op['function'])!=Type('dynamic') or not isinstance(op['args'],list) or len(op['args'])>64 or any(resolve(scope,arg)!=Type('dynamic') for arg in op['args']): fail('INVALID_PROGRAM','JavaScript constructor')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsDateEnableSetters':
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject')
             elif kind in ('jsDateParseIso','jsDateParseExtended'):
@@ -903,6 +909,8 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsIteratorFromObject':
                     scope[op['id']]=heap.js_iterator_from_object(scope[op['object']])
                 elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
+                elif kind=='jsDateConstructor': scope[op['id']]=heap.js_date_constructor()
+                elif kind=='jsConstruct': scope[op['id']]=heap.js_construct(scope[op['function']],[scope[x] for x in op['args']])
                 elif kind=='jsDateEnableSetters': scope[op['id']]=heap.js_date_enable_setters()
                 elif kind=='jsDateParseExtended': scope[op['id']]=heap.js_date_parse_extended(scope[op['value']])
                 elif kind=='jsDateParseIso': scope[op['id']]=heap.js_date_parse_iso(scope[op['value']])
