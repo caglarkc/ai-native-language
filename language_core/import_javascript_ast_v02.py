@@ -413,6 +413,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             body_node=node.get('body',{});items=body_node.get('body',[]) if body_node.get('type')=='BlockStatement' else None
             if not is_arrow and items is None: fail('INVALID_FORMAT','JavaScript function body')
             function_strict=fn_strict or bool(items and items[0].get('directive')=='use strict')
+            local_function_nodes=[item for item in (items or []) if item.get('type')=='FunctionDeclaration']
+            local_function_names={item.get('id',{}).get('name') for item in local_function_nodes}
+            allowed_functions={id(item) for item in local_function_nodes}
             pending=[body_node];uses_this=False;used_names=set()
             while pending:
                 candidate=pending.pop()
@@ -420,10 +423,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if not isinstance(candidate,dict): continue
                 if candidate.get('type')=='ThisExpression': uses_this=True
                 if candidate.get('type')=='Identifier': used_names.add(candidate.get('name'))
-                if candidate.get('type')=='FunctionDeclaration' or candidate.get('type')=='Identifier' and candidate.get('name')=='arguments': fail('UNSUPPORTED_FEATURE','nested declaration or arguments binding')
+                if candidate.get('type')=='FunctionDeclaration' and id(candidate) not in allowed_functions or candidate.get('type')=='Identifier' and candidate.get('name')=='arguments': fail('UNSUPPORTED_FEATURE','nested declaration or arguments binding')
                 pending.extend(candidate.values())
             shadowed={p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
-            if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
+            if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
             for param in parameters:
                 pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
             if not is_arrow: local['@this']=(receiver,'dynamic')
@@ -445,7 +448,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 part,nested=todo.pop()
                 if isinstance(part,list): todo.extend((item,nested) for item in part);continue
                 if not isinstance(part,dict): continue
-                nested=nested or part.get('type') in ('FunctionExpression','ArrowFunctionExpression')
+                nested=nested or part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration')
                 if nested and part.get('type')=='Identifier' and part.get('name') in shadowed|local_lets: nested_captures.add(part['name'])
                 if part.get('type')=='MemberExpression' and not part.get('computed'): todo.append((part.get('object'),nested));continue
                 todo.extend((value,nested) for value in part.values())
@@ -459,7 +462,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     body=[];value,kind=expression(body_node,body,local,depth+1);value=dynamic_value(value,kind,body);body.append({'op':'return','value':value})
                 else:
                     fn_strict=fn_strict or bool(items and items[0].get('directive')=='use strict');items=items[1:] if items and items[0].get('directive')=='use strict' else items
-                    allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'};body=statements(items,local,arrow_mutable,depth+1)
+                    allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'}
+                    hoisted=[];hoisted_cells={}
+                    if len(local_function_names)!=len(local_function_nodes): fail('UNSUPPORTED_FEATURE','duplicate JavaScript function declarations')
+                    for declaration in local_function_nodes:
+                        name=declaration.get('id',{}).get('name')
+                        if not isinstance(name,str) or not name or name in local or name in local_lexicals or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript function declaration binding')
+                        length=ident();index=ident();cell=ident();hoisted.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length}]);local[name]=(cell,'cell:dynamic');arrow_mutable[name]=True;hoisted_cells[name]=(cell,index)
+                    for declaration in local_function_nodes:
+                        name=declaration['id']['name'];function_node=dict(declaration,type='FunctionExpression',id=None,_inferredName=name);value,kind=expression(function_node,hoisted,local,depth+1)
+                        if kind!='dynamic': fail('INVALID_PROGRAM','JavaScript function declaration value')
+                        cell,index=hoisted_cells[name];hoisted.append({'op':'arrayStore','array':cell,'index':index,'value':value})
+                    body=hoisted+statements([item for item in items if item.get('type')!='FunctionDeclaration'],local,arrow_mutable,depth+1)
                     def terminates(ops):
                         if not ops:return False
                         last=ops[-1]
@@ -1364,7 +1378,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if isinstance(item,list): pending.extend(item);continue
             if not isinstance(item,dict): continue
             if item.get('type')=='SwitchStatement': complex_control=True
-            if item.get('type') in ('ArrowFunctionExpression','FunctionExpression'):
+            if item.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration'):
                 shadowed={p.get('name') for p in item.get('params',[]) if p.get('type')=='Identifier'};search=[item.get('body',{})]
                 while search:
                     part=search.pop()
@@ -1793,6 +1807,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 prefix.append({'kind':'loop','condition':condition,'body':body,'post':post,'postTest':kind=='DoWhileStatement'})
                 return {'kind':'sequence','items':prefix}
             fail('UNSUPPORTED_FEATURE','JavaScript CFG statement')
+        local_function_nodes=[item for item in top if item.get('type')=='FunctionDeclaration'];local_function_names={item.get('id',{}).get('name') for item in local_function_nodes};hoisted_cells={}
+        if len(local_function_names)!=len(local_function_nodes): fail('UNSUPPORTED_FEATURE','duplicate JavaScript function declarations')
+        for declaration in local_function_nodes:
+            name=declaration.get('id',{}).get('name')
+            if not isinstance(name,str) or not name or name in scope or name in lexical_names or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript function declaration binding')
+            length=ident();index=ident();cell=ident();parameter_cells.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length}]);scope[name]=(cell,'cell:dynamic');mutable[name]=True;hoisted_cells[name]=(cell,index)
+        for declaration in local_function_nodes:
+            name=declaration['id']['name'];function_node=dict(declaration,type='FunctionExpression',id=None,_inferredName=name);value,kind=expression(function_node,parameter_cells,scope)
+            if kind!='dynamic': fail('INVALID_PROGRAM','JavaScript function declaration value')
+            cell,index=hoisted_cells[name];parameter_cells.append({'op':'arrayStore','array':cell,'index':index,'value':value})
+        if local_function_nodes: top=[item for item in top if item.get('type')!='FunctionDeclaration']
         if contains_loop(top):
             # Permit block-local bindings only when their lexical
             # extent can be proved without changing the CFG's name model.
