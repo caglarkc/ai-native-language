@@ -4320,3 +4320,5 @@ Dart shared Date constructors now expose `Date.UTC`, with arbitrary-precision ca
 Kotlin shared Date constructor source now includes `Date.UTC`; a shared source was generated. No Kotlin compilation or execution was performed, and the previously observed full-source parsing errors remain unresolved.
 
 C# shared Date constructor source now includes `Date.UTC`; a shared source was generated. Compilation, runtime behavior and coercion edge cases remain unverified because the C# compiler/runtime is unavailable.
+
+Swift shared Date constructor source now includes `Date.UTC`; the generated shared source passed Swift syntax parsing. Type checking and execution remain unverified because the required BigInt module is unavailable.
