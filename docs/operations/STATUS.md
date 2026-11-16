@@ -4354,3 +4354,5 @@ Java shared projects now expose `configureJSClock` with typed `LongSupplier`, ex
 Ruby shared projects now provide a permission- and SHA-256-checked project clock; Date.now and zero-argument construction invoke a checked i64/no-argument callback. A generated project ran one fixed-clock example. Callback determinism, revocation and broader behavior remain unverified.
 
 Kotlin shared-project source now generates permission- and SHA-256-checked project clock binding and connects Date.now and zero-argument construction. Source generation succeeded; Kotlin compilation, execution and previously noted parser errors remain unverified.
+
+C# shared-project source now generates a typed project clock binding with permission and SHA-256 checks, connected to Date.now and zero-argument construction. Source generation succeeded; compilation, execution and broader validation remain unverified because the C# environment is unavailable.
