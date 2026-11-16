@@ -2679,3 +2679,5 @@ Corrected C/C++ text property allocation to initialize every descriptor and acce
 C/C++ now model the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. A boxed `Symbol("x").description` example returned true in C; C++ compiled and AMD64 assembly generated but was not run. Configurable descriptor mutation, symbol-keyed intrinsics, try-region restrictions and broad validation remain open.
 
 Kotlin and C# now emit the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. Example source generated; local compilers were unavailable, so parsing and execution remain unverified. Configurable descriptor mutation, symbol-keyed intrinsics and broad validation remain open.
+
+PHP now emits the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. Example source generated; PHP was unavailable, so parsing and execution remain unverified. Configurable descriptor mutation, symbol-keyed intrinsics and broad validation remain open.
