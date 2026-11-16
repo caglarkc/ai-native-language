@@ -4856,3 +4856,5 @@ C/C++ and AMD64 now lower `jsFunctionNewVariadic` through an internal heap-owned
 Rust source now emits `jsFunctionNewVariadic`, deferring actual-argument array allocation until after the heap borrow used for call preparation is released. A rest example generated source; rustc was unavailable and pre-existing generated runtime parser issues remain, so compilation, callback error handling, lifetime and behavior are unverified.
 
 PHP source now emits `jsFunctionNewVariadic`, allocating actual arguments in the active heap and retaining the callback graph guard. A rest example generated source; PHP/GMP were unavailable, so syntax, execution, lifetime and resource behavior remain unverified.
+
+Lua source now emits `jsFunctionNewVariadic`, constructing an actual-argument array in the callback heap and retaining the shared graph guard. One rest example generated source; Lua runtime was unavailable, so syntax, local-variable limits, dispatcher lifetime and execution remain unverified.
