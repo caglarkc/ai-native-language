@@ -699,12 +699,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if kind=='call': scope[op['id']]=outcome.value
                 elif kind=='globalLoad':
                     if _shared_state is None: fail('UNSUPPORTED_FEATURE','global state unavailable')
-                    scope[op['id']]=_shared_state.read(op['name'],op['type'])
+                    scope[op['id']]=_shared_state.read(op['name'],op['type'],_internal=True)
                     if op['type'].kind=='bigint': bounded_bigint(scope[op['id']],max_bigint_digits)
                 elif kind=='globalStore':
                     if _shared_state is None: fail('UNSUPPORTED_FEATURE','global state unavailable')
                     if op['type'].kind=='bigint': bounded_bigint(scope[op['value']],max_bigint_digits)
-                    _shared_state.write(op['name'],op['type'],scope[op['value']])
+                    _shared_state.write(op['name'],op['type'],scope[op['value']],_internal=True)
                 elif kind=='effectCall':
                     if effect_handlers is None or op['id'] not in effect_handlers: fail('UNSUPPORTED_FEATURE','effect not authorized')
                     value=effect_handlers[op['id']](*[scope[x] for x in op['args']]);heap._check(op['type'],value);scope[op['id']]=value

@@ -91,6 +91,7 @@ class SharedProject:
                         if node.get('op') in ('globalLoad','globalStore') and self._types.get(node['name'])!=node['type']: fail('INCOMPATIBLE_BUNDLE','global contract')
                         stack.extend(node.values())
                     elif isinstance(node,list): stack.extend(node)
+        self._internal_global_names={name for name in self._types if name.startswith(('script::lexical::','script::lexical-init::'))} if self._internal_entries else set()
         self._initialization='open';self._used=False
         self.heap=Heap(max_objects=max_objects,max_events=max_events)
         for name,fields in classes.items(): self.heap.define_class(name,fields,parents.get(name))
@@ -282,10 +283,12 @@ class SharedProject:
         """Return the nominal type and a snapshot of the project's object fields."""
         nominal,values=self.heap._object(ref)
         return nominal,dict(values)
-    def read(self,name,t):
+    def read(self,name,t,*,_internal=False):
+        if not _internal and name in self._internal_global_names: fail('UNRESOLVED_BINDING','private lexical state')
         if self._types.get(name)!=t: fail('INCOMPATIBLE_BUNDLE','global contract')
         self.heap._log(('global_load',name));return self._values[name]
-    def write(self,name,t,value):
+    def write(self,name,t,value,*,_internal=False):
+        if not _internal and name in self._internal_global_names: fail('UNRESOLVED_BINDING','private lexical state')
         if self._types.get(name)!=t: fail('INCOMPATIBLE_BUNDLE','global contract')
         self._check_global(name,t,value)
         self.heap._log(('global_store',name));self._values[name]=value

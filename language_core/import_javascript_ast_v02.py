@@ -276,6 +276,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     prop=binding['scriptProperty']
                     if binding.get('kind')!='dynamic' or not isinstance(prop,str) or not prop: fail('INVALID_FORMAT','JavaScript script global binding')
                     raw=prop.encode('utf-16-le');obj=ident();key=ident();present=ident();missing=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':[raw[i] | raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'jsObjectHas','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]},{'op':'jsObjectGet','id':out,'object':obj,'key':key}]);return out,'dynamic'
+                if 'lexicalFlag' in binding:
+                    flag=binding['lexicalFlag']
+                    if binding.get('kind')!='dynamic' or not isinstance(flag,str) or not flag: fail('INVALID_FORMAT','JavaScript lexical binding')
+                    ready=ident();missing=ident();region.extend([{'op':'globalLoad','id':ready,'name':flag,'type':{'kind':'bool'}},{'op':'not','id':missing,'value':ready},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]}])
                 out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':{'kind':binding['kind']}});return out,binding['kind']
             if node['name']=='globalThis' and node['name'] not in scope and unshadowed_builtin('globalThis',scope):
                 obj=ident();key=ident();present=ident();missing=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':list(map(ord,'globalThis'))},{'op':'jsObjectHas','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]},{'op':'jsObjectGet','id':out,'object':obj,'key':key}]);return out,'dynamic'
@@ -1035,6 +1039,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             receiver=dynamic_value(obj,'jsobject',region);applied=ident();region.append({'op':'jsObjectSetReceiver','id':applied,'object':obj,'key':key,'value':value,'receiver':receiver})
                             if fn_strict:
                                 failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+                            continue
+                        if 'lexicalFlag' in binding:
+                            flag=binding['lexicalFlag']
+                            if binding.get('kind')!='dynamic' or not isinstance(flag,str) or not flag: fail('INVALID_FORMAT','JavaScript lexical binding')
+                            value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
+                            if not binding.get('lexicalInitializer',False):
+                                ready=ident();missing=ident();region.extend([{'op':'globalLoad','id':ready,'name':flag,'type':{'kind':'bool'}},{'op':'not','id':missing,'value':ready},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]}])
+                                if not binding['mutable']:
+                                    region.append({'op':'throw','type':'javascript.TypeError'});break
+                            region.append({'op':'globalStore','name':binding['name'],'type':{'kind':'dynamic'},'value':value})
+                            if binding.get('lexicalInitializer',False):
+                                ready=ident();region.extend([{'op':'const','id':ready,'type':{'kind':'bool'},'value':True},{'op':'globalStore','name':flag,'type':{'kind':'bool'},'value':ready}])
                             continue
                         if not binding['mutable']: fail('UNSUPPORTED_FEATURE','immutable JavaScript global')
                         value,t=expression(assignment['right'],region,scope)
