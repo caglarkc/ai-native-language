@@ -60,6 +60,7 @@ def main(argv=None):
     js_single=sub.add_parser('import-javascript-v02'); js_single.add_argument('source'); js_single.add_argument('signature'); js_single.add_argument('--entry'); js_single.add_argument('--output',required=True)
     js_graph=sub.add_parser('import-javascript-graph-v02'); js_graph.add_argument('manifest'); js_graph.add_argument('--root',required=True); js_graph.add_argument('--output',required=True)
     js_collection=sub.add_parser('import-javascript-graph-collection-v02'); js_collection.add_argument('manifest'); js_collection.add_argument('entries'); js_collection.add_argument('--root',required=True); js_collection.add_argument('--output',required=True)
+    js_verify=sub.add_parser('verify-javascript-sources-v02'); js_verify.add_argument('collection'); js_verify.add_argument('--module',required=True); js_verify.add_argument('--entry',required=True); js_verify.add_argument('--root',required=True); js_verify.add_argument('--output',required=True)
     script=sub.add_parser('import-javascript-script-v02'); script.add_argument('source'); script.add_argument('signatures'); script.add_argument('entries'); script.add_argument('--output',required=True)
     ts_script=sub.add_parser('import-typescript-script-v02'); ts_script.add_argument('source'); ts_script.add_argument('entries'); ts_script.add_argument('--number-profile',choices=('i32','f64'),default='i32'); ts_script.add_argument('--output',required=True)
     project_emit=sub.add_parser('emit-javascript-project-v02'); project_emit.add_argument('collection'); project_emit.add_argument('--source-only',action='store_true'); project_emit.add_argument('--output',required=True)
@@ -129,6 +130,28 @@ def main(argv=None):
                 try: source=read_bounded(args.source).decode('utf-8')
                 except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
                 result=canonical(import_typescript_script_collection(source,entries=parse(read_bounded(args.entries)),number_profile=args.number_profile))
+            elif args.command=='verify-javascript-sources-v02':
+                from .multi_project_v02 import MultiProject
+                document=parse(read_bounded(args.collection));collection=document.get('collection',document) if isinstance(document,dict) else document
+                project=MultiProject(collection);snapshot=project.snapshot()
+                entries=[e for m in snapshot['modules'] if m['name']==args.module for e in m['exports'] if e['name']==args.entry]
+                if len(entries)!=1: raise CoreError('UNRESOLVED_BINDING','public entry')
+                manifest=entries[0].get('sourceManifest')
+                if not isinstance(manifest,dict) or not {'format','entryModule','entry','sources','signatures'}<=set(manifest) or not isinstance(manifest['sources'],list) or not 1<=len(manifest['sources'])<=100: raise CoreError('UNSUPPORTED_FEATURE','JavaScript source manifest required')
+                root=Path(args.root).resolve(strict=True)
+                if not root.is_dir(): raise CoreError('INVALID_FORMAT','JavaScript graph source root')
+                sources={};total=0
+                for record in manifest['sources']:
+                    if not isinstance(record,dict) or not isinstance(record.get('path'),str): raise CoreError('INVALID_FORMAT','JavaScript source record')
+                    name=record['path']
+                    if not name or PurePosixPath(name).is_absolute() or '\\' in name or any(part in ('','.','..') for part in name.split('/')) or name in sources: raise CoreError('INVALID_FORMAT','JavaScript graph relative path')
+                    path=(root/name).resolve(strict=True)
+                    if not path.is_relative_to(root): raise CoreError('INVALID_FORMAT','JavaScript graph path escapes root')
+                    raw=read_bounded(path);total+=len(raw)
+                    if len(raw)>1024*1024 or total>32*1024*1024: raise CoreError('RESOURCE_LIMIT','JavaScript graph size')
+                    sources[name]=raw
+                project.verify_sources(args.module,args.entry,sources)
+                result=canonical({'status':'source-hashes-verified','module':args.module,'entry':args.entry,'sourceManifestHash':entries[0]['sourceManifestHash']})
             elif args.command=='import-java-graph-v02':
                 from .import_java_graph_v02 import import_java_graph_collection
                 manifest=parse(read_bounded(args.manifest));entries=parse(read_bounded(args.entries))

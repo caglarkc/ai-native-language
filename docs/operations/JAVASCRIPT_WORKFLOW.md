@@ -58,6 +58,15 @@ python3 -m language_core emit-javascript-project-v02 collection.json --source-on
 
 Koleksiyon yolu kaynak manifestini ve bağlanan girişleri saklar. Hangi modül davranışlarının desteklendiği sınırlıdır; üretilmiş proje sonucu kendiliğinden semantik doğrulama değildir.
 
+Kaynak dosyalarının koleksiyondaki manifest ile hâlâ eşleştiğini kontrol etmek için:
+
+```sh
+python3 -m language_core verify-javascript-sources-v02 collection.json \
+  --module main.js --entry twice --root KAYNAK_DIZINI --output source-check.json
+```
+
+Bu komut yalnız kaydedilmiş kaynak özetlerini doğrular; sonradan düzenlenmiş P programının kaynakla eşdeğer olduğunu veya üretilen kodun doğru çalıştığını kanıtlamaz.
+
 `project-result.json` içindeki `source` çalıştırılacak CommonJS kaynağı, `public` ise kaynak giriş adından üretilen dışa açık ada eşlemedir. `--source-only` seçeneği aynı kaynağı doğrudan JavaScript dosyasına yazar; giriş adlarının eşlemesini görmek için JSON sonucu da saklayın. Önce `newInitializedProject()` ile proje durumu oluşturulur; seçilen girişe normal P biçimli argümanların ardından bu durum verilir. `f64` örneğinde `3` girdisi `{bits: 0x4008000000000000n}`, dönen `6` ise `result.value.bits` içinde `0x4018000000000000n` olarak temsil edilir. Bazı projeler ayrıca realm kurulumuna veya etki bağlarına ihtiyaç duyar.
 
 ## Model kullanmadan uçtan uca deneme

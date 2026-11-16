@@ -181,7 +181,7 @@ class SharedProject:
         from .values_v02 import Float64
         for name,bits in (('NaN',0x7ff8000000000000),('Infinity',0x7ff0000000000000)):
             self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),DynamicValue(Type('f64'),Float64(bits)),False,False,False)
-        for name in ('Object','Symbol','Array','Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError'):
+        for name in ('Object','Symbol','Array','String','Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError'):
             self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),self.heap.js_intrinsic_callable(name),True,False,True)
         reflect=self.new_javascript_object()
         for name in ('apply', 'construct', 'defineProperty', 'deleteProperty', 'get', 'getOwnPropertyDescriptor', 'getPrototypeOf', 'has', 'isExtensible', 'ownKeys', 'preventExtensions', 'set', 'setPrototypeOf'):

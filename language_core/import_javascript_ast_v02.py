@@ -164,6 +164,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         candidate=pending_symbols.pop()
         if isinstance(candidate,dict):
             if candidate.get('type')=='Identifier' and candidate.get('name')=='globalThis': has_reflect_receiver=True
+            if candidate.get('type')=='ClassExpression': has_reflect_receiver=True
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='Identifier' and candidate['callee'].get('name')=='Symbol': has_arbitrary_symbols=True
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Reflect' and candidate['callee'].get('property',{}).get('name') in ('get','set'): has_reflect_receiver=True
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Object' and candidate['callee'].get('property',{}).get('name')=='defineProperty': has_reflect_receiver=True;has_define_property=True
@@ -558,6 +559,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if not isinstance(elements,list) or len(elements)>256: fail('RESOURCE_LIMIT','JavaScript class size')
             constructors=[];methods=[];instance_fields=[];static_fields=[];private_names=set();private_methods={};computed_keys=[]
             for element in elements:
+                if element.get('type')=='StaticBlock':
+                    body=element.get('body')
+                    if not isinstance(body,list): fail('INVALID_FORMAT','JavaScript class static block')
+                    static_fields.append(('',body,'@staticBlock'));continue
                 key=element.get('key',{});name=key.get('name') if key.get('type')=='Identifier' and not element.get('computed') else key.get('value') if key.get('type')=='Literal' and isinstance(key.get('value'),str) and not element.get('computed') else None
                 private_key=('@private:'+key['name']) if key.get('type')=='PrivateIdentifier' and isinstance(key.get('name'),str) else None
                 if element.get('computed') and private_key is None:
@@ -682,6 +687,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if static_fields:
                 static_home=ident();region.append({'op':'jsPropertyBase','id':static_home,'value':result});static_scope=dict(class_scope);static_scope['@this']=(result,'dynamic')
                 for name,initializer,private_key in static_fields:
+                    if private_key=='@staticBlock':
+                        block={'type':'FunctionExpression','id':None,'params':[],'body':{'type':'BlockStatement','body':initializer},'async':False,'generator':False,'_classMethod':True};block_scope=dict(class_scope);block_scope['@home']=(static_home,'jsobject');old_home=mutable.get('@home');mutable['@home']=False
+                        try: function,kind=expression(block,region,block_scope,depth+1)
+                        finally:
+                            if old_home is None: mutable.pop('@home',None)
+                            else: mutable['@home']=old_home
+                        if kind!='dynamic': fail('INVALID_PROGRAM','JavaScript static block')
+                        ignored=ident();region.append({'op':'jsCall','id':ignored,'function':function,'receiver':result,'args':[]});continue
                     if private_key is not None:
                         if initializer is None: value=ident();region.append({'op':'jsUndefined','id':value})
                         else: value,kind=expression(initializer,region,static_scope,depth+1);value=dynamic_value(value,kind,region)
@@ -1930,6 +1943,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident();region.append({'op':'jsObjectHasOwn','id':out,'object':obj,'key':value});return out,'bool'
             if node.get('optional') or callee.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional call')
             base,kind=object_global(*expression(callee['object'],region,scope,depth+1),callee['object'],region,scope)
+            if kind in ('text','bool','i32','f64','bigint','symbol'): base=dynamic_value(base,kind,region);kind='dynamic'
             if kind=='dynamic':
                 function=ident()
                 if callee.get('computed'):
