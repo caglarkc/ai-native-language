@@ -3286,3 +3286,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust source lowering now performs array length object-to-number conversion outside mutable heap borrows, then applies the canonical length through assignment and data-descriptor paths. Only source generation was checked; rustc is unavailable, the shared callback error guard remains, and borrowing, reentrancy, exception and descriptor correctness have not been validated.
 
 - AMD64 single-program source generation now declares the C runtime qsort dependency needed for array lowering. A String spread example generated assembly successfully; execution, linking and multi-entry project emission remain unverified or unavailable.
+
+- Lua array-length string parsing now owns its whitespace predicate rather than referring to a later local declaration. Source generation was checked; no Lua runtime is available for execution.
