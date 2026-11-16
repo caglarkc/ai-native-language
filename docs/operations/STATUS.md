@@ -4168,3 +4168,5 @@ P now has typed `jsDateParseIso` for text inputs, connected to JS/TS locked Date
 The same bounded runtime Date ISO parsing operation is now emitted for Java, using UTC `java.time` and explicit range rejection. A generated dynamic parser compiled with the repository-local JDK; it was not executed or broadly tested.
 
 The bounded dynamic ISO operation is also emitted for Ruby. One generated -1 ms parser executed and returned the expected binary64 bit pattern; broad parsing and target conformance remain unverified.
+
+Bounded dynamic UTC ISO parsing now also emits for Dart and Kotlin. Generated Dart executed the -1 ms case; Kotlin source was generated but no compiler was available. Other forms, general Date parsing, UTC setters and remaining targets remain open.
