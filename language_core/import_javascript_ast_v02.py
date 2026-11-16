@@ -164,6 +164,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind=='TryStatement':
             pieces=[node.get('block',{})]+([node['handler']['body']] if node.get('handler') else [])+([node['finalizer']] if node.get('finalizer') else [])
             return all(guardable_user_iterator_body(part) for part in pieces)
+        if kind=='SwitchStatement': return all(guardable_user_iterator_body(part) for case in node.get('cases',[]) for part in case.get('consequent',[]))
         if kind in ('BreakStatement','ContinueStatement'): return node.get('label') is None or node['label'].get('type')=='Identifier'
         return kind in ('EmptyStatement','ExpressionStatement','VariableDeclaration','ThrowStatement','ReturnStatement')
     def iterator_body_needs_completion_guard(node):
@@ -1236,7 +1237,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
-                    if item.get('type') in ('WhileStatement','DoWhileStatement','ForStatement','ForOfStatement','TryStatement','ThrowStatement','LabeledStatement'): return True
+                    if item.get('type') in ('WhileStatement','DoWhileStatement','ForStatement','ForOfStatement','TryStatement','ThrowStatement','LabeledStatement','SwitchStatement'): return True
                     pending.extend(item.values())
                 elif isinstance(item,list): pending.extend(item)
             return False
@@ -1322,6 +1323,23 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     elif isinstance(candidate,list): pending.extend(candidate)
                 handlers=[{'type':'javascript.Error','body':cfg_record(handler['body'],depth+1,handled)}] if handler is not None else []
                 return {'kind':'try','stateful':stateful,'statefulNames':sorted(stateful_names),'body':cfg_record(item['block'],depth+1,handled or handler is not None),'handlers':handlers,'finally':cfg_record(finalizer,depth+1,handled) if finalizer is not None else {'kind':'sequence','items':[]}}
+            if kind=='SwitchStatement':
+                token=ident();name='__p_switch_'+token
+                pending=[fn['body']]+fn['params']
+                while pending:
+                    candidate=pending.pop()
+                    if isinstance(candidate,dict):
+                        if candidate.get('type')=='Identifier' and candidate.get('name')==name: fail('CONFLICT','JavaScript switch temporary')
+                        pending.extend(candidate.values())
+                    elif isinstance(candidate,list): pending.extend(candidate)
+                if name in global_bindings or name in signatures: fail('CONFLICT','JavaScript switch temporary')
+                cases=[]
+                for case in item.get('cases',[]):
+                    if case.get('type')!='SwitchCase' or any(x.get('type') in ('VariableDeclaration','FunctionDeclaration','ClassDeclaration') for x in case.get('consequent',[])): fail('UNSUPPORTED_FEATURE','JavaScript switch lexical declaration')
+                    test=case.get('test');condition=None if test is None else {'type':'BinaryExpression','operator':'===','left':{'type':'Identifier','name':name},'right':test}
+                    cases.append({'condition':condition,'body':{'kind':'sequence','items':[cfg_record(x,depth+1,handled) for x in case.get('consequent',[])]}})
+                if sum(case['condition'] is None for case in cases)>1: fail('INVALID_FORMAT','JavaScript switch default')
+                return {'kind':'sequence','items':[{'kind':'local','synthetic':'switchInit','name':name,'source':item['discriminant']},{'kind':'switch','cases':cases,'dropNames':[name]}]}
             if kind=='IfStatement':
                 return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1,handled),'else':cfg_record(item['alternate'],depth+1,handled) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}
             if kind=='ForOfStatement':
@@ -1460,6 +1478,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     length=ident();zero=ident();cell=ident();boxed=array_box(value,kind,region)
                     region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if kind=='text' else kind},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':boxed}])
                     return cell,'cell:'+kind
+                if synthetic=='switchInit':
+                    value,kind=expression(item['source'],region,local,depth+1);local[item['name']]=(value,kind);mutable[item['name']]=False;return region
                 if synthetic=='forCloneBindings':
                     for name in item['bindings']:
                         cell,kind=local[name]

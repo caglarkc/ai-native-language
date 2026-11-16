@@ -55,7 +55,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                     while index>=0 and (len(loop_stack[index])<4 or label not in (loop_stack[index][3] if isinstance(loop_stack[index][3],list) else [loop_stack[index][3]])): index-=1
                     if index<0: fail('UNRESOLVED_BINDING','Scalar control label')
                 else:
-                    while index>=0 and loop_stack[index][1] is None: index-=1
+                    while index>=0 and loop_stack[index][1] is None and not (kind=='break' and len(loop_stack[index])>4 and loop_stack[index][4]=='switch'): index-=1
                     if index<0: fail('INVALID_PROGRAM','Scalar loop control')
                 if kind=='continue' and loop_stack[index][1] is None: fail('INVALID_PROGRAM','Scalar continue label')
                 first=index if kind=='break' else index+1
@@ -63,6 +63,26 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                     if len(loop)>2 and loop[2] is not None: block['body'].extend(leaf(loop[2],scope,depth+1))
                 target,names=loop_stack[index][0 if kind=='break' else 1]
                 edge(block,target,scope,names);return
+            if kind=='switch':
+                names=list(scope);after,ats=block_for(scope);cases=item['cases']
+                case_blocks=[block_for(scope) for _ in cases]
+                tests=[(i,case) for i,case in enumerate(cases) if case.get('condition') is not None]
+                test_blocks=[block_for(scope) for _ in tests]
+                default=next((i for i,case in enumerate(cases) if case.get('condition') is None),None)
+                initial=test_blocks[0][0] if test_blocks else case_blocks[default][0] if default is not None else after
+                edge(block,initial,scope,names)
+                for position,(index,case) in enumerate(tests):
+                    current,local=test_blocks[position];condition,t=expression(case['condition'],current['body'],local)
+                    if t!='bool': fail('INVALID_PROGRAM','Scalar switch condition')
+                    other=test_blocks[position+1][0] if position+1<len(tests) else case_blocks[default][0] if default is not None else after
+                    args=[local[name][0] for name in names]
+                    current['term']={'kind':'branch','condition':condition,'trueTarget':case_blocks[index][0]['id'],'trueArgs':args,'falseTarget':other['id'],'falseArgs':args}
+                stack=loop_stack+[((after,names),None,None,None,'switch')]
+                for index,case in enumerate(cases):
+                    current,local=case_blocks[index];target=case_blocks[index+1][0] if index+1<len(cases) else after
+                    compile_items([case['body']],current,local,(target,names),stack,depth+1)
+                for name in item.get('dropNames',[]): ats.pop(name,None)
+                compile_items(tail,after,ats,continuation,loop_stack,depth+1);return
             if kind=='labelBlock':
                 names=list(scope);join,joined=block_for(scope)
                 stack=loop_stack+[((join,names),None,None,item['label'])]
