@@ -2643,3 +2643,5 @@ C/C++ now emit dynamic-receiver functions with strict primitive retention and su
 Kotlin and C# now emit dynamic-receiver functions with strict primitive retention and supported sloppy primitive boxing; sloppy nullish global this rejects. Example source generated, but local compilers were unavailable, so parsing and execution remain unverified. Symbol boxing and broad validation remain open.
 
 Lua, R and PHP now emit dynamic-receiver functions with strict primitive retention and supported sloppy primitive boxing; sloppy nullish global this rejects. Example source generated, but local runtimes were unavailable, so parsing, shared dispatch and execution remain unverified. Symbol boxing and broad validation remain open.
+
+Rust now emits dynamic-receiver functions with strict primitive retention and supported sloppy primitive boxing; sloppy nullish global this rejects. Callback invocation is represented as a separate step after releasing the heap borrow. Example source generated, but rustc was unavailable; compilation, borrow checking and execution remain unverified. Try regions containing this operation reject; Symbol boxing and broad validation remain open.
