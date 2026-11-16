@@ -3402,3 +3402,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust proje kaynak üretimi çağrıya bağlı host sonuç sarmalayıcı adlarını `publicDynamic` eşlemesinde bildirir. Yalnız kaynak üretimi kontrol edildi; derleme ve çalışma doğrulaması açık.
 
 - Kotlin bağımsız JS-kind dynamic scalar girişi için DynamicHandle fabrikası ve değer/heap doğrulaması, dönüşte handle sarmalama eklendi. Bağımsız ve çoklu proje kaynak üretimi kontrol edildi; Kotlin derleyicisi bulunmadığından derleme/çalıştırma ve genel aggregate ABI doğrulanmadı.
+
+- C# bağımsız JS-kind dinamik scalar giriş/çıkışı DynamicHandle fabrikası ve heap/value denetimiyle üretildi. Tek giriş ve çoklu proje kaynak üretimi kontrol edildi; C# derleyicisi bulunmadığından derleme/çalıştırma ve genel aggregate ABI doğrulanmadı.

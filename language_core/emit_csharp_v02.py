@@ -26,7 +26,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
-    if not _project_dynamic: reject_dynamic_inputs(instructions)
+    if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','C# address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C# array input ABI')
@@ -586,10 +586,11 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             symbol=string_literal(effect['symbol']);permission=string_literal(effect['permission']);digest=string_literal(effect['artifactSha256'])
             lines.append('    if(!permissions.Contains('+permission+')) throw new System.ArgumentException("effect permission denied"); if(!artifacts.ContainsKey('+symbol+') || artifacts['+symbol+']==null) throw new System.ArgumentException("missing artifact"); using(var sha=System.Security.Cryptography.SHA256.Create()) { var hash=System.BitConverter.ToString(sha.ComputeHash(artifacts['+symbol+'])).Replace("-", "").ToLowerInvariant(); if(hash!='+digest+') throw new System.ArgumentException("adapter integrity failure"); } if(!adapters.ContainsKey('+symbol+') || adapters['+symbol+']==null) throw new System.ArgumentException("invalid adapter"); result.Add('+symbol+',adapters['+symbol+']);')
         lines.extend(['    return result;', '  }'])
+    lines.append('  public sealed class DynamicHandle { internal Dynamic value; public object Value { get { return value.Value; } } }')
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['  public sealed class ArrayHandle { internal Heap owner; internal Arr value; }', '  public sealed class AddressHandle { internal Heap owner; internal Addr value; }', '  public sealed class DictionaryHandle { internal Heap owner; internal Dict value; }', '  public sealed class DynamicHandle { internal Dynamic value; }', '  public sealed class ObjectHandle { internal Heap owner; internal Obj value; }', '  public sealed class Project { internal int initializationState=0; internal Heap heap; internal string contract; }', '  private static object _globalCheck(Heap heap,string name,object value) {'])
+        lines.extend(['  public sealed class ArrayHandle { internal Heap owner; internal Arr value; }', '  public sealed class AddressHandle { internal Heap owner; internal Addr value; }', '  public sealed class DictionaryHandle { internal Heap owner; internal Dict value; }', '  public sealed class ObjectHandle { internal Heap owner; internal Obj value; }', '  public sealed class Project { internal int initializationState=0; internal Heap heap; internal string contract; }', '  private static object _globalCheck(Heap heap,string name,object value) {'])
         for declaration in global_manifest['globals']:
             name=string_literal(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    if (name=='+name+') {')
             if nullable: lines.append('      if (value==null) return null;')
@@ -616,6 +617,11 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if has_cfg_jump: lines.insert(1,'  private static object _ResolveSlot(object value) { return value is _StateRef r ? r.Get() : value; }')
     if has_cfg_jump: lines.insert(1,'  private sealed class _StateRef { public readonly System.Func<object> Get; public _StateRef(System.Func<object> get) { Get=get; } }')
     if has_cfg_jump: lines.insert(1,'  private sealed class _CfgJump : System.Exception { public readonly string Target; public readonly object[] Args; public _CfgJump(string target, object[] args) { Target=target; Args=args; } }')
+    if global_manifest is None:
+        tags=' '.join('if(kind=='+string_literal(k)+') tag='+string_literal(repr(Type(k)))+';' for k in ('bool','i32','bigint','f64','text','jsnull','jsundefined'))
+        lines.append('  public static DynamicHandle DynamicPrimitive(string kind,object value) { string tag=null; '+tags+' if(tag==null) throw new System.ArgumentException("invalid kind"); var d=new Dynamic(tag,value); _primitiveDynamic(d); return new DynamicHandle { value=d }; }')
+        lines.append('  private static void _primitiveDynamic(Dynamic d) { object v=d.Value; if(d.Tag=='+string_literal(repr(Type('bool')))+') { if(!(v is bool)) throw new System.ArgumentException(); } else if(d.Tag=='+string_literal(repr(Type('i32')))+') { if(!(v is int)) throw new System.ArgumentException(); } else if(d.Tag=='+string_literal(repr(Type('bigint')))+') { if(!(v is System.Numerics.BigInteger)) throw new System.ArgumentException(); _big((System.Numerics.BigInteger)v); } else if(d.Tag=='+string_literal(repr(Type('f64')))+') { if(!(v is F64)) throw new System.ArgumentException(); } else if(d.Tag=='+string_literal(repr(Type('text')))+') { if(!(v is string) || ((string)v).Length>1000000) throw new System.ArgumentException(); } else if(d.Tag=='+string_literal(repr(Type('jsnull')))+' || d.Tag=='+string_literal(repr(Type('jsundefined')))+') { if(v!=null) throw new System.ArgumentException(); } else throw new System.ArgumentException(); }')
+        lines.append('  private static Dynamic _standaloneDynamic(Heap h,DynamicHandle handle) { if(handle==null || handle.value==null) throw new System.ArgumentException(); var d=handle.value; string k=h.JSKind(d); if(k!="jsobject" && k!="jsfunction" && k!="jssymbol") _primitiveDynamic(d); return d; }')
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(typename(param['type'])+' '+v(param['id']))
@@ -632,8 +638,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     lines.extend(lower(instructions,{},'      ' if has_return_signal else '    ',top=True,required=True))
     if has_return_signal: lines.extend(['      throw new System.InvalidOperationException("unreachable region end");','    } catch (_ReturnSignal _return) { return _return.Value; }'])
     lines.append('  }')
-    args=[('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle' if op['type'].kind=='array' else 'AddressHandle' if op['type'].kind=='address' else 'DynamicHandle' if _project_dynamic and op['type'].kind=='dynamic' else typename(op['type']))+' '+v(op['id']) for op in inputs]
-    values=', '.join(('_checked_'+v(op['id']) if _project_dynamic and op['type'].kind=='dynamic' else v(op['id']))+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)
+    args=[('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle' if op['type'].kind=='array' else 'AddressHandle' if op['type'].kind=='address' else 'DynamicHandle' if (_project_dynamic or global_manifest is None) and op['type'].kind=='dynamic' else typename(op['type']))+' '+v(op['id']) for op in inputs]
+    values=', '.join(('_checked_'+v(op['id']) if (_project_dynamic or global_manifest is None) and op['type'].kind=='dynamic' else v(op['id']))+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)
     if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['System.Collections.Generic.Dictionary<string,byte[]> effectArtifacts','System.Collections.Generic.Dictionary<string,System.Func<object[],object>> effectAdapters','System.Collections.Generic.HashSet<string> effectPermissions']
     lines.append('  public static Result Run('+', '.join(args)+') {')
@@ -663,6 +669,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
         if op['type'].kind=='address':
             arg=v(op['id']);condition=arg+'.owner!=_heap || !_heap.AddressIs('+arg+'.value,'+string_literal(op['type'].element.kind)+')'
             lines.append('    if('+ (arg+'!=null && ('+condition+')' if op['type'].nullable else arg+'==null || '+condition)+') throw new System.ArgumentException("invalid address handle");')
+    if global_manifest is None:
+        for op in inputs:
+            if op['type'].kind=='dynamic': lines.append('    var _checked_'+v(op['id'])+'=_standaloneDynamic(_heap,'+v(op['id'])+');')
     if _project_dynamic:
         for op in inputs:
             if op['type'].kind=='dynamic': lines.append('    var _checked_'+v(op['id'])+'=JSHostValue(project,'+v(op['id'])+');')
@@ -673,6 +682,6 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
         lines.append('    _heap.ClaimOwned(new Obj[]{'+', '.join(roots)+'});')
     if global_manifest is not None: lines.append('    string previousGraph=_heap.CallbackGraph; _heap.CallbackGraph='+string_literal(graph_id)+';')
     lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Dynamic) value=new DynamicHandle { value=(Dynamic)value }; else if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', ('    finally { '+('_heap.CallbackGraph=previousGraph; ' if global_manifest is not None else '')+('_heap.Effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''), '  }', '}'])
-    if global_manifest is None: lines=[line.replace('if(value is Dynamic) value=new DynamicHandle { value=(Dynamic)value }; else if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; ', '') for line in lines]
+    if global_manifest is None: lines=[line.replace('if(value is Dynamic) value=new DynamicHandle { value=(Dynamic)value }; else if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; ', 'if(value is Dynamic) value=new DynamicHandle { value=(Dynamic)value }; ') for line in lines]
     if global_manifest is not None: lines=[line.replace('_heap.Events.ToArray()', '_heap.Events.GetRange(eventStart,_heap.Events.Count-eventStart).ToArray()') for line in lines]
     return '\n'.join(lines)+'\n'
