@@ -378,6 +378,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='jsDateNew': t=Type('jsobject');expression='_js_date_new(_heap, '+v(op['value'])+')?'
             elif kind=='jsObjectNew': t=Type('jsobject');expression='_heap.borrow_mut().js_object_new()?'
             elif kind=='jsArgumentsMap': out.append(indent+'_heap.borrow_mut().js_arguments_map('+v(op['object'])+', &'+v(op['key'])+', &'+v(op['cell'])+')?;');continue
+            elif kind=='jsArgumentsMark': out.append(indent+'_heap.borrow_mut().js_arguments_mark('+v(op['object'])+')?;');continue
             elif kind=='jsArgumentsIterator': t=Type('dynamic');expression='_heap.borrow_mut().js_arguments_iterator()?'
             elif kind=='jsArgumentsThrower': t=Type('dynamic');expression='_heap.borrow_mut().js_arguments_thrower()'
             elif kind=='jsArrayNew': t=Type('jsobject');expression='_heap.borrow_mut().js_array_new()?'
@@ -856,6 +857,15 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     graph_enter=' let previous_graph=heap.borrow_mut().callback_graph.replace('+rust_string(graph_id)+'); let graph_guard=_GraphGuard { heap:heap.clone(),previous:previous_graph };' if global_manifest is not None else ''
     graph_exit=' drop(graph_guard);' if global_manifest is not None else ''
     lines.append('pub fn run('+', '.join(args)+') -> Outcome { '+heap_init+bind+claim+graph_enter+' let result=_execute(&heap'+(' , '+values if values else '')+');'+graph_exit+' let events='+events+'; Outcome { result, events } }')
+    if '"jsArgumentsMark"' in encoded_program:
+        for index,line in enumerate(lines):
+            if 'struct JSObj {' in line: lines[index]=line.replace('struct JSObj {','struct JSObj { arguments_exotic:bool,',1)
+            if 'fn _js_call_builtin(' in line:
+                old='if o.date_object { label="Date" }'
+                if old not in line: fail('UNSUPPORTED_FEATURE','Rust arguments object tag runtime')
+                lines[index]=line.replace(old,old+' if o.arguments_exotic { label="Arguments" }',1)
+        at=next(i for i,line in enumerate(lines) if line.lstrip().startswith('fn js_get_depth('))
+        lines.insert(at,' fn js_arguments_mark(&mut self,id:usize)->Result<(),String> { let obj=self.js_objects.get_mut(&id).ok_or("INVALID_INPUT")?; if obj.array_exotic || obj.date_object || obj.intrinsic.is_some() || obj.boxed.is_some() || obj.arguments_exotic { return Err("INVALID_INPUT".into()) } obj.arguments_exotic=true; Ok(()) }')
     if '"jsArgumentsThrower"' in encoded_program:
         for index,line in enumerate(lines):
             if 'struct Heap {' in line: lines[index]=line.replace('struct Heap {','struct Heap { js_arguments_thrower_value:Option<Rc<Dynamic>>,',1)

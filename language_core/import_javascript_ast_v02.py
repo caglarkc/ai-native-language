@@ -581,6 +581,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             local_function_names={item.get('id',{}).get('name') for item in local_function_nodes}
             allowed_functions={id(item) for item in local_function_nodes}
             pending=[body_node]+[value for value in defaults if value is not None]+[default for fields in destructures if fields is not None for _,_,default in fields if default is not None]+[key for fields in destructures if fields is not None for key,_,_ in fields if isinstance(key,dict)]+[default for elements in array_destructures.values() for _,default,_ in elements if default is not None];uses_this=False;used_names=set()
+            pending.extend(raw_parameters)
             while pending:
                 candidate=pending.pop()
                 if isinstance(candidate,list): pending.extend(candidate);continue
@@ -592,6 +593,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             uses_own_arguments=False
             if not is_arrow:
                 argument_search=[body_node]+[value for value in defaults if value is not None]+[default for fields in destructures if fields is not None for _,_,default in fields if default is not None]+[default for elements in array_destructures.values() for _,default,_ in elements if default is not None]
+                argument_search.extend(raw_parameters)
                 while argument_search:
                     part=argument_search.pop()
                     if isinstance(part,list): argument_search.extend(part);continue
@@ -656,7 +658,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         value,_=local[param['name']];length,zero,cell,offset,present,live=(ident() for _ in range(6));prologue.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'const','id':offset,'type':{'kind':'i32'},'value':str(index)},{'op':'lt','id':present,'left':offset,'right':actual_length},{'op':'arrayNew','id':live,'element':{'kind':'bool'},'length':length},{'op':'arrayStore','array':live,'index':zero,'value':present}]);local[param['name']]=(cell,'cell:dynamic');local['@argmap:'+str(index)]=(cell,'cell:dynamic');local['@arglive:'+str(index)]=(live,'cell:bool');arrow_mutable['@argmap:'+str(index)]=False;arrow_mutable['@arglive:'+str(index)]=False
                 if uses_own_arguments:
                     obj,parent,parent_box,key,length_box,index0,one,cursor,finish,test,item,key_box,key_value,next_cursor,obj_box=(ident() for _ in range(15))
-                    prologue.extend([{'op':'jsObjectNew','id':obj},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':obj,'prototype':parent_box},{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':length_box,'value':actual_length},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':length_box,'writable':True,'enumerable':False,'configurable':True},{'op':'const','id':index0,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
+                    prologue.extend([{'op':'jsObjectNew','id':obj},{'op':'jsArgumentsMark','object':obj},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':obj,'prototype':parent_box},{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':length_box,'value':actual_length},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':length_box,'writable':True,'enumerable':False,'configurable':True},{'op':'const','id':index0,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
                     condition=[{'op':'lt','id':test,'left':cursor,'right':actual_length}];body=[{'op':'arrayLoad','id':item,'array':actual_array,'index':cursor},{'op':'dynamicBox','id':key_box,'value':cursor},{'op':'jsToPropertyKeyValue','id':key_value,'value':key_box},{'op':'jsObjectDefinePropertyData','object':obj,'key':key_value,'value':item},{'op':'add','id':next_cursor,'left':cursor,'right':one}]
                     prologue.extend([{'op':'loop','state':[{'id':cursor,'initial':index0,'result':finish}],'condition':condition,'test':test,'body':body,'next':[next_cursor]},{'op':'dynamicBox','id':obj_box,'value':obj}]);local['@argumentsObject']=(obj_box,'dynamic');arrow_mutable['@argumentsObject']=False
                     iterator_symbol_id,iterator_method=(ident() for _ in range(2));prologue.extend([{'op':'jsSymbolIterator','id':iterator_symbol_id},{'op':'jsArgumentsIterator','id':iterator_method},{'op':'jsObjectUpdatePropertyDataDescriptor','object':obj,'key':iterator_symbol_id,'value':iterator_method,'hasValue':True,'writable':True,'enumerable':False,'configurable':True}])
@@ -885,6 +887,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':{'kind':binding['kind']}});return out,binding['kind']
             if node['name'] in ('globalThis','NaN','Infinity') and node['name'] not in scope and unshadowed_builtin(node['name'],scope):
                 obj=ident();key=ident();present=ident();missing=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':list(map(ord,node['name']))},{'op':'jsObjectHas','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]},{'op':'jsObjectGet','id':out,'object':obj,'key':key}]);return out,'dynamic'
+            if node['name']=='arguments' and node['name'] not in scope and '@argumentsObject' in scope: return scope['@argumentsObject']
             if node['name']=='undefined' and node['name'] not in scope and unshadowed_builtin('undefined',scope):
                 out=ident();region.append({'op':'jsUndefined','id':out});return out,'dynamic'
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','JavaScript variable')
