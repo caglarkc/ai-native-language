@@ -146,3 +146,69 @@ def f64_to_i32_checked(region, ident, value, *, invalid_body):
     region.append({'op':'loop','state':[{'id':rem,'initial':magnitude,'result':final_rem},{'id':power,'initial':upper,'result':final_power},{'id':weight,'initial':step,'result':final_weight},{'id':acc,'initial':izero,'result':result}],'condition':[{'op':'lt','id':active,'left':izero,'right':weight}],'test':active,'body':body,'next':[next_rem,halfpower,halfweight,next_acc]})
     neg_result=ident();signed=_choose(region,ident,negative,neg_result,result,'i64',[{'op':'sub','id':neg_result,'left':izero,'right':result}])
     output=ident();region.append({'op':'i64ToI32','id':output,'value':signed});return output
+
+
+def f64_to_bigint_finite(region, ident, value):
+    """Truncate finite binary64 into bigint; return result, fraction and sign."""
+    fzero, fone, ftwo, bzero, bone, btwo, negative = (ident() for _ in range(7))
+    region.extend([
+        {'op':'f64','id':fzero,'bits':'0000000000000000'},
+        {'op':'f64','id':fone,'bits':'3ff0000000000000'},
+        {'op':'f64','id':ftwo,'bits':'4000000000000000'},
+        {'op':'const','id':bzero,'type':{'kind':'bigint'},'value':'0'},
+        {'op':'const','id':bone,'type':{'kind':'bigint'},'value':'1'},
+        {'op':'const','id':btwo,'type':{'kind':'bigint'},'value':'2'},
+        {'op':'f64Lt','id':negative,'left':value,'right':fzero},
+    ])
+    negated=ident();magnitude=_choose(region,ident,negative,negated,value,'f64',[{'op':'f64Neg','id':negated,'value':value}])
+    power, weight, top, top_weight, next_power, advance, next_weight = (ident() for _ in range(7))
+    region.append({'op':'loop','state':[{'id':power,'initial':fone,'result':top},{'id':weight,'initial':bone,'result':top_weight}],
+        'condition':[{'op':'f64Mul','id':next_power,'left':power,'right':ftwo},{'op':'f64Ge','id':advance,'left':magnitude,'right':next_power}],
+        'test':advance,'body':[{'op':'mul','id':next_weight,'left':weight,'right':btwo}],
+        'next':[next_power,next_weight]})
+    remaining, bit_power, bit_weight, accum, remainder, ignored_power, ignored_weight, result = (ident() for _ in range(8))
+    active, eligible, reduced, added, half_power, half_weight = (ident() for _ in range(6))
+    body=[{'op':'f64Ge','id':eligible,'left':remaining,'right':bit_power}]
+    next_rem=_choose(body,ident,eligible,reduced,remaining,'f64',[{'op':'f64Sub','id':reduced,'left':remaining,'right':bit_power}])
+    next_acc=_choose(body,ident,eligible,added,accum,'bigint',[{'op':'add','id':added,'left':accum,'right':bit_weight}])
+    body.extend([{'op':'f64DivIEEE','id':half_power,'left':bit_power,'right':ftwo},{'op':'floorDiv','id':half_weight,'left':bit_weight,'right':btwo}])
+    region.append({'op':'loop','state':[{'id':remaining,'initial':magnitude,'result':remainder},{'id':bit_power,'initial':top,'result':ignored_power},{'id':bit_weight,'initial':top_weight,'result':ignored_weight},{'id':accum,'initial':bzero,'result':result}],
+        'condition':[{'op':'lt','id':active,'left':bzero,'right':bit_weight}],'test':active,'body':body,'next':[next_rem,half_power,half_weight,next_acc]})
+    neg_result=ident();signed=_choose(region,ident,negative,neg_result,result,'bigint',[{'op':'sub','id':neg_result,'left':bzero,'right':result}])
+    exact, fractional = ident(),ident();region.extend([{'op':'f64Eq','id':exact,'left':remainder,'right':fzero},{'op':'not','id':fractional,'value':exact}])
+    return signed,fractional,negative
+
+
+def compare_bigint_f64(region, ident, integer, floating, operator):
+    """Python exact int/float comparison, including NaN and infinities."""
+    if operator not in ('eq','ne','lt','le','gt','ge'): raise ValueError('comparison operator')
+    true,false,nan_test,is_nan,infinity,neg_infinity,is_pos_inf,is_neg_inf=(ident() for _ in range(8))
+    region.extend([
+        {'op':'const','id':true,'type':{'kind':'bool'},'value':True},
+        {'op':'const','id':false,'type':{'kind':'bool'},'value':False},
+        {'op':'f64Eq','id':nan_test,'left':floating,'right':floating},
+        {'op':'not','id':is_nan,'value':nan_test},
+        {'op':'f64','id':infinity,'bits':'7ff0000000000000'},
+        {'op':'f64','id':neg_infinity,'bits':'fff0000000000000'},
+        {'op':'f64Eq','id':is_pos_inf,'left':floating,'right':infinity},
+        {'op':'f64Eq','id':is_neg_inf,'left':floating,'right':neg_infinity},
+    ])
+    finite=[];trunc,fraction,negative=f64_to_bigint_finite(finite,ident,floating)
+    eq,less,greater=(ident() for _ in range(3));finite.extend([{'op':'eq','id':eq,'left':integer,'right':trunc},{'op':'lt','id':less,'left':integer,'right':trunc},{'op':'lt','id':greater,'left':trunc,'right':integer}])
+    not_negative=ident();finite.append({'op':'not','id':not_negative,'value':negative})
+    positive_fraction=_choose(finite,ident,fraction,not_negative,false,'bool')
+    negative_fraction=_choose(finite,ident,fraction,negative,false,'bool')
+    same_less=_choose(finite,ident,eq,positive_fraction,false,'bool')
+    same_greater=_choose(finite,ident,eq,negative_fraction,false,'bool')
+    lt=_choose(finite,ident,less,true,same_less,'bool')
+    gt=_choose(finite,ident,greater,true,same_greater,'bool')
+    no_fraction=ident();finite.append({'op':'not','id':no_fraction,'value':fraction})
+    equal=_choose(finite,ident,eq,no_fraction,false,'bool')
+    result={'eq':equal,'lt':lt,'gt':gt}.get(operator)
+    if operator in ('ne','le','ge'):
+        result=ident();finite.append({'op':'not','id':result,'value':{'ne':equal,'le':gt,'ge':lt}[operator]})
+    neg_inf_result=true if operator in ('ne','gt','ge') else false
+    pos_inf_result=true if operator in ('ne','lt','le') else false
+    non_pos=[];non_pos_value=_choose(non_pos,ident,is_neg_inf,neg_inf_result,result,'bool',no_body=finite)
+    non_nan=[];non_nan_value=_choose(non_nan,ident,is_pos_inf,pos_inf_result,non_pos_value,'bool',no_body=non_pos)
+    return _choose(region,ident,is_nan,true if operator=='ne' else false,non_nan_value,'bool',no_body=non_nan)

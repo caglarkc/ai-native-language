@@ -4,7 +4,7 @@ import copy
 import hashlib
 import re
 import secrets
-from .float_lower_v02 import bigint_to_f64
+from .float_lower_v02 import bigint_to_f64, compare_bigint_f64
 from .bitwise_lower_v02 import bigint_shift_constant, bigint_shift_dynamic, bit_not, bigint_bit_binary
 from .codec import fail
 from .schema_v02 import validate
@@ -612,6 +612,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.Eq,ast.NotEq,ast.Lt,ast.LtE,ast.Gt,ast.GtE)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.comparators[0],region,scope,depth+1)
             comparison=node.ops[0]
+            if float_profile and {lt,rt}=={'bigint','f64'}:
+                operator={ast.Eq:'eq',ast.NotEq:'ne',ast.Lt:'lt',ast.LtE:'le',ast.Gt:'gt',ast.GtE:'ge'}[type(comparison)]
+                if lt=='f64': left,right=right,left;operator={'eq':'eq','ne':'ne','lt':'gt','le':'ge','gt':'lt','ge':'le'}[operator]
+                return compare_bigint_f64(region,ident,left,right,operator),'bool'
             if float_profile and (lt=='f64' and rt in ('i32','bool') or rt=='f64' and lt in ('i32','bool')):
                 left=exact_float(left,lt,region);right=exact_float(right,rt,region);lt=rt='f64'
             if lt in ('bool',integer_profile) and rt in ('bool',integer_profile) and (lt!=rt or lt=='bool' and not isinstance(comparison,(ast.Eq,ast.NotEq))):
