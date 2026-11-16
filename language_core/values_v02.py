@@ -948,9 +948,9 @@ class Heap:
                 if not self.js_truthy(enumerable): continue
                 value=self.js_object_get_property_receiver(props_ref,key,props_receiver)
                 dk,draw=self._js_value(value)
-                if dk=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function descriptor object')
-                if dk!='jsobject': raise VMThrow('javascript.TypeError')
-                pending.append((key,self.js_object_descriptor_fields(draw)))
+                if dk=='jsfunction': draw=self._js_function_own_backing(value)
+                elif dk!='jsobject': raise VMThrow('javascript.TypeError')
+                pending.append((key,self.js_object_descriptor_fields(draw,receiver=value)))
             for key,fields in pending: self.js_object_apply_descriptor(ref,key,fields)
             return target
         if name=='global.Object.setPrototypeOf':
@@ -1006,9 +1006,9 @@ class Heap:
             if name=='global.Reflect.getOwnPropertyDescriptor': return self.js_object_own_property_descriptor(target_ref,key)
             if name=='global.Reflect.defineProperty':
                 descriptor=args[2] if len(args)>2 else undefined;kind,raw=self._js_value(descriptor)
-                if kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function descriptor object')
-                if kind!='jsobject': raise VMThrow('javascript.TypeError')
-                fields=self.js_object_descriptor_fields(raw)
+                if kind=='jsfunction': raw=self._js_function_own_backing(descriptor)
+                elif kind!='jsobject': raise VMThrow('javascript.TypeError')
+                fields=self.js_object_descriptor_fields(raw,receiver=descriptor)
                 try: self.js_object_apply_descriptor(target_ref,key,fields)
                 except VMThrow as error:
                     if error.type_name!='javascript.TypeError': raise
@@ -2048,12 +2048,13 @@ class Heap:
         self.js_object_set_prototype(result,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
         for name,value in fields: self.js_object_define_data(result,Text.from_string(name),value)
         return DynamicValue(Type('jsobject'),result)
-    def js_object_descriptor_fields(self,descriptor):
+    def js_object_descriptor_fields(self,descriptor,*,receiver=None):
         self._js_object(descriptor);fields={}
+        if receiver is None: receiver=DynamicValue(Type('jsobject'),descriptor)
         for name in ('enumerable','configurable','value','writable','get','set'):
             text=Text.from_string(name)
             if self.js_object_has(descriptor,text):
-                value=self.js_object_get(descriptor,text)
+                value=self.js_object_get_property_receiver(descriptor,DynamicValue(Type('text'),text),receiver)
                 fields[name]=self.js_function_accessor(value) if name in ('get','set') else self.js_truthy(value) if name in ('enumerable','configurable','writable') else value
         if ('get' in fields or 'set' in fields) and ('value' in fields or 'writable' in fields): raise VMThrow('javascript.TypeError')
         return fields
