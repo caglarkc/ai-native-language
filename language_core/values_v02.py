@@ -309,14 +309,16 @@ class SymbolAgent:
             fail('INVALID_INPUT','symbol agent resource policy')
         self._max_units=max_registry_units;self._max_entries=max_registry_entries
         self._units=0;self._entries={};self._lock=threading.Lock()
-    def _intern(self,key):
+    def _intern(self,key,create):
         with self._lock:
-            token=self._entries.get(key)
-            if token is None:
+            new=key not in self._entries
+            if new:
                 if len(self._entries)>=self._max_entries or self._units+len(key)>self._max_units:
                     fail('RESOURCE_LIMIT','symbol agent registry')
-                token=object();self._entries[key]=token;self._units+=len(key)
-            return token
+            value=create()
+            if new:
+                self._entries[key]=object();self._units+=len(key)
+            return value
 
 class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
@@ -769,8 +771,7 @@ class Heap:
         if not isinstance(key,Text): fail('INVALID_INPUT','symbol registry key')
         symbol=self._js_symbol_registry.get(key.units)
         if symbol is None:
-            self._symbol_agent._intern(key.units)
-            symbol=self.js_symbol_new(DynamicValue(Type('text'),key))
+            symbol=self._symbol_agent._intern(key.units,lambda:self.js_symbol_new(DynamicValue(Type('text'),key)))
             self._js_symbol_registry[key.units]=symbol;self._js_symbol_registry_reverse[symbol.value]=key
         return symbol
     def js_import_registered_symbol(self,source,symbol):
@@ -788,7 +789,7 @@ class Heap:
         size=0 if text is None else len(text.units)
         if self._js_symbol_units+size>1000000: fail('RESOURCE_LIMIT','JavaScript symbol description limit')
         identifier=self._js_allocate_id();symbol=JSSymbol(self._heap_id,identifier)
-        self._js_symbols[identifier]=text;self._js_symbol_units+=size;self._log(('js_symbol_new',identifier))
+        self._log(('js_symbol_new',identifier));self._js_symbols[identifier]=text;self._js_symbol_units+=size
         return DynamicValue(Type('jssymbol'),symbol)
     def js_symbol_well_known(self,name):
         if name not in JS_WELL_KNOWN_SYMBOL_NAMES: fail('UNSUPPORTED_FEATURE','JavaScript well-known symbol')
