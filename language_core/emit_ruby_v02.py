@@ -6,12 +6,23 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _unsigned_slice_project=False):
+def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _unsigned_slice_project=False, _allow_extra_effects=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
-        validate_effect_manifest(program,effect_manifest)
+        if _allow_extra_effects:
+            if not isinstance(effect_manifest,dict) or not isinstance(effect_manifest.get('effects'),list): fail('INVALID_FORMAT','effect manifest')
+            used=set();pending=[program['instructions']]
+            while pending:
+                node=pending.pop()
+                if isinstance(node,dict):
+                    if node.get('op')=='effectCall': used.add(node['symbol'])
+                    pending.extend(node.values())
+                elif isinstance(node,list): pending.extend(node)
+            selected={'format':effect_manifest.get('format'),'effects':[item for item in effect_manifest['effects'] if isinstance(item,dict) and item.get('symbol') in used]}
+            validate_effect_manifest(program,selected)
+        else: validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
@@ -432,6 +443,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if effect_manifest is not None:
         lines.insert(0,'require "digest"')
         lines.append('  def _effect_value(x,kind); if kind=="bool"; raise ArgumentError unless x.equal?(true) || x.equal?(false); elsif kind=="bytes"; raise ArgumentError unless x.instance_of?(Array) && x.length<=1000000 && x.all? { |v| v.instance_of?(Integer) && v>=0 && v<=255 }; x=x.dup.freeze; else; bits=kind=="i32" ? 32 : 64; raise ArgumentError unless x.instance_of?(Integer) && x>=-(1 << (bits-1)) && x<(1 << (bits-1)); end; x; end')
+        lines.append('  def _wrap_effect(adapter,kinds); lambda { |*args| raise ArgumentError unless args.length==kinds.length; adapter.call(*args.each_with_index.map { |value,i| _effect_value(value,kinds[i]) }) }; end')
         lines.append('  def _bind_effects(artifacts,adapters,permissions)')
         lines.append('    raise ArgumentError unless artifacts.instance_of?(Hash) && adapters.instance_of?(Hash) && permissions.instance_of?(Array) && artifacts.length=='+str(len(effect_manifest['effects']))+' && adapters.length=='+str(len(effect_manifest['effects'])))
         lines.append('    result={}')
@@ -439,7 +451,8 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
             lines.append('    raise ArgumentError unless permissions.include?('+permission+')')
             lines.append('    raise ArgumentError unless artifacts['+symbol+'].instance_of?(String) && Digest::SHA256.hexdigest(artifacts['+symbol+'])=='+digest)
-            lines.append('    raise ArgumentError unless adapters['+symbol+'].respond_to?(:call); result['+symbol+']=adapters['+symbol+']')
+            kinds='['+', '.join(text(t['kind']) for t in effect['params'])+']'
+            lines.append('    raise ArgumentError unless adapters['+symbol+'].respond_to?(:call); result['+symbol+']=_wrap_effect(adapters['+symbol+'],'+kinds+')')
         lines.extend(['    result.freeze','  end'])
     if global_manifest is not None:
         import hashlib

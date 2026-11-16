@@ -17,6 +17,10 @@ def emit_ruby_project(collection):
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={};shared_header=None
+    from .effects_v02 import project_effect_manifests
+    _,effect_union=project_effect_manifests(collection)
+    effect_manifest=effect_union if effect_union['effects'] else None
+    if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','Ruby effect initializer requires private lifecycle entries')
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];public='Program_'+hashlib.sha256(key.encode('utf-8')).hexdigest()[:24]
@@ -25,7 +29,7 @@ def emit_ruby_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_ruby(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_unsigned_slice_project=True)
+            source=emit_ruby(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_unsigned_slice_project=True)
             if source.count('class Program\n')!=1: fail('INVALID_PROGRAM','Ruby emitter layout')
             header,body=source.split('class Program\n',1)
             if shared_header is None: shared_header=header
@@ -111,11 +115,17 @@ def emit_ruby_project(collection):
     first=next(iter(names.values()));startup=[]
     for step in collection.get('initializers',[]):
         klass=names[step['module']+'::'+step['name']]
-        startup.append('    result='+klass+'.new.run(project_state:state); raise VMThrow.new(result[:value]) unless result[:kind]=="return"')
+        bindings='effect_artifacts:effect_artifacts, effect_adapters:effect_adapters, effect_permissions:effect_permissions, ' if effect_manifest is not None else ''
+        startup.append('    result='+klass+'.new.run('+bindings+'project_state:state); raise VMThrow.new(result[:value]) unless result[:kind]=="return"')
     private='\n'.join(name+'.send(:private,:create_project_state)' for name in names.values()) if startup else ''
     create=first+'.new.send(:create_project_state, {'+', '.join(values)+'})' if startup else first+'.new.create_project_state({'+', '.join(values)+'})'
     private_globals=[d['name'] for d in manifest['globals'] if internal_entries and d['name'].startswith(('script::lexical::','script::lexical-init::'))]
     factory='\n'+private+'\nmodule ProjectFactory\n'+'\n'.join(api)+'\n  def self.new_initialized_project(&realm_setup)\n    state='+create+'\n    realm_setup.call(state) if realm_setup\n'+'\n'.join(startup)+'\n    state\n  end\nend\n'
+    if effect_manifest is not None and startup:
+        factory=factory.replace('def self.new_initialized_project(&realm_setup)', 'def self.new_initialized_project(effect_artifacts:, effect_adapters:, effect_permissions:, &realm_setup)',1)
+        factory=factory.replace('    state='+create, '    '+first+'.new.send(:_bind_effects,effect_artifacts,effect_adapters,effect_permissions)\n    state='+create,1)
     factory=factory.replace('    realm_setup.call(state) if realm_setup\n','    state.restrict_globals(['+', '.join(rb(name) for name in private_globals)+'])\n    realm_setup.call(state) if realm_setup\n',1)
     if guard_lifecycle: factory=factory.replace('    realm_setup.call(state) if realm_setup\n','    state.initialization_state=1\n    begin\n    realm_setup.call(state) if realm_setup\n',1).replace('    state\n  end\nend\n','    state.initialization_state=0; state\n    rescue Exception\n      state.initialization_state=2; raise\n    end\n  end\nend\n',1)
-    return {'source':shared_header+'\n'.join(parts)+factory,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    result={'source':shared_header+'\n'.join(parts)+factory,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    if effect_manifest is not None: result['effectManifest']=effect_manifest
+    return result
