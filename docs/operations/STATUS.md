@@ -2327,3 +2327,5 @@ Dart now emits ordered own-symbol snapshots for object copying, including Symbol
 Swift now emits ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A compiled symbol spread example returned true; general descriptors, shared Symbol ABI and remaining target lowerings remain open.
 
 C/C++ now emit ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. Small compiled symbol spread examples returned true in both targets. Symbol snapshots inside try explicitly reject due to the existing C error channel; AMD64 execution, general descriptors and shared Symbol ABI remain open.
+
+C# now generates ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A symbol spread program generated source; compilation and execution were unavailable. General descriptors, shared Symbol ABI and remaining target lowerings remain open.
