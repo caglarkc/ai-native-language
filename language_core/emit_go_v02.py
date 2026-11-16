@@ -3,7 +3,6 @@
 The output has no external source/provenance dependency. Region completion
 uses Go panic/recover internally and is not an external exception ABI.
 """
-from .schema_v02 import reject_dynamic_inputs
 
 from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
@@ -37,7 +36,6 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     has_js |= _shared_js or global_manifest is not None and any(x['type']['kind']=='dynamic' for x in global_manifest['globals']);has_f64 |= has_js;has_bigint |= has_js
     classes, instructions = materialize(program)
-    reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Go address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Go array input ABI')
@@ -612,7 +610,13 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     lines.append('func _dynamicRefUnbox(d Dynamic,tags,allowed []string) *Obj { if !_dynamicRefIs(d,tags,allowed) { panic(vmThrow{kind:"python.TypeError"}) }; return d.value.(*Obj) }')
     lines.append('type DynamicHandle struct { value Dynamic }')
     lines.append('func NewDynamic(kind string,value any) *DynamicHandle { switch kind { '+ '; '.join('case '+go_string(kind)+': return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type(kind)))+',value:_dictionaryValue('+go_string(kind)+',value)}}' for kind in dynamic_kinds) +' }; panic("invalid dynamic kind") }')
-    lines.append('func (d *DynamicHandle) Value() any { if d==nil { panic("invalid dynamic handle") }; return _dictionaryValue("dynamic",d).(Dynamic).value }')
+    dynamic_value_js=('switch d.value.tag { case '+', '.join(go_string(repr(Type(k))) for k in ('jsnull','jsundefined','jsobject','jsfunction','jssymbol'))+': return d.value.value; case '+go_string(repr(Type('text')))+': t:=d.value.value.(*Text); return &Text{Units:append([]uint16{},t.Units...)} }; ') if has_js else ''
+    lines.append('func (d *DynamicHandle) Value() any { if d==nil { panic("invalid dynamic handle") }; '+dynamic_value_js+'return _dictionaryValue("dynamic",d).(Dynamic).value }')
+    if has_js:
+        lines.append('func NewDynamicText(value *Text) *DynamicHandle { if value==nil || len(value.Units)>1000000 { panic("invalid text") }; return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('text')))+',value:&Text{Units:append([]uint16{},value.Units...)}}} }')
+        js_input='switch d.tag { case '+go_string(repr(Type('jsnull')))+', '+go_string(repr(Type('jsundefined')))+': if d.value!=nil { panic("invalid nullish input") }; return d; case '+go_string(repr(Type('jsobject')))+', '+go_string(repr(Type('jsfunction')))+', '+go_string(repr(Type('jssymbol')))+': h.jsKind(d); return d; case '+go_string(repr(Type('text')))+': x,ok:=d.value.(*Text); if !ok || x==nil || len(x.Units)>1000000 { panic("invalid text input") }; return Dynamic{tag:d.tag,value:&Text{Units:append([]uint16{},x.Units...)}} }; '
+    else: js_input=''
+    lines.append('func _dynamicInput(h *Heap,handle *DynamicHandle) Dynamic { if handle==nil { panic("invalid dynamic input") }; d:=handle.value; '+js_input+'checked:=_dictionaryValue("dynamic",d).(Dynamic); if o,ok:=checked.value.(*Obj); ok && o.owner!=h { panic("foreign dynamic object") }; return checked }')
     lines.append('func _dictionaryValue(kind string,v any) any { switch kind { '+ '; '.join(cases) +' }; return v }')
     if global_manifest is not None:
         import hashlib
@@ -684,8 +688,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         lines.extend(lower(fn['body'],scope,'\t',required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
     args=[v(op['id'])+' '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('func _execute(_heap *Heap'+''.join(', '+a for a in args)+') (_result any) {');lines.append('\tdefer func() { if value:=recover(); value!=nil { if done, ok:=value.(completion); ok { _result=done.value; return }; panic(value) } }()');lines.extend(lower(instructions,{},'\t',top=True,required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
-    args=[v(op['id'])+' '+('*DictionaryHandle' if op['type'].kind=='dict' else '*ObjectHandle' if op['type'].kind=='ref' else '*ArrayHandle' if op['type'].kind=='array' else '*AddressHandle' if op['type'].kind=='address' else typename(op['type'])) for op in inputs]
-    values=', '.join(v(op['id'])+'_value' if op['type'].kind in ('dict','ref','array','address') else v(op['id']) for op in inputs)
+    args=[v(op['id'])+' '+('*DictionaryHandle' if op['type'].kind=='dict' else '*ObjectHandle' if op['type'].kind=='ref' else '*ArrayHandle' if op['type'].kind=='array' else '*AddressHandle' if op['type'].kind=='address' else '*DynamicHandle' if op['type'].kind=='dynamic' else typename(op['type'])) for op in inputs]
+    values=', '.join(v(op['id'])+'_value' if op['type'].kind in ('dict','ref','array','address','dynamic') else v(op['id']) for op in inputs)
     if global_manifest is not None: args+=['project *Project']
     if effect_manifest is not None: args+=['effectArtifacts map[string][]byte','effectAdapters map[string]func([]any)any','effectPermissions map[string]bool']
     lines.append('func Run('+', '.join(args)+') (result Result) {')
@@ -706,6 +710,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     else: lines.append('\t_heap := &Heap{events:[]any{}}')
     for op in inputs:
         kind=op['type'].kind
+        if kind=='dynamic':
+            arg=v(op['id']); lines.append('\t'+arg+'_value:=_dynamicInput(_heap,'+arg+')')
         if kind not in ('dict','ref','array','address'): continue
         arg=v(op['id']); nullable=op['type'].nullable
         if kind=='dict': condition=arg+'.owner!=_heap || '+arg+'.value==nil || '+arg+'.value.kind!='+go_string(dict_kind(op['type'].element))
@@ -717,7 +723,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         lines.append('\tvar '+arg+'_value '+typename(op['type'])+'; if '+arg+'!=nil { if '+condition+' { panic("invalid '+kind+' handle") }; '+arg+'_value='+arg+'.value }')
     if effect_manifest is not None: lines.append('\tpreviousEffects:=_heap.effects; _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions); defer func() { _heap.effects=previousEffects }()')
     if global_manifest is not None: lines.append('\tpreviousGraph:=_heap.callbackGraph; _heap.callbackGraph='+go_string(graph_id)+'; defer func() { _heap.callbackGraph=previousGraph }()')
-    lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { payload:=any(thrown.kind); if thrown.payload!=nil { payload=thrown.payload }; result = Result{Kind:"throw", Value:payload, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(*Dict); ok { if d==nil { value=nil } else { value=&DictionaryHandle{owner:_heap,value:d} } }; if o,ok:=value.(*Obj); ok { if o==nil { value=nil } else { value=&ObjectHandle{owner:_heap,value:o} } }; if a,ok:=value.(*Arr); ok { if a==nil { value=nil } else { value=&ArrayHandle{owner:_heap,value:a} } }; if a,ok:=value.(*Addr); ok { if a==nil { value=nil } else { value=&AddressHandle{owner:_heap,value:a} } }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}'), '}'])
+    lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { payload:=any(thrown.kind); if thrown.payload!=nil { payload=thrown.payload }; result = Result{Kind:"throw", Value:payload, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; if d,ok:=value.(*Dict); ok { if d==nil { value=nil } else { value=&DictionaryHandle{owner:_heap,value:d} } }; if o,ok:=value.(*Obj); ok { if o==nil { value=nil } else { value=&ObjectHandle{owner:_heap,value:o} } }; if a,ok:=value.(*Arr); ok { if a==nil { value=nil } else { value=&ArrayHandle{owner:_heap,value:a} } }; if a,ok:=value.(*Addr); ok { if a==nil { value=nil } else { value=&AddressHandle{owner:_heap,value:a} } }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; return Result{Kind:"return", Value:value, Events:_heap.events}'), '}'])
     if global_manifest is not None:
         lines=[line.replace('Events:_heap.events}', 'Events:append([]any{},_heap.events[eventStart:]...)}') for line in lines]
     return '\n'.join(lines)+'\n'
