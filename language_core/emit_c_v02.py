@@ -11,8 +11,9 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False):
+def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _primitive_project_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None or type(_shared_js) is not bool: fail('INVALID_FORMAT','C emission options')
+    if type(_primitive_project_dynamic) is not bool or _primitive_project_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or effect_manifest is not None or _shared_js): fail('INVALID_FORMAT','C primitive dynamic project options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -21,7 +22,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=_project_dynamic,allow_unsigned_slice=_unsigned_slice_project)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=_project_dynamic,allow_unsigned_slice=_unsigned_slice_project,allow_primitive_dynamic=_primitive_project_dynamic)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
@@ -34,6 +35,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     has_js |= _shared_js
+    if _primitive_project_dynamic and has_js: fail('UNSUPPORTED_FEATURE','C primitive dynamic profile excludes JavaScript operations')
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','C JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
@@ -837,6 +839,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     standalone_dynamic=global_manifest is None and any(op['type'].kind=='dynamic' for op in inputs)
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('static Value _execute(Context *_ctx'+''.join(', '+a for a in args)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(frame(instructions));lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('  abort();');lines.append('}')
+    if _primitive_project_dynamic:
+        lines.insert(1,'typedef struct DynamicInput DynamicInput; enum { DYNAMIC_BOOL=1, DYNAMIC_I32=2, DYNAMIC_F64=3, DYNAMIC_TEXT=4, DYNAMIC_JSNULL=5, DYNAMIC_JSUNDEFINED=6 };')
+        typedef_index=next(i for i,line in enumerate(lines) if 'typedef struct { int tag; union {' in line)
+        lines[typedef_index]+=' struct DynamicInput { int kind; Value value; };'
     if standalone_dynamic:
         lines=[line.replace('const Event *events; } Result;', 'const Event *events; int dynamic_kind; } Result;').replace('r->value=_zero(); }', 'r->value=_zero(); r->dynamic_kind=0; }') for line in lines]
         lines.insert(1,'typedef struct DynamicInput DynamicInput; enum { DYNAMIC_BOOL=1, DYNAMIC_I32=2, DYNAMIC_F64=3, DYNAMIC_TEXT=4, DYNAMIC_JSNULL=5, DYNAMIC_JSUNDEFINED=6 };')
@@ -844,8 +850,11 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         lines[typedef_index]+=' struct DynamicInput { int kind; Value value; };'
         args=[('DynamicInput '+v(op['id'])) if op['type'].kind=='dynamic' else typename(op['type'])+' '+v(op['id']) for op in inputs]
         values=', '.join(('_checked_'+v(op['id'])) if op['type'].kind=='dynamic' else v(op['id']) for op in inputs)
-    if _project_dynamic:
+    if _project_dynamic and not _primitive_project_dynamic:
         args=[('JSHostHandle '+v(op['id'])) if op['type'].kind=='dynamic' else typename(op['type'])+' '+v(op['id']) for op in inputs]
+        values=', '.join(('_checked_'+v(op['id'])) if op['type'].kind=='dynamic' else v(op['id']) for op in inputs)
+    if _primitive_project_dynamic:
+        args=[('DynamicInput '+v(op['id'])) if op['type'].kind=='dynamic' else typename(op['type'])+' '+v(op['id']) for op in inputs]
         values=', '.join(('_checked_'+v(op['id'])) if op['type'].kind=='dynamic' else v(op['id']) for op in inputs)
     if global_manifest is not None: args+=['Project *project']
     if effect_manifest is not None: args+=['const EffectBinding *effectBindings','size_t effectCount']
@@ -853,7 +862,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     lines.append('Result run('+(', '.join(args) if args else 'void')+') {')
     if global_manifest is not None: lines.append('  if(!project || project->ctx.project!=project) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; return bad; } Context *ctxp=&project->ctx; ctxp->error=NULL; ctxp->exception=NULL; size_t eventStart=ctxp->event_count;')
     else: lines.append('  Context ctx = {0};')
-    if standalone_dynamic:
+    if standalone_dynamic or _primitive_project_dynamic:
         for op in inputs:
             if op['type'].kind=='dynamic':
                 a=v(op['id']);fmt='  if(!((%s.kind==1 && %s.value.tag==1) || (%s.kind==2 && %s.value.tag==2) || (%s.kind==3 && %s.value.tag==9) || (%s.kind==4 && %s.value.tag==4 && %s.value.data.t && %s.value.data.t->size<=1000000 && (!%s.value.data.t->size || %s.value.data.t->units)) || ((%s.kind==5 || %s.kind==6) && %s.value.tag==0))) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,0}; return bad; }';lines.append(fmt % tuple([a]*fmt.count('%s')))
@@ -874,7 +883,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         if op['type'].kind=='address':
             arg=v(op['id']);tag={'bool':1,'i32':2,'i64':3}[op['type'].element.kind]
             lines.append('  '+('if ('+arg+') ' if op['type'].nullable else '')+'{ Addr *owned=ctxp->addresses; while(owned && owned!='+arg+') owned=owned->next; if(!owned || owned->tag!='+str(tag)+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
-    if _project_dynamic:
+    if _project_dynamic and not _primitive_project_dynamic:
         for op in inputs:
             if op['type'].kind=='dynamic':
                 arg=v(op['id']);lines.append('  JSHostProject *_host_'+arg+'=_jsHostProject('+arg+'.project); Dynamic *_checked_'+arg+'=_jsHostResolve(_host_'+arg+','+arg+'); if(!_host_'+arg+' || _host_'+arg+'->project!=project || !_checked_'+arg+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; }')
@@ -897,6 +906,11 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             if op['type'].kind=='dynamic':
                 a=v(op['id']);k=a+'.kind';tags=' : '.join(k+'=='+str(i)+' ? '+c_string(repr(Type(kind))) for i,kind in enumerate(('bool','i32','f64','text','jsnull','jsundefined'),1))+' : NULL'
                 lines.append('  Value _input_'+a+'='+a+'.value; if('+k+'==4) _input_'+a+'=_value_t(_new_text(&ctx,'+a+'.value.data.t->units,'+a+'.value.data.t->size)); Dynamic *_checked_'+a+'=_dynamic_box(&ctx,'+tags+',_input_'+a+');')
+    if _primitive_project_dynamic:
+        for op in inputs:
+            if op['type'].kind=='dynamic':
+                a=v(op['id']);k=a+'.kind';tags=' : '.join(k+'=='+str(i)+' ? '+c_string(repr(Type(kind))) for i,kind in enumerate(('bool','i32','f64','text','jsnull','jsundefined'),1))+' : NULL'
+                lines.append('  Value _input_'+a+'='+a+'.value; if('+k+'==4) _input_'+a+'=_value_t(_new_text(ctxp,'+a+'.value.data.t->units,'+a+'.value.data.t->size)); Dynamic *_checked_'+a+'=_dynamic_box(ctxp,'+tags+',_input_'+a+');')
     if _owned_aggregate:
         roots=[v(op['id']) for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('  { Obj *roots[]={'+(', '.join(roots) if roots else 'NULL')+'}; if(!_claim_owned(ctxp,roots,'+str(len(roots))+')) { Result bad={ctxp->error, _zero(), NULL, 0, NULL, false}; return bad; } }')

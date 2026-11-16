@@ -18,14 +18,18 @@ def emit_c_project(collection,*,cpp=False):
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
-    manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);prefix=None;parts=[];names={};function_ids=set();entry_inputs={};shared_js=False
+    manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);prefix=None;parts=[];names={};function_ids=set();entry_inputs={};shared_js=False;has_js_ops=False;has_dynamic_input=False
     pending=[collection['modules']]
     while pending:
         node=pending.pop()
         if isinstance(node,dict):
-            if isinstance(node.get('op'),str) and (node['op'].startswith('js') or node['op']=='input' and node.get('type',{}).get('kind')=='dynamic'): shared_js=True
+            if isinstance(node.get('op'),str):
+                if node['op'].startswith('js'): has_js_ops=True
+                if node['op']=='input' and node.get('type',{}).get('kind')=='dynamic': has_dynamic_input=True
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)
+    primitive_dynamic=unsigned_slice and has_dynamic_input and not has_js_ops
+    shared_js=has_js_ops or (has_dynamic_input and not primitive_dynamic)
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -34,7 +38,7 @@ def emit_c_project(collection,*,cpp=False):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,input_ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[op['type'] for op in input_ops if op['op']=='input'];source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            _,input_ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[op['type'] for op in input_ops if op['op']=='input'];source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_primitive_project_dynamic=primitive_dynamic);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','C emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -276,9 +280,12 @@ static bool _sliceResolveValue(uint64_t project,uint64_t handle,Value *out) { if
     if unsigned_slice:
         for key,public in names.items():
             types=entry_inputs[key]
-            if key in internal_entries or not any(t.kind in ('ref','array','dict','address') for t in types) or any(t.kind not in ('bool','i32','i64','f64','bigint','text','unicode','bytes','ref','array','dict','address') for t in types): continue
-            checks=[];args=[];init=[];big_cleanup=[];has_big=any(t.kind=='bigint' for t in types);has_text=any(t.kind in ('text','unicode','bytes') for t in types);tag_map={'bool':(1,'b'),'i32':(2,'i'),'i64':(3,'l'),'f64':(9,'d'),'ref':(6,'o'),'array':(7,'a'),'dict':(10,'m'),'address':(13,'p')}
+            if key in internal_entries or not any(t.kind in ('ref','array','dict','address','dynamic') for t in types) or any(t.kind not in ('bool','i32','i64','f64','bigint','text','unicode','bytes','ref','array','dict','address','dynamic') for t in types): continue
+            checks=[];args=[];init=[];big_cleanup=[];has_big=any(t.kind=='bigint' for t in types);has_text=any(t.kind in ('text','unicode','bytes') for t in types);has_dynamic=any(t.kind=='dynamic' for t in types);tag_map={'bool':(1,'b'),'i32':(2,'i'),'i64':(3,'l'),'f64':(9,'d'),'ref':(6,'o'),'array':(7,'a'),'dict':(10,'m'),'address':(13,'p')}
+            if has_dynamic and not primitive_dynamic: continue
             for i,t in enumerate(types):
+                if t.kind=='dynamic':
+                    checks.append('  if(!dynamics) return bad;');args.append('dynamics['+str(i)+']');continue
                 if t.kind=='bigint':
                     checks.append('  if(!bigints || !bigints['+str(i)+']) return bad; { const char *s=bigints['+str(i)+']; if(*s==45) s++; size_t n=0; while(n<=4096 && s[n]) { if(s[n]<48 || s[n]>57) return bad; n++; } if(!n || n>4096) return bad; }')
                     init.append('  BigInt big'+str(i)+'; mpz_init(big'+str(i)+'.value); if(mpz_set_str(big'+str(i)+'.value,bigints['+str(i)+'],10)!=0) abort();')
@@ -293,7 +300,7 @@ static bool _sliceResolveValue(uint64_t project,uint64_t handle,Value *out) { if
                     args.append('arg'+str(i)+'.data.'+field)
                 else:
                     checks.append('  if(values['+str(i)+'].tag!='+str(tag)+') return bad;');args.append('values['+str(i)+'].data.'+field)
-            suffix='_handles'+('_big' if has_big else '')+('_text' if has_text else '');extra=(',const char *const *bigints' if has_big else '')+(',const Text *const *texts' if has_text else '')
+            suffix='_handles'+('_big' if has_big else '')+('_text' if has_text else '')+('_primitive' if has_dynamic else '');extra=(',const char *const *bigints' if has_big else '')+(',const Text *const *texts' if has_text else '')+(',const DynamicInput *dynamics' if has_dynamic else '')
             call=public+'('+', '.join(args+['p'])+')'
             result=('  Result result='+call+';\n'+'\n'.join(big_cleanup)+'\n  return result;' if has_big else '  return '+call+';')
             api.append(link+'Result '+public+suffix+'(uint64_t id,const Value *values,const uint64_t *handles'+extra+',size_t count) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,false}; Project *p=_sliceProject(id); if(!p || count!='+str(len(types))+' || (count && (!values || !handles))) return bad;\n'+'\n'.join(checks+init)+'\n'+result+' }')
