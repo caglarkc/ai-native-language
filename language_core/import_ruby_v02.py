@@ -66,6 +66,47 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
         if depth>64: fail('RESOURCE_LIMIT','Ruby expression depth')
         if not isinstance(node,list) or not node: fail('INVALID_FORMAT','Ruby expression AST')
         k=node[0]
+        if k=='case':
+            subject=node[1];selector=None;selector_type=None
+            if subject is not None:
+                selector,selector_type=expression(subject,region,scope,depth+1)
+                if selector_type not in ('bool','i32'): fail('UNSUPPORTED_FEATURE','Ruby case value subject')
+            clause=node[2];tests=[];blocks=[];default=None;result_type=None;bool_patterns=set();only_bool=True
+            while clause is not None:
+                if not isinstance(clause,list) or not clause: fail('UNSUPPORTED_FEATURE','Ruby case value clause')
+                if clause[0]=='else': labels=None;body=clause[1];following=None
+                elif clause[0]=='when' and len(clause)==4 and isinstance(clause[1],list) and clause[1]: labels=clause[1];body=clause[2];following=clause[3]
+                else: fail('UNSUPPORTED_FEATURE','Ruby case value clause')
+                if not isinstance(body,list) or len(body)!=1: fail('UNSUPPORTED_FEATURE','Ruby case value body')
+                arm_region=[];arm_value,t=expression(body[0],arm_region,dict(scope),depth+1)
+                if t not in ('bool','i32') or result_type is not None and t!=result_type: fail('UNSUPPORTED_FEATURE','Ruby case value type')
+                result_type=t;arm_id=ident();blocks.append({'id':arm_id,'params':[],'body':arm_region,'term':{'kind':'yield','value':arm_value}})
+                if labels is None:
+                    if default is not None: fail('UNSUPPORTED_FEATURE','Ruby case value else')
+                    default=arm_id
+                else:
+                    for label in labels:
+                        literal=isinstance(label,list) and (label[0]=='@int' or label[0]=='unary' and len(label)==3 and label[1]=='-@' and isinstance(label[2],list) and label[2][0]=='@int' or label[0]=='var_ref' and label[1][:2] in (['@kw','true'],['@kw','false']))
+                        if selector is not None and not literal: fail('UNSUPPORTED_FEATURE','Ruby case value matcher')
+                        if literal and label[0]=='var_ref': bool_patterns.add(label[1][1])
+                        else: only_bool=False
+                        tests.append((label,arm_id))
+                clause=following
+            if default is None and selector_type=='bool' and only_bool and bool_patterns=={'true','false'} and tests:
+                default=tests[-1][1];tests=tests[:-1]
+            if default is None: fail('UNSUPPORTED_FEATURE','Ruby case value exhaustiveness')
+            test_ids=[ident() for _ in tests]
+            for index,(label,arm_id) in enumerate(tests):
+                test_region=[];right,t=expression(label,test_region,scope,depth+1)
+                if selector is None:
+                    if t=='bool': condition=right
+                    elif t=='i32': condition=ident();test_region.append({'op':'const','id':condition,'type':{'kind':'bool'},'value':True})
+                    else: fail('UNSUPPORTED_FEATURE','Ruby case value truthiness')
+                else:
+                    condition=ident();test_region.append({'op':'eq','id':condition,'left':selector,'right':right} if selector_type==t else {'op':'const','id':condition,'type':{'kind':'bool'},'value':False})
+                other=test_ids[index+1] if index+1<len(tests) else default
+                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':condition,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
+            result=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':result_type},'entry':test_ids[0] if test_ids else default,'args':[],'blocks':blocks});return result,result_type
         if k=='var_ref':
             token=node[1]
             if token[0]=='@ident':
@@ -170,6 +211,15 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
                     output.append({'kind':'try','stateful':stateful,'body':cfg_items(spec[1],depth+1),'finally':cfg_items(cleanup,depth+1)});continue
                 if kind=='void_stmt' or not implicit and kind=='var_ref' and item[1][:2]==['@kw','nil']: continue
                 if kind=='case':
+                    if implicit and index==len(items)-1:
+                        pending=item[2];value_form=True
+                        while pending is not None:
+                            if not isinstance(pending,list) or not pending: value_form=False;break
+                            if pending[0]=='when' and len(pending)==4: body=pending[2];pending=pending[3]
+                            elif pending[0]=='else' and len(pending)==2: body=pending[1];pending=None
+                            else: value_form=False;break
+                            if not isinstance(body,list) or len(body)!=1 or not isinstance(body[0],list) or body[0][0]=='return': value_form=False;break
+                        if value_form: output.append({'kind':'return','source':item});continue
                     name='@case_'+ident();subject=item[1]
                     clause=item[2];cases=[];bool_patterns=set();only_bool=True;has_default=False
                     while clause is not None:
