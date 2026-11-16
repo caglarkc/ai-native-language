@@ -1468,7 +1468,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                             else: region.append({'op':'jsObjectSetIteratorSymbol','object':base_value[0],'value':value} if symbol else {'op':{'symbol':'jsObjectSetSymbol','property':'jsObjectSetProperty','text':'jsObjectSet'}[kt],'object':base_value[0],'key':key,'value':value})
                             continue
-                        if has_reflect_receiver and base_value[1] in ('dynamic','text','bool','i32','bigint'):
+                        if base_value[1] in ('dynamic','text','bool','i32','bigint'):
                             if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
                             key=js_property_key(target,region,scope,depth);receiver=dynamic_value(base_value[0],base_value[1],region);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region);applied=ident()
                             region.append({'op':'jsPrimitiveSetReceiver','id':applied,'receiver':receiver,'key':key,'value':value})
