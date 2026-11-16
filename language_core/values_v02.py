@@ -1098,6 +1098,9 @@ class Heap:
             symbol=self.js_symbol_iterator().value;obj['iterator_symbol']=iterator_value;obj['symbol_descriptors'][symbol]=(True,False,True);obj['symbol_order'].append(None);self._dict_key_units+=1
             obj['intrinsic']='Array';self._js_array_prototype=ref
         return self._js_array_prototype
+    def js_arguments_iterator(self):
+        self.js_array_default_prototype()
+        return DynamicValue(Type('jsfunction'),self._js_builtin_functions['Array.prototype.values'])
     def js_array_iterator_prototype(self):
         if self._js_array_iterator_prototype is None:
             ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_iterator_prototype()))
