@@ -1335,7 +1335,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if name in global_bindings or name in signatures: fail('CONFLICT','JavaScript switch temporary')
                 cases=[]
                 for case in item.get('cases',[]):
-                    if case.get('type')!='SwitchCase' or any(x.get('type') in ('VariableDeclaration','FunctionDeclaration','ClassDeclaration') for x in case.get('consequent',[])): fail('UNSUPPORTED_FEATURE','JavaScript switch lexical declaration')
+                    if case.get('type')!='SwitchCase' or any(x.get('type') in ('FunctionDeclaration','ClassDeclaration') or x.get('type')=='VariableDeclaration' and id(x) not in allowed_decls for x in case.get('consequent',[])): fail('UNSUPPORTED_FEATURE','JavaScript switch lexical declaration')
                     test=case.get('test');condition=None if test is None else {'type':'BinaryExpression','operator':'===','left':{'type':'Identifier','name':name},'right':test}
                     cases.append({'condition':condition,'body':{'kind':'sequence','items':[cfg_record(x,depth+1,handled) for x in case.get('consequent',[])]}})
                 if sum(case['condition'] is None for case in cases)>1: fail('INVALID_FORMAT','JavaScript switch default')
@@ -1424,8 +1424,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 candidate=pending.pop()
                 if isinstance(candidate,dict):
                     if candidate.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'): continue
-                    if candidate.get('type')=='BlockStatement' and candidate is not fn['body']:
-                        items=candidate.get('body',[])
+                    if candidate.get('type')=='BlockStatement' and candidate is not fn['body'] or candidate.get('type')=='SwitchCase':
+                        items=candidate.get('consequent',[]) if candidate.get('type')=='SwitchCase' else candidate.get('body',[])
                         for index,statement in enumerate(items):
                             if statement.get('type')=='VariableDeclaration':
                                 declarations=statement.get('declarations',[])

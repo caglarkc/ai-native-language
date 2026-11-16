@@ -3570,3 +3570,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - The Python source profile now lowers statement-position scalar `match` with integer literals, bool singleton patterns, `|` alternatives and optional final wildcard through shared dispatch. It preserves Python's bool/int numeric equality for integer patterns while bool singleton patterns use identity. Basic P checks and one generated JavaScript check passed; guards, bindings, classes, sequences, dynamic equality and target parity remain unsupported or unverified.
 
 - A basic P shared-project check of JavaScript switch break inside for-of observed a subsequent getter before iterator close, then exactly one close on return. This is a focused ordering check, not a complete iterator or target conformance result.
+
+- JavaScript switch cases may now contain confined `let`/`const` declarations when all name uses remain after the declaration in that same case. A basic case-local example passed in P/generated JavaScript, and cross-case use was rejected. General switch-wide lexical instantiation/TDZ, cross-case bindings and target parity remain open.
