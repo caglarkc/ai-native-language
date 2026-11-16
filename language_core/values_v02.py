@@ -236,6 +236,12 @@ def f64_ieee_div(a,b):
     value=a/b
     return Float64(0x7ff8000000000000) if math.isnan(value) else Float64.from_float(value)
 
+def f64_ieee_rem(a,b):
+    """Truncating binary64 remainder with canonical NaN and signed zero."""
+    if math.isnan(a) or math.isnan(b) or math.isinf(a) or b==0.0:
+        return Float64(0x7ff8000000000000)
+    return Float64.from_float(math.fmod(a,b))
+
 def f64_round_f32(value):
     """Round binary64 to binary32 and widen exactly, with canonical NaN."""
     import struct

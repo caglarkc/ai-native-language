@@ -45,7 +45,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
     lines.insert(-1, 'function _f64Number(x) { const a=new DataView(new ArrayBuffer(8)); a.setBigUint64(0,_f64Value(x).bits); return a.getFloat64(0); }')
     lines.insert(-1, 'function _f64From(x) { const a=new DataView(new ArrayBuffer(8)); a.setFloat64(0,x); return _f64Bits(a.getBigUint64(0)); }')
     lines.insert(-1, 'function _f64RoundF32(x) { const n=_f64Number(x); return Number.isNaN(n) ? _f64Bits(0x7ff8000000000000n) : _f64From(Math.fround(n)); }')
-    lines.insert(-1, 'function _f64Op(a,b,k) { a=_f64Number(a); b=_f64Number(b); if(k==="f64Div" && b===0) throw new VMThrow("python.ZeroDivisionError"); if(k==="f64Eq") return a===b; if(k==="f64Lt") return a<b; if(k==="f64Le") return a<=b; if(k==="f64Gt") return a>b; if(k==="f64Ge") return a>=b; const z=k==="f64Add" ? a+b : k==="f64Sub" ? a-b : k==="f64Mul" ? a*b : a/b; return k==="f64DivIEEE" && Number.isNaN(z) ? _f64Bits(0x7ff8000000000000n) : _f64From(z); }')
+    lines.insert(-1, 'function _f64Op(a,b,k) { a=_f64Number(a); b=_f64Number(b); if(k==="f64Div" && b===0) throw new VMThrow("python.ZeroDivisionError"); if(k==="f64Eq") return a===b; if(k==="f64Lt") return a<b; if(k==="f64Le") return a<=b; if(k==="f64Gt") return a>b; if(k==="f64Ge") return a>=b; const z=k==="f64Add" ? a+b : k==="f64Sub" ? a-b : k==="f64Mul" ? a*b : k==="f64RemIEEE" ? a%b : a/b; return (k==="f64DivIEEE" || k==="f64RemIEEE") && Number.isNaN(z) ? _f64Bits(0x7ff8000000000000n) : _f64From(z); }')
     lines.insert(-1, 'function _dynamic(tag,value) { return Object.freeze({tag,value}); }')
     lines.insert(-1, '_parents.set("javascript.TypeError","javascript.Error");')
     lines.insert(-1, '_parents.set("javascript.ReferenceError","javascript.Error");')
@@ -102,7 +102,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='i32ToF64': scope[op['id']]=Type('f64');lines.append(prefix+'let '+v(op['id'])+' = _f64From(Number('+v(op['value'])+'));')
             elif kind=='f64RoundF32': scope[op['id']]=Type('f64');lines.append(prefix+'let '+v(op['id'])+' = _f64RoundF32('+v(op['value'])+');')
             elif kind=='f64Neg': scope[op['id']]=Type('f64');lines.append(prefix+'let '+v(op['id'])+' = _f64Bits('+v(op['value'])+'.bits ^ (1n<<63n));')
-            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 scope[op['id']]=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');lines.append(prefix+'let '+v(op['id'])+' = _f64Op('+v(op['left'])+', '+v(op['right'])+', '+q(kind)+');')
             elif kind=='bigintToIndex':
                 scope[op['id']]=Type('i32');lines.append(prefix+'if ('+v(op['value'])+' < -2147483648n || '+v(op['value'])+' >= 2147483648n) throw new VMThrow("python.IndexError");');lines.append(prefix+'let '+v(op['id'])+' = '+v(op['value'])+';')

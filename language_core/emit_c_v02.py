@@ -38,11 +38,12 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     import json
-    pending=[program];has_js=False
+    pending=[program];has_js=False;has_f64_rem=False
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
             if isinstance(item.get('op'),str) and item['op'].startswith('js'): has_js=True
+            if item.get('op')=='f64RemIEEE': has_f64_rem=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     has_js |= _shared_js
@@ -322,7 +323,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             elif kind=='i32ToF64': t=Type('f64');expression='_f64FromI32('+v(op['value'])+')'
             elif kind=='f64RoundF32': t=Type('f64');expression='_f64RoundF32('+v(op['value'])+')'
             elif kind=='f64Neg': t=Type('f64');expression=v(op['value'])+' ^ UINT64_C(0x8000000000000000)'
-            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'(_ctx, '+v(op['left'])+', '+v(op['right'])+', '+c_string(kind)+')';checked=t.kind=='f64'
             elif kind=='bigintToIndex': t=Type('i32');expression='_bigIndex(_ctx, '+v(op['value'])+')';checked=True
             elif kind=='i64ToI32': t=Type('i32');expression='_bits32((uint32_t)'+v(op['value'])+')'
@@ -577,7 +578,12 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if '"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals']):
         lines.insert(0,'#include <float.h>')
         lines.insert(1,'#ifdef __FAST_MATH__\n#error fast_math_not_supported\n#endif\n#if FLT_RADIX != 2 || DBL_MANT_DIG != 53 || DBL_MAX_EXP != 1024\n#error IEEE_binary64_required\n#endif')
-    lines.extend(['typedef char _require_binary64_size[sizeof(double)==8 ? 1 : -1];', 'static Value _value_d(uint64_t x) { Value v=_zero(); v.tag=9; v.data.d=x; return v; }', 'static uint64_t _f64FromI32(int32_t v) { double x=(double)v; uint64_t bits; memcpy(&bits,&x,8); return bits; }', 'static uint64_t _f64Op(Context *c,uint64_t a,uint64_t b,const char *k) { double x,y,z; memcpy(&x,&a,8); memcpy(&y,&b,8); if(strcmp(k,"f64Div")==0 && y==0.0) { c->error="python.ZeroDivisionError"; return 0; } if(strcmp(k,"f64Add")==0) z=x+y; else if(strcmp(k,"f64Sub")==0) z=x-y; else if(strcmp(k,"f64Mul")==0) z=x*y; else if(strcmp(k,"f64Div")==0 || strcmp(k,"f64DivIEEE")==0) z=x/y; else abort(); if(strcmp(k,"f64DivIEEE")==0 && z!=z) return UINT64_C(0x7ff8000000000000); uint64_t r; memcpy(&r,&z,8); return r; }', 'static bool _f64Compare(Context *c,uint64_t a,uint64_t b,const char *k) { (void)c; double x,y; memcpy(&x,&a,8); memcpy(&y,&b,8); if(strcmp(k,"f64Eq")==0) return x==y; if(strcmp(k,"f64Lt")==0) return x<y; if(strcmp(k,"f64Le")==0) return x<=y; if(strcmp(k,"f64Gt")==0) return x>y; if(strcmp(k,"f64Ge")==0) return x>=y; abort(); }'])
+    if has_f64_rem: lines.append('#ifdef __cplusplus\nextern "C" double fmod(double,double);\n#else\nextern double fmod(double,double);\n#endif')
+    lines.extend(['typedef char _require_binary64_size[sizeof(double)==8 ? 1 : -1];', 'static Value _value_d(uint64_t x) { Value v=_zero(); v.tag=9; v.data.d=x; return v; }', 'static uint64_t _f64FromI32(int32_t v) { double x=(double)v; uint64_t bits; memcpy(&bits,&x,8); return bits; }', 'static uint64_t _f64Op(Context *c,uint64_t a,uint64_t b,const char *k) { double x,y,z; memcpy(&x,&a,8); memcpy(&y,&b,8); if(strcmp(k,"f64Div")==0 && y==0.0) { c->error="python.ZeroDivisionError"; return 0; } if(strcmp(k,"f64Add")==0) z=x+y; else if(strcmp(k,"f64Sub")==0) z=x-y; else if(strcmp(k,"f64Mul")==0) z=x*y; else if(strcmp(k,"f64RemIEEE")==0) z=fmod(x,y); else if(strcmp(k,"f64Div")==0 || strcmp(k,"f64DivIEEE")==0) z=x/y; else abort(); if((strcmp(k,"f64DivIEEE")==0 || strcmp(k,"f64RemIEEE")==0) && z!=z) return UINT64_C(0x7ff8000000000000); uint64_t r; memcpy(&r,&z,8); return r; }', 'static bool _f64Compare(Context *c,uint64_t a,uint64_t b,const char *k) { (void)c; double x,y; memcpy(&x,&a,8); memcpy(&y,&b,8); if(strcmp(k,"f64Eq")==0) return x==y; if(strcmp(k,"f64Lt")==0) return x<y; if(strcmp(k,"f64Le")==0) return x<=y; if(strcmp(k,"f64Gt")==0) return x>y; if(strcmp(k,"f64Ge")==0) return x>=y; abort(); }'])
+    if not has_f64_rem:
+        for i,line in enumerate(lines):
+            if line.startswith('static uint64_t _f64Op('):
+                lines[i]=line.replace(' else if(strcmp(k,"f64RemIEEE")==0) z=fmod(x,y);','')
     if '"f64RoundF32"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x.get('constraint')=='binary32' for x in global_manifest['globals']):
         lines.insert(2,'#if FLT_MANT_DIG != 24 || FLT_MAX_EXP != 128\n#error IEEE_binary32_required\n#endif')
         lines.extend(['typedef char _require_binary32_size[sizeof(float)==4 ? 1 : -1];', 'static uint64_t _f64RoundF32(uint64_t a) { double x,y; uint64_t bits; memcpy(&x,&a,8); if(x!=x) return UINT64_C(0x7ff8000000000000); y=(double)(float)x; memcpy(&bits,&y,8); return bits; }'])

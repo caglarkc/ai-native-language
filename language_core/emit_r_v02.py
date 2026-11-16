@@ -105,7 +105,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
             elif k=='i32ToF64': t=Type('f64');expr='writeBin(as.numeric('+v(op['value'])+'),raw(),size=8L,endian="big")'
             elif k=='f64RoundF32': t=Type('f64');expr='.f64_round_f32('+v(op['value'])+')'
             elif k=='f64Neg': t=Type('f64');expr='.f64_neg('+v(op['value'])+')'
-            elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+            elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('.f64_compare' if t.kind=='bool' else '.f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
             elif k=='bigintToIndex': t=Type('i32');expr='.big_index('+v(op['value'])+')'
             elif k=='i64ToI32': t=Type('i32');expr='.wrap('+v(op['value'])+', 32L)'
@@ -373,7 +373,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
            '  .f64_value <- function(x) readBin(x,"double",n=1L,size=8L,endian="big")',
            '  .f64_round_f32 <- function(a) { x <- .f64_value(a); if(is.nan(x)) return(as.raw(c(127,248,0,0,0,0,0,0))); bits <- suppressWarnings(writeBin(x,raw(),size=4L,endian="big")); y <- readBin(bits,"numeric",n=1L,size=4L,endian="big"); writeBin(y,raw(),size=8L,endian="big") }',
            '  .f64_neg <- function(a) { a[[1L]] <- as.raw(bitwXor(as.integer(a[[1L]]),128L)); a }',
-           '  .f64_op <- function(a,b,k) { x <- .f64_value(a); y <- .f64_value(b); if(k=="f64Div" && !is.na(y) && y==0) .throw("python.ZeroDivisionError"); z <- switch(k,f64Add=x+y,f64Sub=x-y,f64Mul=x*y,f64Div=x/y,f64DivIEEE=x/y,stop("INVALID_PROGRAM")); if(k=="f64DivIEEE" && is.nan(z)) return(as.raw(c(127,248,0,0,0,0,0,0))); writeBin(z,raw(),size=8L,endian="big") }',
+           '  .f64_op <- function(a,b,k) { x <- .f64_value(a); y <- .f64_value(b); if(k=="f64Div" && !is.na(y) && y==0) .throw("python.ZeroDivisionError"); if(k=="f64RemIEEE") { if(is.nan(x) || is.nan(y) || is.infinite(x) || y==0) return(as.raw(c(127,248,0,0,0,0,0,0))); if(is.infinite(y) || x==0) return(a); if(x!=trunc(x) || y!=trunc(y) || abs(x)>9007199254740991 || abs(y)>9007199254740991) stop("UNSUPPORTED_FEATURE: binary64 remainder"); z <- as.numeric(gmp::as.bigz(abs(x)) %% gmp::as.bigz(abs(y))); if(x<0) z <- -z; return(writeBin(z,raw(),size=8L,endian="big")) }; z <- switch(k,f64Add=x+y,f64Sub=x-y,f64Mul=x*y,f64Div=x/y,f64DivIEEE=x/y,stop("INVALID_PROGRAM")); if(k=="f64DivIEEE" && is.nan(z)) return(as.raw(c(127,248,0,0,0,0,0,0))); writeBin(z,raw(),size=8L,endian="big") }',
            '  .f64_compare <- function(a,b,k) { x <- .f64_value(a); y <- .f64_value(b); if(is.na(x) || is.na(y)) return(FALSE); switch(k,f64Eq=x==y,f64Lt=x<y,f64Le=x<=y,f64Gt=x>y,f64Ge=x>=y,stop("INVALID_PROGRAM")) }',
            '  .dynamic_unbox <- function(x,tag) { if(!identical(x$tag,tag)) .throw("python.TypeError"); x$value }',
            '  .big <- function(x) { if(!inherits(x,"bigz") || length(x)!=1L || nchar(as.character(abs(x)),type="bytes")>4096L) stop("RESOURCE_LIMIT"); x }',

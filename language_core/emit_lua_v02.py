@@ -137,7 +137,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k=='i32ToF64': t=Type('f64');expr='string.pack(">d",'+v(op['value'])+')'
             elif k=='f64RoundF32': t=Type('f64');expr='_f64_round_f32('+v(op['value'])+')'
             elif k=='f64Neg': t=Type('f64');expr='_f64_neg('+v(op['value'])+')'
-            elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+            elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
             elif k=='bigintToIndex': t=Type('i32');expr='_big_index('+v(op['value'])+')'
             elif k=='i64ToI32': t=Type('i32');expr='_wrap32('+v(op['value'])+')'
@@ -396,7 +396,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
            'if string.packsize(">d")~=8 then error("IEEE binary64 required") end',
            'local function _f64_round_f32(a) local x=string.unpack(">d",a); if x~=x then return string.pack(">I8",0x7ff8000000000000) end; return string.pack(">d",string.unpack(">f",string.pack(">f",x))) end',
            'local function _f64_neg(a) return string.char(a:byte(1) ~ 128)..a:sub(2) end',
-           'local function _f64_op(a,b,k) local x=string.unpack(">d",a); local y=string.unpack(">d",b); if k=="f64Div" and y==0 then _throw("python.ZeroDivisionError") end; local z; if k=="f64Add" then z=x+y elseif k=="f64Sub" then z=x-y elseif k=="f64Mul" then z=x*y elseif k=="f64Div" or k=="f64DivIEEE" then z=x/y else error("INVALID_PROGRAM") end; if k=="f64DivIEEE" and z~=z then return string.pack(">I8",0x7ff8000000000000) end; return string.pack(">d",z) end',
+           'local function _f64_op(a,b,k) local x=string.unpack(">d",a); local y=string.unpack(">d",b); if k=="f64Div" and y==0 then _throw("python.ZeroDivisionError") end; local z; if k=="f64Add" then z=x+y elseif k=="f64Sub" then z=x-y elseif k=="f64Mul" then z=x*y elseif k=="f64RemIEEE" then z=(x~=x or y~=y or x==math.huge or x==-math.huge or y==0) and (0.0/0.0) or math.fmod(x,y) elseif k=="f64Div" or k=="f64DivIEEE" then z=x/y else error("INVALID_PROGRAM") end; if (k=="f64DivIEEE" or k=="f64RemIEEE") and z~=z then return string.pack(">I8",0x7ff8000000000000) end; return string.pack(">d",z) end',
            'local function _f64_compare(a,b,k) local x=string.unpack(">d",a); local y=string.unpack(">d",b); if k=="f64Eq" then return x==y elseif k=="f64Lt" then return x<y elseif k=="f64Le" then return x<=y elseif k=="f64Gt" then return x>y elseif k=="f64Ge" then return x>=y else error("INVALID_PROGRAM") end end',
            'local function _dynamic_unbox(x,tag) if x.tag~=tag then _throw("python.TypeError") end; return x.value end',
            'local function _wrap32(x) return ((x + 0x80000000) & 0xffffffff) - 0x80000000 end',

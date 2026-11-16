@@ -236,7 +236,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             elif kind=='i32ToF64': t=Type('f64');expression='F64(math.Float64bits(float64('+v(op['value'])+')))'
             elif kind=='f64RoundF32': t=Type('f64');expression='_f64RoundF32('+v(op['value'])+')'
             elif kind=='f64Neg': t=Type('f64');expression='F64(uint64('+v(op['value'])+') ^ (uint64(1)<<63))'
-            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+go_string(kind)+')'
             elif kind=='bigintToIndex': t=Type('i32');expression='_bigIndex('+v(op['value'])+')'
             elif kind=='i64ToI32': t=Type('i32');expression='int32('+v(op['value'])+')'
@@ -591,7 +591,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         lines=[line.replace('case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false};', 'case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false}; case "f64": value=F64(0);') for line in lines]
         lines.extend(['type F64 uint64',
           'func _f64RoundF32(a F64) F64 { x:=math.Float64frombits(uint64(a)); if math.IsNaN(x) { return F64(0x7ff8000000000000) }; return F64(math.Float64bits(float64(float32(x)))) }',
-          'func _f64Op(a,b F64,k string) F64 { x,y:=math.Float64frombits(uint64(a)),math.Float64frombits(uint64(b)); if k=="f64Div" && y==0 { panic(vmThrow{kind:"python.ZeroDivisionError"}) }; var z float64; switch k { case "f64Add": z=x+y; case "f64Sub": z=x-y; case "f64Mul": z=x*y; case "f64Div", "f64DivIEEE": z=x/y; default: panic("INVALID_PROGRAM") }; if k=="f64DivIEEE" && math.IsNaN(z) { return F64(0x7ff8000000000000) }; return F64(math.Float64bits(z)) }',
+          'func _f64Op(a,b F64,k string) F64 { x,y:=math.Float64frombits(uint64(a)),math.Float64frombits(uint64(b)); if k=="f64Div" && y==0 { panic(vmThrow{kind:"python.ZeroDivisionError"}) }; var z float64; switch k { case "f64Add": z=x+y; case "f64Sub": z=x-y; case "f64Mul": z=x*y; case "f64RemIEEE": z=math.Mod(x,y); case "f64Div", "f64DivIEEE": z=x/y; default: panic("INVALID_PROGRAM") }; if (k=="f64DivIEEE" || k=="f64RemIEEE") && math.IsNaN(z) { return F64(0x7ff8000000000000) }; return F64(math.Float64bits(z)) }',
           'func _f64Compare(a,b F64,k string) bool { x,y:=math.Float64frombits(uint64(a)),math.Float64frombits(uint64(b)); switch k { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: panic("INVALID_PROGRAM") } }'])
     if has_bigint:
         lines.insert(1,'import "math/big"')
