@@ -4638,3 +4638,5 @@ Rust source now generates generic Date.prototype.toJSON conversion and dynamic m
 PHP source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch. Only source generation was checked; parsing, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
 
 Lua source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch. Only source generation was checked; parsing, local-variable limits, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
+
+R source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch. Only source generation was checked; parsing, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
