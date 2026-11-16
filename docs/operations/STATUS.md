@@ -2723,3 +2723,5 @@ C/C++ now expose the modeled `Symbol.prototype` and allow descriptor updates to 
 Kotlin and C# now generate the modeled `Symbol.prototype` and descriptor updates to its two modeled well-known Symbol properties. Source generation and Python syntax checks succeeded; generated targets were not compiled or run. Unknown intrinsic keys, boxed-object Symbol mutation and broad validation remain open.
 
 PHP and Lua now generate the modeled `Symbol.prototype` and descriptor updates to its two modeled well-known Symbol properties. Source generation and Python syntax checks succeeded; target runtimes were unavailable, so generated code was not executed. Unknown intrinsic keys, boxed-object Symbol mutation and broad validation remain open.
+
+R and Rust now generate the modeled `Symbol.prototype` and descriptor updates to its two modeled well-known Symbol properties. Source generation and Python syntax checks succeeded; target runtimes/compilers were unavailable, so generated code was not executed. Rust try regions containing this operation explicitly reject. Unknown intrinsic keys, boxed-object Symbol mutation and broad validation remain open.
