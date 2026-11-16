@@ -569,7 +569,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['  public sealed class ArrayHandle { internal Heap owner; internal Arr value; }', '  public sealed class AddressHandle { internal Heap owner; internal Addr value; }', '  public sealed class DictionaryHandle { internal Heap owner; internal Dict value; }', '  public sealed class DynamicHandle { internal Dynamic value; }', '  public sealed class ObjectHandle { internal Heap owner; internal Obj value; }', '  public sealed class Project { internal Heap heap; internal string contract; }', '  private static object _globalCheck(Heap heap,string name,object value) {'])
+        lines.extend(['  public sealed class ArrayHandle { internal Heap owner; internal Arr value; }', '  public sealed class AddressHandle { internal Heap owner; internal Addr value; }', '  public sealed class DictionaryHandle { internal Heap owner; internal Dict value; }', '  public sealed class DynamicHandle { internal Dynamic value; }', '  public sealed class ObjectHandle { internal Heap owner; internal Obj value; }', '  public sealed class Project { internal int initializationState=0; internal Heap heap; internal string contract; }', '  private static object _globalCheck(Heap heap,string name,object value) {'])
         for declaration in global_manifest['globals']:
             name=string_literal(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    if (name=='+name+') {')
             if nullable: lines.append('      if (value==null) return null;')

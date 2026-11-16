@@ -16,6 +16,7 @@ def emit_kotlin_project(collection):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
@@ -33,6 +34,10 @@ def emit_kotlin_project(collection):
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('  fun run(', '  fun '+public+'(')
             if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('  fun '+public+'(', '  private fun '+public+'(',1)
+            elif guard_lifecycle:
+                marker='val heap=project.heap; heap.jsRealmUsed=true;'
+                if tail.count(marker)!=1: fail('INVALID_PROGRAM','Kotlin project lifecycle layout')
+                tail=tail.replace(marker,'check(project.initializationState==0) { "CONFLICT: project initialization unavailable" }; '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -116,4 +121,5 @@ def emit_kotlin_project(collection):
         startup.append('    run { val r='+call+'(p); if(r.kind!="return") { val value=r.value; if(value is PException) throw VMThrow(value.type,value); throw VMThrow(value as String) } }')
     if startup: prefix=prefix.replace('  fun newProject(', '  private fun newProject(',1)
     init='  fun newInitializedProject(realmSetup:((Project)->Unit)?=null):Project {\n    val p=newProject(mapOf('+', '.join(values)+'))\n    realmSetup?.invoke(p)\n'+'\n'.join(startup)+'\n    return p\n  }\n'
+    if guard_lifecycle: init=init.replace('    realmSetup?.invoke(p)\n','    p.initializationState=1; try { realmSetup?.invoke(p)\n',1).replace('    return p\n  }','    p.initializationState=0; return p } catch(failure:Throwable) { p.initializationState=2; throw failure }\n  }',1)
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

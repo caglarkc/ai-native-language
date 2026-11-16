@@ -16,6 +16,7 @@ def emit_csharp_project(collection):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
@@ -33,6 +34,10 @@ def emit_csharp_project(collection):
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('public static Result Run(', 'public static Result '+public+'(')
             if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('public static Result '+public+'(', 'private static Result '+public+'(',1)
+            elif guard_lifecycle:
+                marker='var _heap=project.heap; _heap.JSRealmUsed=true;'
+                if tail.count(marker)!=1: fail('INVALID_PROGRAM','C sharp project lifecycle layout')
+                tail=tail.replace(marker,'if(project.initializationState!=0) throw new System.InvalidOperationException("CONFLICT: project initialization unavailable"); '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -117,4 +122,5 @@ def emit_csharp_project(collection):
         startup.append('    { var r='+call+'(p); if(r.Kind!="return") { if(r.Value is PException e) throw new PThrow(e); throw new PThrow((string)r.Value); } }')
     if startup: prefix=prefix.replace('public static Project NewProject(', 'private static Project NewProject(',1)
     init='  public static Project NewInitializedProject(System.Action<Project> realmSetup=null) { var initial=new System.Collections.Generic.Dictionary<string,object>();\n'+'\n'.join(values)+'\n    var p=NewProject(initial); if(realmSetup!=null) realmSetup(p);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
+    if guard_lifecycle: init=init.replace('var p=NewProject(initial); if(realmSetup!=null) realmSetup(p);','var p=NewProject(initial); p.initializationState=1; try { if(realmSetup!=null) realmSetup(p);',1).replace('    return p;\n  }','    p.initializationState=0; return p; } catch(System.Exception) { p.initializationState=2; throw; }\n  }',1)
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

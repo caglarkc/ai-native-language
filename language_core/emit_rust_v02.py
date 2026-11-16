@@ -595,7 +595,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['pub struct ArrayHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Arr>> }', 'pub struct AddressHandle { owner:Rc<RefCell<Heap>>, value:Rc<Addr> }', 'pub struct DictionaryHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Dict>> }', 'pub struct ObjectHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Obj>> }', 'pub struct Project { heap:Rc<RefCell<Heap>>, contract:String }', 'fn _global_check(heap:Option<&Heap>,name:&str,value:&Value)->bool { match (name,value) {'])
+        lines.extend(['pub struct ArrayHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Arr>> }', 'pub struct AddressHandle { owner:Rc<RefCell<Heap>>, value:Rc<Addr> }', 'pub struct DictionaryHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Dict>> }', 'pub struct ObjectHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Obj>> }', 'pub struct Project { heap:Rc<RefCell<Heap>>, contract:String, initialization_state:std::cell::Cell<u8> }', 'fn _global_check(heap:Option<&Heap>,name:&str,value:&Value)->bool { match (name,value) {'])
         for declaration in global_manifest['globals']:
             raw=declaration['name'].encode('utf-8');name='String::from_utf8(vec!['+', '.join(str(x) for x in raw)+']).unwrap()';t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
             if kind=='dynamic':
@@ -611,7 +611,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         lines.extend(['  _=>false } }', 'pub fn new_project(initial:std::collections::HashMap<String,Value>)->Result<Project,String> { if initial.len()!='+str(len(global_manifest['globals']))+' { return Err("INVALID_GLOBAL".into()) };'])
         for declaration in global_manifest['globals']:
             name=rust_string(declaration['name']);lines.append('  { let name='+name+'; let value=initial.get(&name).ok_or("INVALID_GLOBAL")?; if !_global_check(None,&name,value) { return Err("INVALID_GLOBAL".into()) } }')
-        lines.extend(['  let heap=Rc::new(RefCell::new(Heap::default())); heap.borrow_mut().globals=initial; Ok(Project { heap,contract:'+rust_string(contract)+' })','}',
+        lines.extend(['  let heap=Rc::new(RefCell::new(Heap::default())); heap.borrow_mut().globals=initial; Ok(Project { heap,initialization_state:std::cell::Cell::new(0),contract:'+rust_string(contract)+' })','}',
           'fn _global_read(heap:&Rc<RefCell<Heap>>,name:String)->Result<Value,String> { let mut h=heap.borrow_mut(); let value=h.globals.get(&name).cloned().ok_or("INVALID_GLOBAL")?; h.log(vec!["global_load".into(),name]); Ok(value) }',
           'fn _global_write(heap:&Rc<RefCell<Heap>>,name:String,value:Value)->Result<(),String> { if !_global_check(Some(&heap.borrow()),&name,&value) { return Err("INVALID_GLOBAL".into()) }; let mut h=heap.borrow_mut(); h.log(vec!["global_store".into(),name.clone()]); h.globals.insert(name,value); Ok(()) }'])
     lines.append('fn _js_object_get_iterator_symbol(heap:&Rc<RefCell<Heap>>,id:usize)->Result<Rc<Dynamic>,String> { let step={ heap.borrow_mut().js_object_get_iterator_symbol(id)? }; match step { JSGetStep::Value(value)=>Ok(value), JSGetStep::Call(callback)=>callback(id) } }')

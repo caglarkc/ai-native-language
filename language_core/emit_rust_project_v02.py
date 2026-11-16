@@ -16,6 +16,7 @@ def emit_rust_project(collection):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     pending=[collection['modules']]; operations=set()
     while pending:
@@ -41,6 +42,10 @@ def emit_rust_project(collection):
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('pub fn run(', 'pub fn '+public+'(')
             if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('pub fn '+public+'(', 'fn '+public+'(',1)
+            elif guard_lifecycle:
+                marker='let heap=project.heap.clone(); heap.borrow_mut().js_realm_used=true;'
+                if tail.count(marker)!=1: fail('INVALID_PROGRAM','Rust project lifecycle layout')
+                tail=tail.replace(marker,'if project.initialization_state.get()!=0 { return Outcome {result:Err("CONFLICT: project initialization unavailable".into()),events:vec![]} } '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -146,4 +151,7 @@ def emit_rust_project(collection):
     if startup: prefix=prefix.replace('pub fn new_project(', 'fn new_project(',1)
     error_type='PError' if startup and 'pub enum PError' in prefix else 'String'
     init='\npub fn new_initialized_project()->Result<Project,'+error_type+'> { new_initialized_project_with_realm(None) }\npub fn new_initialized_project_with_realm(setup:Option<&dyn Fn(&Project)->Result<(),String>>)->Result<Project,'+error_type+'> { let mut initial=std::collections::HashMap::new();\n'+'\n'.join(values)+'\n  let p=new_project(initial)?; if let Some(f)=setup { f(&p)?; }\n'+'\n'.join(startup)+'\n  Ok(p)\n}\n'
+    if guard_lifecycle:
+        init='\nstruct _ProjectInitGuard<\'a>(&\'a std::cell::Cell<u8>); impl Drop for _ProjectInitGuard<\'_> { fn drop(&mut self) { if self.0.get()==1 { self.0.set(2) } } }\n'+init
+        init=init.replace('let p=new_project(initial)?; if let Some(f)=setup { f(&p)?; }','let p=new_project(initial)?; p.initialization_state.set(1); let guard=_ProjectInitGuard(&p.initialization_state); if let Some(f)=setup { f(&p)?; }',1).replace('  Ok(p)\n}','  p.initialization_state.set(0); drop(guard); Ok(p)\n}',1)
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
