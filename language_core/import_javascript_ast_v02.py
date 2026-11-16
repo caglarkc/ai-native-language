@@ -548,6 +548,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if target.get('computed') and iterator_symbol(target.get('property',{}),scope): region.append({'op':'jsObjectDeleteIteratorSymbol','id':out,'object':obj})
                 else:
                     key,kt=object_property_key(target,region,scope,depth);region.append({'op':{'symbol':'jsObjectDeleteSymbol','property':'jsObjectDeleteProperty','text':'jsObjectDelete'}[kt],'id':out,'object':obj,'key':key})
+                if fn_strict:
+                    failed=ident();region.extend([{'op':'not','id':failed,'value':out},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                 return out,'bool'
         if k=='LogicalExpression' and node.get('operator') in ('&&','||'):
             left,lt=expression(node['left'],region,scope,depth+1);condition=truthy(left,lt,region)
@@ -969,6 +971,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             length=ident();zero=ident();cell=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t=='text' else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
                         else: scope[var]=(value,t)
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='CallExpression' and item['expression'].get('callee',{}).get('type')=='MemberExpression':
+                    expression(item['expression'],region,scope)
+                elif k=='ExpressionStatement' and item['expression'].get('type')=='UnaryExpression' and item['expression'].get('operator')=='delete':
                     expression(item['expression'],region,scope)
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='AssignmentExpression':
                     assignment=item['expression'];target=assignment['left']
