@@ -126,6 +126,20 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind in ('dynamic','symbol'): return value
         if kind not in ('i32','f64','bigint','bool','text','jsobject'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value')
         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});return boxed
+    def dynamic_number(value,region):
+        # Closed primitive ToNumber profile. Unknown values are explicitly
+        # outside this profile; they are not silently coerced.
+        kinds=('i32','f64','bool','jsnull','jsundefined');tests=[]
+        for kind in kinds:
+            test=ident();region.append({'op':'dynamicIs','id':test,'value':value,'type':{'kind':kind}});tests.append(test)
+        zero=ident();one=ident();nan=ident();region.extend([{'op':'f64','id':zero,'bits':'0000000000000000'},{'op':'f64','id':one,'bits':'3ff0000000000000'},{'op':'f64','id':nan,'bits':'7ff8000000000000'}])
+        entries=[ident() for _ in kinds];arms=[ident() for _ in kinds];unsupported=ident();blocks=[]
+        for i,test in enumerate(tests):
+            blocks.append({'id':entries[i],'params':[],'body':[],'term':{'kind':'branch','condition':test,'trueTarget':arms[i],'trueArgs':[],'falseTarget':entries[i+1] if i+1<len(entries) else unsupported,'falseArgs':[]}})
+        iv=ident();ivf=ident();blocks.append({'id':arms[0],'params':[],'body':[{'op':'dynamicUnbox','id':iv,'value':value,'type':{'kind':'i32'}},{'op':'i32ToF64','id':ivf,'value':iv}],'term':{'kind':'yield','value':ivf}})
+        fv=ident();blocks.append({'id':arms[1],'params':[],'body':[{'op':'dynamicUnbox','id':fv,'value':value,'type':{'kind':'f64'}}],'term':{'kind':'yield','value':fv}})
+        bv=ident();yes=ident();no=ident();blocks.extend([{'id':arms[2],'params':[],'body':[{'op':'dynamicUnbox','id':bv,'value':value,'type':{'kind':'bool'}}],'term':{'kind':'branch','condition':bv,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':one}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':zero}},{'id':arms[3],'params':[],'body':[],'term':{'kind':'yield','value':zero}},{'id':arms[4],'params':[],'body':[],'term':{'kind':'yield','value':nan}},{'id':unsupported,'params':[],'body':[{'op':'throw','type':'javascript.UnsupportedNumericCoercion'}],'term':{'kind':'yield','value':nan}}])
+        blocks.sort(key=lambda block:block['id']);out=ident();region.append({'op':'cfg','id':out,'type':{'kind':'f64'},'entry':entries[0],'args':[],'blocks':blocks});return out
     def property_key_value(value,kind,region):
         if kind=='text': return value
         if kind=='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object property key conversion')
@@ -723,6 +737,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if operator=='**': return bigint_power(region,ident,left,right,negative_error='javascript.RangeError'),'bigint'
                     if operator in ('/','%'): return trunc_bigint_divmod(region,ident,left,right,remainder=operator=='%'),'bigint'
                     out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,'bigint'
+                if 'dynamic' in (lt,rt) and operator in ('+','-','*','/'):
+                    left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region)
+                    left=dynamic_number(left,region);right=dynamic_number(right,region)
+                    out=ident();boxed=ident();region.extend([{'op':{'+':'f64Add','-':'f64Sub','*':'f64Mul','/':'f64DivIEEE'}[operator],'id':out,'left':left,'right':right},{'op':'dynamicBox','id':boxed,'value':out}]);return boxed,'dynamic'
                 if lt in ('i32','f64') and rt in ('i32','f64') and operator in ('+','-','*','/'):
                     if lt=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':left});left=converted
                     if rt=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':right});right=converted
