@@ -555,7 +555,7 @@ class Heap:
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
         if name=='Function.prototype': return DynamicValue(Type('jsundefined'),None)
-        if name=='Array.prototype.values': return self.js_array_iterator_new(receiver)
+        if name in ('Array.prototype.values','Array.prototype.keys','Array.prototype.entries'): return self.js_array_iterator_new(receiver,name.rsplit('.',1)[1])
         if name=='ArrayIterator.prototype.next': return self.js_array_iterator_next(receiver)
         if name=='String.prototype.iterator': return self.js_string_iterator_new(receiver)
         if name=='StringIterator.prototype.next': return self.js_string_iterator_next(receiver)
@@ -724,11 +724,13 @@ class Heap:
             ref=self.js_object_new();obj=self._js_object(ref)
             self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
             self.js_object_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(0),True,False,False)
-            method=JSBuiltinPlaceholder('Array.prototype.values',self._heap_id);self._js_builtin_functions[method.name]=method
-            value=DynamicValue(Type('jsfunction'),method)
-            self.js_object_define_data_descriptor(ref,Text.from_string('values'),value,True,False,True)
+            for name in ('values','keys','entries'):
+                method=JSBuiltinPlaceholder('Array.prototype.'+name,self._heap_id);self._js_builtin_functions[method.name]=method
+                value=DynamicValue(Type('jsfunction'),method)
+                self.js_object_define_data_descriptor(ref,Text.from_string(name),value,True,False,True)
+                if name=='values': iterator_value=value
             if self._dict_key_units+1>1000000: fail('RESOURCE_LIMIT','JavaScript symbol property limit')
-            symbol=self.js_symbol_iterator().value;obj['iterator_symbol']=value;obj['symbol_descriptors'][symbol]=(True,False,True);obj['symbol_order'].append(None);self._dict_key_units+=1
+            symbol=self.js_symbol_iterator().value;obj['iterator_symbol']=iterator_value;obj['symbol_descriptors'][symbol]=(True,False,True);obj['symbol_order'].append(None);self._dict_key_units+=1
             obj['intrinsic']='Array';self._js_array_prototype=ref
         return self._js_array_prototype
     def js_array_iterator_prototype(self):
@@ -748,11 +750,12 @@ class Heap:
             obj['iterator_symbol']=DynamicValue(Type('jsfunction'),method);obj['symbol_descriptors'][symbol]=(True,False,True);obj['symbol_order'].append(None)
             obj['intrinsic']='Iterator';self._dict_key_units+=1;self._js_shared_iterator_prototype=proto
         return proto
-    def js_array_iterator_new(self,receiver):
+    def js_array_iterator_new(self,receiver,mode='values'):
         kind,ref=self._js_value(receiver)
         if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
         if kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript array iterator primitive receiver')
-        iterator=self.js_object_new();obj=self._js_object(iterator);obj['array_iterator_target']=ref;obj['array_iterator_index']=0;obj['array_iterator_done']=False
+        if mode not in ('values','keys','entries'): fail('INVALID_PROGRAM','JavaScript array iterator mode')
+        iterator=self.js_object_new();obj=self._js_object(iterator);obj['array_iterator_target']=ref;obj['array_iterator_index']=0;obj['array_iterator_done']=False;obj['array_iterator_mode']=mode
         self.js_object_set_prototype(iterator,DynamicValue(Type('jsobject'),self.js_array_iterator_prototype()))
         return DynamicValue(Type('jsobject'),iterator)
     def js_array_iterator_next(self,receiver):
@@ -769,7 +772,13 @@ class Heap:
             if done: iterator['array_iterator_done']=True;value=DynamicValue(Type('jsundefined'),None)
             else:
                 iterator['array_iterator_index']=index+1
-                value=self.js_object_get(target,Text.from_string(str(index)))
+                mode=iterator['array_iterator_mode']
+                if mode=='keys': value=self._js_array_number(index)
+                else:
+                    value=self.js_object_get(target,Text.from_string(str(index)))
+                    if mode=='entries':
+                        entry=self.js_array_new();self.js_object_define_data(entry,Text.from_string('0'),self._js_array_number(index));self.js_object_define_data(entry,Text.from_string('1'),value)
+                        value=DynamicValue(Type('jsobject'),entry)
         result=self.js_object_new();self.js_object_set_prototype(result,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
         self.js_object_define_data(result,Text.from_string('value'),value)
         self.js_object_define_data(result,Text.from_string('done'),DynamicValue(Type('bool'),done))
