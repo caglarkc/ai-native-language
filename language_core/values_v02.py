@@ -23,6 +23,10 @@ class VMThrow(Exception):
         self.type_name=type_name.type_name if self.exception_value is not None else type_name
         super().__init__(self.type_name)
 
+class JSAsyncSuspension(Exception):
+    def __init__(self,value,callback,captures):
+        self.value=value;self.callback=callback;self.captures=captures
+
 @dataclass(frozen=True)
 class Text:
     """UTF-16 code units; unpaired surrogates remain valid Java text values."""
@@ -342,7 +346,7 @@ class Heap:
         self._js_collection_prototypes={};self._js_collection_iterator_prototypes={};self._js_collection_entries=0
         self._js_template_sites={};self._js_template_units=0;self._js_template_segments=0
         self._js_new_target=None
-        self._js_active_function=None;self._js_class_frames=[]
+        self._js_active_function=None;self._js_class_frames=[];self._js_async_frames=[]
         self._js_error_prototypes={}
         self._js_clock_adapter=None;self._js_timezone_adapter=None;self._js_timezone_to_local_adapter=None;self._js_timezone_name_adapter=None
     def define_class(self, nominal, fields, parent=None):
@@ -1115,10 +1119,7 @@ class Heap:
         while len(arguments)<info['arity']: arguments.append(DynamicValue(Type('jsundefined'),None))
         if info.get('async_function'):
             promise=self.js_promise_new()
-            try:
-                result=info['callback'](actual,*arguments,*info['captures']);self._check(Type('dynamic'),result)
-                self.js_promise_settle(promise,'fulfilled',result)
-            except VMThrow as error: self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+            self.js_async_run(promise,lambda:info['callback'](actual,*arguments,*info['captures']),self._js_active_function)
             return promise
         result=info['callback'](actual,*arguments,*info['captures']);self._check(Type('dynamic'),result);return result
     def _js_argument_length(self,value):
@@ -3454,6 +3455,31 @@ class Heap:
         if not write(root,DynamicValue(Type('text'),Text(())),0): return undefined
         return DynamicValue(Type('text'),Text(tuple(result)))
 
+    def js_async_await(self,value,callback,captures):
+        if not self._js_async_frames or self._js_active_function!=self._js_async_frames[-1]['active']:
+            fail('UNSUPPORTED_FEATURE','JavaScript await outside active async frame')
+        self._js_value(value)
+        raise JSAsyncSuspension(value,callback,captures)
+
+    def js_async_run(self,promise,callback,active):
+        self._js_async_frames.append({'active':active})
+        try:
+            try:
+                result=callback();self._check(Type('dynamic'),result);self.js_promise_settle(promise,'fulfilled',result)
+            except JSAsyncSuspension as suspension:
+                try: self.js_async_schedule(promise,suspension)
+                except VMThrow as error: self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+            except VMThrow as error: self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+        finally: self._js_async_frames.pop()
+
+    def js_async_schedule(self,promise,suspension):
+        awaited=self.js_promise_static('resolve',self.js_intrinsic_callable('Promise'),[suspension.value])
+        if self._js_promise_reaction_count>=1000000: fail('RESOURCE_LIMIT','JavaScript Promise reactions')
+        self._js_promise_reaction_count+=1;reaction=('async',promise,suspension.callback,suspension.captures)
+        obj=self._js_object(awaited.value)
+        if obj['promise_state']=='pending': obj['promise_reactions'].append(reaction)
+        else: self.js_promise_enqueue(('reaction',obj['promise_state'],obj['promise_value'],reaction))
+
     def js_promise_prototype(self):
         if self._js_promise_prototype is not None: return self._js_promise_prototype
         ref=self.js_object_new();self._js_promise_prototype=ref
@@ -3599,6 +3625,11 @@ class Heap:
                     if not once[0]: once[0]=True;self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
                 continue
             _,state,value,reaction=job;self._js_promise_reaction_count-=1
+            if reaction[0]=='async':
+                _,promise,callback,captures=reaction;previous=self._js_active_function;self._js_active_function=None
+                try: self.js_async_run(promise,lambda:callback(value,state=='rejected',*captures),None)
+                finally: self._js_active_function=previous
+                continue
             _,fulfilled,rejected,target=reaction;handler=fulfilled if state=='fulfilled' else rejected
             if self._js_value(handler)[0]!='jsfunction': self.js_promise_settle(target,state,value);continue
             try: self.js_promise_settle(target,'fulfilled',self.js_call(handler,undefined,[value]))

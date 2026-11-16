@@ -69,6 +69,8 @@ Bu komut yalnız kaydedilmiş kaynak özetlerini doğrular; sonradan düzenlenmi
 
 `project-result.json` içindeki `source` çalıştırılacak CommonJS kaynağı, `public` ise kaynak giriş adından üretilen dışa açık ada eşlemedir. `--source-only` seçeneği aynı kaynağı doğrudan JavaScript dosyasına yazar; giriş adlarının eşlemesini görmek için JSON sonucu da saklayın. Önce `newInitializedProject()` ile proje durumu oluşturulur; seçilen girişe normal P biçimli argümanların ardından bu durum verilir. `f64` örneğinde `3` girdisi `{bits: 0x4008000000000000n}`, dönen `6` ise `result.value.bits` içinde `0x4018000000000000n` olarak temsil edilir. Bazı projeler ayrıca realm kurulumuna veya etki bağlarına ihtiyaç duyar.
 
+Promise görevleri bu deneysel proje çıktısında kendiliğinden çalıştırılmaz. Uygun ve etkisiz bir girişin kayıtlı kuyruğu, host tarafından `drainJavaScriptJobs(project, module, name, limit, {maxSteps})` ile açıkça çalıştırılabilir. `limit` en çok 1.000.000 görevdir; `maxSteps` işlem sınırıdır. JavaScript çıktısı bazı koşul, döngü ve statik çağrıları kapsayan sınırlı callback grafiklerini kabul eder; `try/finally`, iterator guard ve dış etki içeren desteklenmeyen durumlarda açık hata verir. Seçilmiş basit `return await` örnekleri çalışır; bu yol genel JavaScript event loop veya tam `await` desteği değildir.
+
 ## Model kullanmadan uçtan uca deneme
 
 Aşağıdaki örnek yalnızca boş bir programın önüne kullanılmayan `7` sabitini ekler. Gerçek bir isteğin yerine geçmez.

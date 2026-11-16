@@ -1116,13 +1116,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             is_async=bool(node.get('async'))
             if node.get('generator') or len(parameters)>64 or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
             if is_async:
-                if rest_name is not None or any(x is not None for x in defaults) or any(x is not None for x in destructures) or array_destructures or nested_objects: fail('UNSUPPORTED_FEATURE','JavaScript async parameter profile')
+                if rest_name is not None: fail('UNSUPPORTED_FEATURE','JavaScript async rest parameter profile')
+                async_body=node.get('body',{});simple_await=async_body if async_body.get('type')=='AwaitExpression' else async_body.get('body',[{}])[0].get('argument',{}) if async_body.get('type')=='BlockStatement' and len(async_body.get('body',[]))==1 and async_body['body'][0].get('type')=='ReturnStatement' else None
+                if not isinstance(simple_await,dict) or simple_await.get('type')!='AwaitExpression': simple_await=None
                 pending_async=[node.get('body')]
                 while pending_async:
                     part=pending_async.pop()
                     if isinstance(part,list): pending_async.extend(part);continue
                     if not isinstance(part,dict): continue
-                    if part.get('type')=='AwaitExpression': fail('UNSUPPORTED_FEATURE','JavaScript await continuation unavailable')
+                    if part.get('type')=='AwaitExpression' and part is not simple_await: fail('UNSUPPORTED_FEATURE','JavaScript await continuation unavailable')
                     pending_async.extend(part.values())
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
             default_live_param_names=set()
@@ -1197,6 +1199,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             non_simple=rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures) or bool(nested_objects)
             mapped_arguments=uses_own_arguments and not function_strict and not non_simple
             variadic=rest_name is not None or uses_own_arguments
+            if is_async and variadic: fail('UNSUPPORTED_FEATURE','JavaScript async variadic parameters')
             shadowed=set(binding_names)|{p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
             if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
             actual_array=None;actual_parameters=[]
@@ -1445,7 +1448,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if node.get('_classConstructor'):
                     class_field_frames[receiver]=(node.get('_classFields',[]),dict(local))
                     if not node.get('_classDerived'): emit_instance_fields(node.get('_classFields',[]),prologue,dict(local),depth+1)
-                if items is None:
+                if is_async and simple_await is not None:
+                    body=[];value,kind=expression(simple_await['argument'],body,local,depth+1);value=dynamic_value(value,kind,body)
+                    continuation,awaited,rejected=(ident() for _ in range(3))
+                    definitions.append({'op':'function','id':continuation,'params':[{'id':awaited,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}],'returns':{'kind':'dynamic'},'body':[{'op':'if','condition':rejected,'then':[{'op':'jsThrow','value':awaited}],'else':[]},{'op':'return','value':awaited}]})
+                    body.append({'op':'jsAsyncAwait','value':value,'callee':continuation,'captures':[]})
+                elif items is None:
                     body=[];value,kind=expression(body_node,body,local,depth+1);value=dynamic_value(value,kind,body);body.append({'op':'return','value':value})
                 else:
                     fn_strict=fn_strict or bool(items and items[0].get('directive')=='use strict');items=items[1:] if items and items[0].get('directive')=='use strict' else items

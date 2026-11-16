@@ -91,7 +91,16 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             strict |= item['directive']=='use strict';continue
         directive=False
         if item.get('type')=='FunctionDeclaration':
-            if item.get('async') or item.get('generator') or not isinstance(item.get('id'),dict): fail('UNSUPPORTED_FEATURE','JavaScript script function')
+            if item.get('generator') or not isinstance(item.get('id'),dict): fail('UNSUPPORTED_FEATURE','JavaScript script function')
+            if item.get('async'):
+                if any(param.get('type')!='Identifier' for param in item.get('params',[])): fail('UNSUPPORTED_FEATURE','JavaScript async declaration parameter profile')
+                pending_async=[item.get('body')]
+                while pending_async:
+                    part=pending_async.pop()
+                    if isinstance(part,list): pending_async.extend(part);continue
+                    if not isinstance(part,dict): continue
+                    if part.get('type')=='AwaitExpression': fail('UNSUPPORTED_FEATURE','JavaScript await continuation unavailable')
+                    pending_async.extend(part.values())
             functions.append(item);continue
         if item.get('type') in ('IfStatement','WhileStatement','ForStatement','TryStatement','BlockStatement') or item.get('type')=='ExpressionStatement' and item.get('expression',{}).get('type') in ('AssignmentExpression','CallExpression'):
             updated=rewrite_nested(item)
@@ -111,6 +120,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 lexical[name]=declaration_kind
             declarations.append((name,decl.get('init'),declaration_kind));steps.append(('declaration',(name,decl.get('init'),declaration_kind)))
     fn_names=[x['id']['name'] for x in functions]
+    if any(fn.get('async') and signatures.get(fn['id']['name'],{}).get('returns')!='dynamic' for fn in functions): fail('UNSUPPORTED_FEATURE','async JavaScript entry requires dynamic result')
     if not functions or len(fn_names)!=len(set(fn_names)) or set(fn_names).intersection(({'globalThis','undefined','NaN','Infinity','Object','Symbol','Reflect','Date'} | set(error_intrinsics))) or (names|set(lexical)).intersection(fn_names) or set(signatures)!=set(fn_names) or not set(entries)<=set(fn_names): fail('INVALID_FORMAT','JavaScript script functions and signatures')
     # Function-object backing is opt-in while target support is incomplete.
     function_properties=False;pending=list(functions)+[node for kind,step in steps for node in (step if kind=='declaration' else (step,))]
@@ -227,7 +237,10 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 init_statements.append({'type':'VariableDeclaration','kind':'const','declarations':[{'type':'VariableDeclarator','id':ident_node(temporary),'init':copy.deepcopy(node)}]})
             else: init_statements.append(copy.deepcopy(statement))
         init_statements.append({'type':'ReturnStatement','argument':{'type':'Literal','value':True,'raw':'true'}})
-        init_tree={'type':'Program','sourceType':'module' if strict else 'script','body':[{'type':'FunctionDeclaration','id':ident_node(init_name),'params':[],'async':False,'generator':False,'body':{'type':'BlockStatement','body':init_statements}}]+copy.deepcopy(functions)}
+        static_functions=copy.deepcopy(functions)
+        for function_node in static_functions:
+            if function_node.get('async'): function_node['async']=False
+        init_tree={'type':'Program','sourceType':'module' if strict else 'script','body':[{'type':'FunctionDeclaration','id':ident_node(init_name),'params':[],'async':False,'generator':False,'body':{'type':'BlockStatement','body':init_statements}}]+static_functions}
         init_bindings=copy.deepcopy(bindings)
         for name,alias in init_aliases.items(): init_bindings[alias]=dict(bindings[name],lexicalInitializer=True)
         init_signature={'params':[],'returns':'bool','helpers':copy.deepcopy(signatures)}
@@ -257,8 +270,9 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 boxed=ident();operations.extend([{'op':'dynamicBox','id':boxed,'value':result},{'op':'return','value':boxed}])
             wrappers.append({'op':'function','id':wrapper,'params':params,'returns':{'kind':'dynamic'},'body':operations})
             key=ident();value=ident();source_fn=function_nodes[name];source_body=source_fn['body']['body'];fn_strict=strict or bool(source_body and source_body[0].get('directive')=='use strict')
-            create={'op':'jsFunctionNewObject' if function_properties else 'jsFunctionNewReceiver','id':value,'callee':wrapper,'arity':len(signature['params']),'captures':[],'thisMode':'strict' if fn_strict else 'sloppy'}
-            if function_properties: create.update(name=name,constructible=True)
+            create={'op':'jsAsyncFunctionNew' if source_fn.get('async') else 'jsFunctionNewObject' if function_properties else 'jsFunctionNewReceiver','id':value,'callee':wrapper,'arity':len(signature['params']),'captures':[],'thisMode':'strict' if fn_strict else 'sloppy'}
+            if source_fn.get('async'): create['name']=name
+            elif function_properties: create.update(name=name,constructible=True)
             body.extend([{'op':'text','id':key,'units':units(name)},create,{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':value,'writable':True,'enumerable':True,'configurable':False}])
         for name in sorted(names):
             key=ident();present=ident();missing=ident();undefined=ident();keys[name]=key

@@ -295,6 +295,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='jsSetFunctionName':
                 record(op,('op','function','key','prefix'))
                 if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['key'])!=Type('dynamic') or op['prefix'] not in ('','get','set'): fail('INVALID_PROGRAM','JavaScript function name operands')
+            elif kind=='jsAsyncAwait':
+                record(op,('op','value','callee','captures'))
+                if depth!=1 or expected_return!=Type('dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript await control context')
+                if resolve(scope,op['value'])!=Type('dynamic') or not isinstance(op['callee'],str) or op['callee'] not in functions or not isinstance(op['captures'],list) or len(op['captures'])>64: fail('INVALID_PROGRAM','JavaScript await operands')
+                fn=functions[op['callee']];expected=[Type('dynamic'),Type('bool')]+[resolve(scope,x) for x in op['captures']]
+                if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript await continuation signature')
             elif kind=='jsPromiseDrain':
                 record(op,('op','id','limit'))
                 if type(op['limit']) is not int or not 0<=op['limit']<=1000000: fail('INVALID_PROGRAM','JavaScript Promise drain limit')
@@ -766,7 +772,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             functions[op['id']]=op
     def terminates(region):
         for op in region:
-            if op.get('op') in ('return','returnUnit','throw','throwValue','jsThrow','cfgJump'): return True
+            if op.get('op') in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait','cfgJump'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
             if op.get('op') in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and terminates(op['body']): return True
             if op.get('op')=='jsTry' and (terminates(op['finally']) or terminates(op['body']) and terminates(op['catch'])): return True
@@ -1011,6 +1017,19 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsDateConstructor': scope[op['id']]=heap.js_date_constructor()
                 elif kind=='jsTemplateObject': scope[op['id']]=heap.js_template_object(op['site'],op['raw'],op['cooked'])
                 elif kind=='jsSetFunctionName': heap.js_set_function_name(scope[op['function']],scope[op['key']],op['prefix'])
+                elif kind=='jsAsyncAwait':
+                    fn=functions[op['callee']]
+                    def make_await_callback(fn,call_depth):
+                        def callback(*args):
+                            local={'__types__':value_types}
+                            for param,arg in zip(fn['params'],args): local[param['id']]=arg
+                            outcome=execute(fn['body'],local,call_depth+1)
+                            if outcome.kind=='throw': raise VMThrow(outcome.value)
+                            if outcome.kind!='return': fail('INVALID_PROGRAM','await continuation did not return')
+                            return outcome.value
+                        return callback
+                    callback=shared_callback(op['callee']) if _shared_state is not None else make_await_callback(fn,depth)
+                    heap.js_async_await(scope[op['value']],callback,tuple(scope[x] for x in op['captures']))
                 elif kind=='jsPromiseDrain': scope[op['id']]=heap.js_promise_drain(op['limit'])
                 elif kind=='jsMathObject': scope[op['id']]=heap.js_math_object()
                 elif kind=='jsRegExpNew': scope[op['id']]=heap.js_regexp_create(Text(tuple(op['pattern'])),op['flags'])
