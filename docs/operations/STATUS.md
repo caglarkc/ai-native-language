@@ -4546,3 +4546,5 @@ JavaScript/TypeScript generated heaps now install the Date constructor descripto
 Go generated heaps now install the Date constructor descriptor during prototype creation and retain its function identity when linking the realm constructor, without recreating a user-deleted property. A generated Go heap identity/deletion smoke passed. Remaining targets and broader source behavior are unverified or incomplete.
 
 Java generated heaps now install the Date constructor descriptor during prototype creation and retain its function identity when linking the realm constructor, without recreating a user-deleted property. A generated Java heap compiled and passed identity/deletion smokes. Remaining targets and broader source behavior are unverified or incomplete.
+
+Ruby generated heaps now install the Date constructor descriptor during prototype creation and retain its function identity when linking the realm constructor, without recreating a user-deleted property. A generated Ruby heap identity/deletion smoke passed. Remaining targets and broader source behavior are unverified or incomplete.
