@@ -318,9 +318,12 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if name,ok:=e.globals[obj]; ok { return map[string]any{"kind":"globalSet","name":name,"type":t,"value":value} }
         reject()
     case *ast.BranchStmt:
-        if n.Label!=nil || (n.Tok!=token.BREAK && n.Tok!=token.CONTINUE) { reject() }
-        if n.Tok==token.BREAK { return map[string]any{"kind":"break"} }
-        return map[string]any{"kind":"continue"}
+        if n.Tok!=token.BREAK && n.Tok!=token.CONTINUE { reject() }
+        result:=map[string]any{"kind":"continue"};if n.Tok==token.BREAK { result["kind"]="break" };if n.Label!=nil { result["label"]=n.Label.Name };return result
+    case *ast.LabeledStmt:
+        switch n.Stmt.(type) { case *ast.ForStmt,*ast.RangeStmt: default: reject() }
+        result:=e.stmt(n.Stmt,depth+1);items,ok:=result["items"].([]map[string]any);if !ok || len(items)==0 { reject() }
+        loop:=items[len(items)-1];if loop["kind"]!="loop" { reject() };loop["label"]=n.Label.Name;return result
     case *ast.RangeStmt:
         if n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN { reject() };key,ok:=n.Key.(*ast.Ident);if !ok { reject() }
         var value *ast.Ident;if n.Value!=nil { value,ok=n.Value.(*ast.Ident);if !ok { reject() } }
