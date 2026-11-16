@@ -4082,3 +4082,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - R target source now generates GMP exact-rational shortest-decimal Number formatting, with a decimal-locale guard and canonical handling of R missing/NaN representations. R source generation succeeded; R/GMP runtime and parser are unavailable, so syntax, parsing/rounding environment, rare ties and execution remain unverified.
 
 - Lua target source now generates a shortest-round-trip Number formatter by testing one through 17 significant decimal digits and applying JavaScript display thresholds, with explicit decimal-locale and observed rounding-mode guards. Generated Lua passed syntax parsing; Lua runtime is unavailable, and libc formatting/parser correctness, unusual ties, rounding-mode detection and execution remain unverified.
+
+- One source where `valueOf` returns 0.1 and JavaScript `+` prefixes text generated for all 17 targets and ran as `v=0.1` in P, JavaScript, Go, Java, Ruby, Dart and C. This exposed and corrected a Ruby heap-context float decoding bug. This is a narrow smoke; remaining runtimes, uncommon decimal ties and full language equivalence are unverified.
