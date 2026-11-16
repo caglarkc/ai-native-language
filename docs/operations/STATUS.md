@@ -2671,3 +2671,5 @@ Rust now emits Symbol boxing with a stable Symbol prototype and stores descripti
 P, Python and JavaScript/TypeScript now model the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. A boxed `Symbol("x").description` example returned true in Python and Node; undefined descriptions are represented as undefined. Other target emitters still reject this intrinsic descriptor, and configurable descriptor mutation, symbol-keyed intrinsics and broad validation remain open.
 
 Java and Go now model the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. Small boxed `Symbol("x").description` examples returned true. Configurable descriptor mutation, symbol-keyed intrinsics, remaining targets and broad validation remain open.
+
+Ruby, Dart and Swift now model the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. Small boxed `Symbol("x").description` examples returned true. Configurable descriptor mutation, symbol-keyed intrinsics, remaining targets and broad validation remain open.
