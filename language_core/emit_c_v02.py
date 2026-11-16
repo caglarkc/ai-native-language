@@ -559,8 +559,8 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
            'static const Text *_unicode_at(Context *c,const Text *s,int32_t index) { int64_t n=index; if(n<0) n+=(int64_t)s->size; if(n<0 || (uint64_t)n>=s->size) { c->error="python.IndexError"; return NULL; } return _new_text(c,s->units+n,1); }']
     layouts=[]
     for cid,fields in classes.items():
-        if not all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values()): continue
-        tags={'bool':1,'i32':2,'i64':3,'ref':6}
+        if not all(t.kind in ('bool','i32','i64','f64') or t.kind=='ref' and not t.nullable for t in fields.values()): continue
+        tags={'bool':1,'i32':2,'i64':3,'f64':9,'ref':6}
         check=' && '.join('o->fields['+str(i)+'].tag=='+str(tags[t.kind]) for i,t in enumerate(fields.values())) or 'true'
         layouts.append('if(strcmp(o->kind,'+c_string(cid)+')==0) return o->size=='+str(len(fields))+' && '+check+';')
     ownership=['static bool _owned_layout(Obj *o) { '+''.join(layouts)+'return false; }',

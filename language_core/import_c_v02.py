@@ -55,7 +55,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         value=hashlib.sha256(('C-P02\0'+nominal_namespace+'\0'+category+'\0'+name).encode('utf-8')).hexdigest()[:32]
         if value=='0'*32 or value in issued: fail('CONFLICT','C nominal identity')
         issued.add(value);return value
-    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64','void':'unit'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set();cell_classes={}
+    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64','double':'f64','void':'unit'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set();cell_classes={}
     parameter_types={node['id']:[item.get('type',{}).get('qualType') for item in node.get('inner',[]) if item.get('kind')=='ParmVarDecl'] for node in tree.get('inner',[]) if node.get('kind')=='FunctionDecl' and 'id' in node}
     pending=[tree];addressed_fields=set()
     while pending:
@@ -119,7 +119,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         fields=[]
         for member in members:
             field_name=member.get('name');typ=member.get('type',{}).get('qualType')
-            if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64') and not mapping[typ].startswith(('struct:','array:')) or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
+            if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64','f64') and not mapping[typ].startswith(('struct:','array:')) or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
             boxed=(member['id'] in addressed_fields or name+'.'+field_name in forced_fields) and mapping[typ] in ('bool','i32','i64')
             fields.append((field_name,mapping[typ],member['id'],boxed))
         kind='struct:'+name;structs[name]=(nominal_id('struct',name),fields);mapping['struct '+name]=kind
@@ -184,7 +184,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         # ownership/lifetime before probing each descendant's scalar anchor.
         public_anchors[name]=anchor
         for _,kind,_,boxed in structs[name][1]:
-            if kind in ('bool','i32','i64'): complex_layout |= boxed
+            if kind in ('bool','i32','i64','f64'): complex_layout |= boxed
             elif kind.startswith('struct:') and not boxed: public_layout(kind[7:],seen);complex_layout=True
             else: fail('UNSUPPORTED_FEATURE','C public struct field layout')
         return complex_layout
@@ -208,6 +208,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     def probe_public(name,obj,region):
         if public_anchors[name] is not None:
             probe=ident();region.append({'op':'addressFromField','id':probe,'object':obj,'field':public_anchors[name]})
+        else:
+            # Loading a direct double field checks wrapper lifetime even when
+            # no integer field can supply an addressable anchor.
+            direct=next((field for field,kind,_,boxed in structs[name][1] if kind=='f64' and not boxed),None)
+            if direct is not None:
+                probe=ident();region.append({'op':'load','id':probe,'object':obj,'field':direct})
         for field,kind,_,boxed in structs[name][1]:
             if boxed:
                 cell=ident();probe=ident();region.extend([{'op':'load','id':cell,'object':obj,'field':field},{'op':'addressFromField','id':probe,'object':cell,'field':'value'}])
@@ -693,6 +699,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
                 else: left,right=pair;lt=rt='i32'
                 operator=n['opcode'];equality=operator in ('==','!=')
+                if lt==rt=='f64':
+                    code={'==':'f64Eq','!=':'f64Eq','<':'f64Lt','<=':'f64Le','>':'f64Gt','>=':'f64Ge'}[operator]
+                    value=ident();region.append({'op':code,'id':value,'left':left,'right':right})
+                    if operator=='!=' :
+                        inverse=ident();region.append({'op':'not','id':inverse,'value':value});value=inverse
+                    return predicate_result(value,region,condition)
                 if array_pointer_mode and lt==rt and lt.startswith('scalarptr:'):
                     if operator in ('>','<='): left,right=right,left
                     value=ident();region.append({'op':'addressEq' if equality else 'addressLt','id':value,'left':left,'right':right})

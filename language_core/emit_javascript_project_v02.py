@@ -84,6 +84,7 @@ def emit_javascript_project(collection,*,typescript=False):
                 if t.nullable: invalid=v+'!==null && '+invalid;roots.append(v)
             elif t.kind=='address': invalid=('('+v+'!==null && ' if t.nullable else '(')+'!heap.addressIs('+v+','+json.dumps(t.element.kind)+'))'
             elif t.kind=='bool': invalid='typeof '+v+'!=="boolean"'
+            elif t.kind=='f64': invalid='!'+v+' || typeof '+v+'.bits!=="bigint" || '+v+'.bits<0n || '+v+'.bits>0xffffffffffffffffn'
             elif t.kind in ('i32','i64'):
                 bits=str(int(t.kind[1:])-1)+'n';invalid='typeof '+v+'!=="bigint" || '+v+'<-(1n<<'+bits+') || '+v+'>=(1n<<'+bits+')'
             else: fail('UNSUPPORTED_FEATURE','owned C project input type')

@@ -330,7 +330,7 @@ class Heap:
                 if owner is not None and owner!=root.object_id: fail('CONFLICT','subobject already owned')
                 nodes.add(ref.object_id);owners[ref.object_id]=root.object_id
                 for field,t in self._classes[nominal].items():
-                    if t.kind in ('bool','i32','i64'): continue
+                    if t.kind in ('bool','i32','i64','f64'): continue
                     if t.kind!='ref' or t.nullable: fail('UNSUPPORTED_FEATURE','owned object field type')
                     self._check(t,fields[field]);all_edges.add((ref.object_id,field));pending.append(fields[field])
             previous=self._owned_graphs.get(root.object_id)
