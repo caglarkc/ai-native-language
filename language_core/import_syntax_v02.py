@@ -1499,6 +1499,23 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 return bodies[0]
             kind=item['type'];parts=children(item)
             if kind in ('block','compound_statement'): return {'kind':'sequence','items':[convert(x,depth+1) for x in parts]}
+            if language=='php' and kind=='switch_statement':
+                name='@php_switch_'+ident();block=field(item,'body');cases=[];default_seen=False
+                if block['type']!='switch_block': fail('UNSUPPORTED_FEATURE','PHP switch body')
+                for case in children(block):
+                    if case['type'] not in ('case_statement','default_statement'): fail('UNSUPPORTED_FEATURE','PHP switch case')
+                    test=field(case,'value') if case['type']=='case_statement' else None
+                    if test is None:
+                        if default_seen: fail('UNSUPPORTED_FEATURE','PHP duplicate switch default')
+                        default_seen=True
+                    if test is not None and (test['type']!='integer' or not re.fullmatch(r'(?:0|[1-9][0-9]*)',text(test))): fail('UNSUPPORTED_FEATURE','PHP switch case conversion')
+                    statements=[part for part in children(case) if part is not test];pending=list(statements)
+                    while pending:
+                        candidate=pending.pop()
+                        if candidate['type']=='continue_statement': fail('UNSUPPORTED_FEATURE','PHP switch continue semantics')
+                        pending.extend(children(candidate))
+                    cases.append({'condition':None if test is None else {'synthetic':'switchEq','name':name,'case':test,'kind':'i64'},'body':{'kind':'sequence','items':[convert(part,depth+1) for part in statements]}})
+                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'switchInit','name':name,'value':field(item,'condition'),'kind':'i64'}},{'kind':'switch','cases':cases,'dropNames':[name]}]}
             if language=='php' and kind=='try_statement':
                 clauses=[x for x in parts if x['type']=='finally_clause']
                 if len(clauses)!=1 or any(x['type'] not in ('compound_statement','finally_clause') for x in parts): fail('UNSUPPORTED_FEATURE','PHP CFG catch or try form')
@@ -1580,6 +1597,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         record=convert(node)
         def leaf(item,local,depth):
             source=item['source']
+            if source.get('synthetic')=='switchInit':
+                region=[];value,t=expression(source['value'],region,local)
+                if t!=source['kind']: fail('UNSUPPORTED_FEATURE','source switch selector type')
+                local[source['name']]=(value,t);return region
             if item['kind']=='return': return return_region(source,local,returns,depth)
             if language=='lua' and 'synthetic' in source:
                 meta=source['meta'];kind=source['synthetic'];region=[]
@@ -1651,6 +1672,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','source CFG assignment type')
             local[name]=(value,t);return region
         def condition(node,region,local):
+            if node.get('synthetic')=='switchEq':
+                left,t=local[node['name']];right,rt=expression(node['case'],region,local)
+                if t!=node['kind'] or rt!=t: fail('UNSUPPORTED_FEATURE','source switch case conversion')
+                value=ident();region.append({'op':'eq','id':value,'left':left,'right':right});return value,'bool'
             if language=='lua' and node.get('synthetic')=='repeatUntil':
                 value,kind=expression(node['source'],region,local);truth=lua_truth(value,kind,region);result=ident();region.append({'op':'not','id':result,'value':truth});return result,'bool'
             if language=='lua' and node.get('synthetic')=='pairsUser': return local[node['meta']['user']]
@@ -1673,6 +1698,26 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if depth>64: fail('RESOURCE_LIMIT','C# CFG depth')
             kind=item['type'];parts=children(item)
             if kind=='block': return {'kind':'sequence','items':[convert(x,depth+1,nested) for x in parts]}
+            if kind=='switch_statement':
+                name='@csharp_switch_'+ident();body=field(item,'body');cases=[];seen=set();default_seen=False
+                if body['type']!='switch_body': fail('UNSUPPORTED_FEATURE','C# CFG switch body')
+                sections=children(body)
+                for section_index,section in enumerate(sections):
+                    if section['type']!='switch_section': fail('UNSUPPORTED_FEATURE','C# CFG switch section')
+                    members=children(section);patterns=[x for x in members if x['type']=='constant_pattern'];statements=[x for x in members if x['type']!='constant_pattern']
+                    if not statements and section_index+1==len(sections) or statements and statements[-1]['type'] not in ('break_statement','continue_statement','return_statement'): fail('UNSUPPORTED_FEATURE','C# CFG switch termination')
+                    wrapped={'kind':'sequence','items':[convert(part,depth+1,True) for part in statements]}
+                    if not patterns:
+                        if default_seen or not re.match(r'default\s*:',text(section)): fail('UNSUPPORTED_FEATURE','C# CFG switch default')
+                        default_seen=True;cases.append({'condition':None,'body':wrapped});continue
+                    if re.search(r'\bdefault\s*:',text(section)): fail('UNSUPPORTED_FEATURE','C# CFG mixed default')
+                    for index,pattern in enumerate(patterns):
+                        labels=children(pattern)
+                        if len(labels)!=1 or labels[0]['type']!='integer_literal' or not re.fullmatch(r'(?:0|[1-9][0-9]*)',text(labels[0])): fail('UNSUPPORTED_FEATURE','C# CFG switch pattern')
+                        raw_label=text(labels[0])
+                        if raw_label in seen: fail('UNSUPPORTED_FEATURE','C# CFG duplicate case')
+                        seen.add(raw_label);cases.append({'condition':{'synthetic':'switchEq','name':name,'case':labels[0],'kind':'i32'},'body':wrapped if index+1==len(patterns) else {'kind':'sequence','items':[]}})
+                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'switchInit','name':name,'value':field(item,'value'),'kind':'i32'}},{'kind':'switch','cases':cases,'dropNames':[name]}]}
             if kind=='try_statement':
                 clauses=[x for x in parts if x['type']=='finally_clause']
                 if len(clauses)!=1 or any(x['type'] not in ('block','finally_clause') for x in parts): fail('UNSUPPORTED_FEATURE','C# CFG catch or try form')
@@ -1732,9 +1777,20 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             fail('UNSUPPORTED_FEATURE','C# CFG statement')
         record=convert(node)
         def leaf(item,local,depth):
-            wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
+            source=item['source']
+            if source.get('synthetic')=='switchInit':
+                region=[];value,t=expression(source['value'],region,local)
+                if t!=source['kind']: fail('UNSUPPORTED_FEATURE','C# CFG switch selector type')
+                local[source['name']]=(value,t);return region
+            wrapper={'type':'block','children':[{'field':None,'node':source}]}
             return csharp_block(wrapper,local,mutable,returns,depth)
-        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor)
+        def condition(node,region,local):
+            if node.get('synthetic')=='switchEq':
+                left,t=local[node['name']];right,rt=expression(node['case'],region,local)
+                if t!=node['kind'] or rt!=t: fail('UNSUPPORTED_FEATURE','C# CFG switch case conversion')
+                value=ident();region.append({'op':'eq','id':value,'left':left,'right':right});return value,'bool'
+            return expression(node,region,local)
+        return lower_cfg(record,scope,ident=ident,expression=condition,leaf=leaf,descriptor=descriptor)
     def rust_cfg(node,scope,mutable,returns):
         def convert(item,depth=0,nested=False,implicit=False):
             if depth>64: fail('RESOURCE_LIMIT','Rust CFG depth')
@@ -1954,7 +2010,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type'] in ('while_statement','do_statement','for_statement','try_statement'): has_loop=True;break
+                if item['type'] in ('while_statement','do_statement','for_statement','try_statement','switch_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
         elif language=='lua' and body['type']=='block' and any(item['type'] in ('variable_declaration','while_statement','repeat_statement','if_statement','for_statement','function_call') for item in parts):
@@ -1970,7 +2026,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type'] in ('while_statement','repeat_statement') or language=='php' and item['type'] in ('do_statement','try_statement','if_statement'): has_loop=True;break
+                if item['type'] in ('while_statement','repeat_statement') or language=='php' and item['type'] in ('do_statement','try_statement','if_statement','switch_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=dynamic_cfg(body,scope,returns) if has_loop else return_region(body,scope,returns)
         else: lowered=return_region(body,scope,returns)
