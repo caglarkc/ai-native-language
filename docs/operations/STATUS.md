@@ -3027,3 +3027,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Kotlin and C# Reflect.apply runtime sources now include modeled object and string length conversion; only generated source was inspected. Compilation, execution, function-object coercion and comprehensive verification remain open.
 
 - PHP and Lua Reflect.apply runtime sources now include modeled object and string length conversion. Source generation succeeded; an initial content assertion used an inapplicable marker and was corrected. Execution, function-object coercion and comprehensive verification remain open.
+
+- R Reflect.apply runtime source now includes modeled object and string length conversion; source generation succeeded. Execution, function-object coercion and comprehensive verification remain open.
