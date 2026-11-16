@@ -72,8 +72,12 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 names=list(scope);after,ats=block_for(scope);cases=item['cases']
                 case_blocks=[block_for(scope) for _ in cases]
                 tests=[(i,case) for i,case in enumerate(cases) if case.get('condition') is not None]
-                test_blocks=[block_for(scope) for _ in tests]
                 default=next((i for i,case in enumerate(cases) if case.get('condition') is None),None)
+                exhaustive=item.get('exhaustiveLast')
+                if exhaustive is not None:
+                    if default is not None or not tests or exhaustive!=tests[-1][0]: fail('INVALID_PROGRAM','Scalar switch exhaustiveness')
+                    default=exhaustive;tests=tests[:-1]
+                test_blocks=[block_for(scope) for _ in tests]
                 initial=test_blocks[0][0] if test_blocks else case_blocks[default][0] if default is not None else after
                 edge(block,initial,scope,names)
                 for position,(index,case) in enumerate(tests):

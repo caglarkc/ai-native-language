@@ -178,7 +178,7 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
                         out.append(cfg_record(part,depth+1));index+=1
                     return {'kind':'sequence','items':out}
                 if kind=='switch_stmt':
-                    name='@switch_'+ident();cases=[];subject=item.get('subject_expr')
+                    name='@switch_'+ident();cases=[];bool_patterns=set();subject=item.get('subject_expr')
                     if not isinstance(subject,dict) or typ(subject.get('type')) not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Swift switch selector')
                     for case in item.get('cases',[]):
                         labels=case.get('case_label_items',[])
@@ -190,7 +190,7 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
                             else:
                                 pattern=label.get('pattern',{})
                                 if pattern.get('_kind')=='pattern_bool' and subject.get('type')=='$sSbD' and pattern.get('value') in ('true','false'):
-                                    value={'_kind':'boolean_literal_expr','type':'$sSbD','value':pattern['value']}
+                                    value={'_kind':'boolean_literal_expr','type':'$sSbD','value':pattern['value']};bool_patterns.add(pattern['value'])
                                 else:
                                     match=pattern.get('match_expr',{});args=match.get('args',{}).get('args',[])
                                     if pattern.get('_kind')!='pattern_expr' or match.get('_kind')!='binary_expr' or match.get('fn',{}).get('decl',{}).get('decl_usr')!='s:s2teoiySbx_xtSQRzlF' or len(args)!=2: fail('UNSUPPORTED_FEATURE','Swift switch pattern')
@@ -198,7 +198,9 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
                                     if value.get('_kind')!='integer_literal_expr' or value.get('type')!=subject.get('type'): fail('UNSUPPORTED_FEATURE','Swift switch literal')
                                 condition={'synthetic':'switchEq','name':name,'case':value}
                             cases.append({'condition':condition,'body':body if index+1==len(labels) else {'kind':'sequence','items':[]}})
-                    return {'kind':'sequence','items':[{'kind':'local','synthetic':'switchInit','name':name,'source':subject},{'kind':'switch','cases':cases,'dropNames':[name]}]}
+                    operation={'kind':'switch','cases':cases,'dropNames':[name]}
+                    if bool_patterns=={'true','false'} and all(case['condition'] is not None for case in cases): operation['exhaustiveLast']=len(cases)-1
+                    return {'kind':'sequence','items':[{'kind':'local','synthetic':'switchInit','name':name,'source':subject},operation]}
                 if kind=='while_stmt':
                     conditions=item.get('conditions',[])
                     if len(conditions)!=1: fail('UNSUPPORTED_FEATURE','Swift loop condition')

@@ -104,7 +104,7 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
   if(stmt is SwitchStatement) {
     final tag=expression(stmt.expression,vars,functions,depth+1), tagType=tag['type'];
     if(tagType!='bool' && tagType!='i64') reject();
-    final name='@switch_${++localSequence}',cases=<Map<String,Object?>>[];
+    final name='@switch_${++localSequence}',cases=<Map<String,Object?>>[];final boolPatterns=<bool>{};var hasDefault=false;
     for(final member in stmt.members) {
       if(member.labels.isNotEmpty) reject();
       Expression? test;
@@ -112,10 +112,11 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
       else if(member is SwitchPatternCase) {
         final guarded=member.guardedPattern;if(guarded.whenClause!=null || guarded.pattern is! ConstantPattern) reject();
         test=(guarded.pattern as ConstantPattern).expression;
-      } else if(member is! SwitchDefault) { reject(); }
+      } else if(member is SwitchDefault) { hasDefault=true; } else { reject(); }
       Map<String,Object?>? condition;
       if(test!=null) {
         if(test is! IntegerLiteral && test is! BooleanLiteral) reject();
+        if(test is BooleanLiteral) boolPatterns.add(test.value);
         final value=expression(test,vars,functions,depth+1);if(value['type']!=tagType) reject();
         condition={'kind':'binary','type':'bool','op':'eq','left':{'kind':'variable','type':tagType,'name':name},'right':value};
       }
@@ -123,7 +124,9 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
       if(body.isNotEmpty) body.add({'kind':'break'});
       cases.add({'condition':condition,'body':{'kind':'sequence','items':body}});
     }
-    return {'kind':'sequence','items':[{'kind':'local','name':name,'type':tagType,'new':true,'value':tag},{'kind':'switch','cases':cases,'dropNames':[name]}]};
+    final operation=<String,Object?>{'kind':'switch','cases':cases,'dropNames':[name]};
+    if(tagType=='bool' && !hasDefault && boolPatterns.length==2) operation['exhaustiveLast']=cases.length-1;
+    return {'kind':'sequence','items':[{'kind':'local','name':name,'type':tagType,'new':true,'value':tag},operation]};
   }
   if(stmt is WhileStatement) return {'kind':'loop','condition':expression(stmt.condition,vars,functions,depth+1),'body':statement(stmt.body,vars,functions,depth+1)};
   if(stmt is DoStatement) return {'kind':'loop','condition':expression(stmt.condition,vars,functions,depth+1),'body':statement(stmt.body,vars,functions,depth+1),'postTest':true};

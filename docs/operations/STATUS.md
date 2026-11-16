@@ -3584,3 +3584,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Javac-resolved Java string switch now compares UTF-16 text contents and explicitly checks the selector for null even when no case matches. Literal string cases are supported; other constant expressions and switch forms remain restricted. Basic P checks covered a match and null-pointer throw using the existing JDK 17; other targets remain unverified.
 
 - Java switch case lowering is restricted to literal constants (including negative int literals), avoiding a mutable project binding being mistaken for javac's inlined constant. One negative integer case passed in P; computed/static-final case constants remain explicitly unsupported.
+
+- Shared switch CFG can use a source-proven exhaustive final Boolean literal case without inventing an unreachable default. Swift and Dart bool switches covering true/false now pass structural return validation; P checked both values in each source and generated JavaScript was checked for Swift. Other exhaustiveness proofs and target parity remain open.
