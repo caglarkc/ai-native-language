@@ -3376,3 +3376,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - R ortak proje dinamik JS girişleri proje heap opaque token sicilinden çözülür ve dinamik sonuçlar tokenlaştırılır; realm etkinleştirmesi giriş doğrulamasını izler. Kaynak üretimi kontrol edildi; yerel R çalıştırıcısı bulunmadığından çalıştırma doğrulanmadı. Yalnız JS-kind profili ve bağımsız girişte açık ret sürer.
 
 - JS kaynak dizi spread içinde Boolean, i32, bigint ve Symbol operandları ortak primitive-boxing yoluna alınır. Boolean/Number/BigInt/Symbol prototype için Symbol.iterator receiver okuması P ve JS hedefinde gerçek prototype zincirine devam eder; `[...false]` P ve Node temel kontrolünde javascript.TypeError verdi. Diğer hedefler aynı intrinsic okumasını henüz desteklemeyip açık ret verebilir; iterator kapatma, kullanıcı değişiklikleri ve kapsamlı doğrulama açık.
+
+- Java, Go, Ruby ve Dart hedeflerinde primitive Symbol.iterator receiver okuması prototype zincirine ilerler; `[...false]` örneği temel çalışma kontrolünde throw/TypeError verdi. Prototype mutation, getter sırası, IteratorClose ve diğer hedefler kapsamlı doğrulanmadı.
