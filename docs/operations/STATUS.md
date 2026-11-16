@@ -2449,3 +2449,5 @@ Java emission now lowers explicit receiver property get/set for text and Symbol 
 Go and Ruby emission now lower explicit receiver property get/set for text and Symbol keys; small examples setting a Symbol property on a different receiver and then reading it returned true in both. Receiver-aware Symbol accessor definitions, primitive Symbol prototype access and full descriptors remain unsupported or unverified.
 
 Dart and Swift emission now lower explicit receiver property get/set for text and Symbol keys. Small different-receiver Symbol set/get examples returned true in Dart and compiled Swift. Receiver-aware Symbol accessor definitions, primitive Symbol prototype access and full descriptors remain unsupported or unverified.
+
+C and C++ emission now lower explicit receiver property get/set for text and Symbol keys; compiled different-receiver Symbol set/get examples returned true. AMD64 assembly generation succeeded but was not linked or executed. Runtime errors within try for these operations explicitly reject; receiver-aware Symbol accessor definitions, primitive Symbol prototype access and full descriptors remain unsupported or unverified.
