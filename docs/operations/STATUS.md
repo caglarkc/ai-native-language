@@ -4718,3 +4718,5 @@ Go, Java, Ruby and Dart now generate legacy Date.setYear using authorized local 
 Swift, Kotlin, C# and Rust source now generates Date.setYear using authorized local timezone adapters and the 0–99 year adjustment. Generated Swift passed syntax parsing; Kotlin, C# and Rust source generation succeeded, but their compilers were unavailable. None of these four targets was executed; negative fractions, invalid Date, DST, host authorization and reentrant adapters remain unverified.
 
 PHP, Lua, R and the C/C++/AMD64 source family now generate legacy Date.setYear with the 0–99 adjustment and local timezone adapters. Generated C compiled and returned 915148800000 ms for setYear(99) with UTC adapters. PHP, Lua and R were source-generation checks only; C++/AMD64 execution, invalid Date, negative fractions, DST, host authorization and reentrancy remain unverified.
+
+A narrow P-versus-Node UTC check for Date.setYear matched for -0.9, 99 on an invalid Date, and 100. Other generated targets and side-effecting conversions were not covered by this check.
