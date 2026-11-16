@@ -104,6 +104,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
             elif k=='f64': t=Type('f64');expr='as.raw(c('+', '.join(str(x)+'L' for x in bytes.fromhex(op['bits']))+'))'
             elif k=='i32ToF64': t=Type('f64');expr='writeBin(as.numeric('+v(op['value'])+'),raw(),size=8L,endian="big")'
             elif k=='f64RoundF32': t=Type('f64');expr='.f64_round_f32('+v(op['value'])+')'
+            elif k=='jsToInt32': t=Type('i32');expr='(function(n) { if(!is.finite(n)) return(gmp::as.bigz(0)); v<-trunc(n) %% 4294967296; if(v>=2147483648) v<-v-4294967296; gmp::as.bigz(v) })(.f64_value('+v(op['value'])+'))'
             elif k=='f64Neg': t=Type('f64');expr='.f64_neg('+v(op['value'])+')'
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('.f64_compare' if t.kind=='bool' else '.f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'

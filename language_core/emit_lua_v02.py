@@ -136,6 +136,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k=='f64': t=Type('f64');expr='string.char('+', '.join(str(x) for x in bytes.fromhex(op['bits']))+')'
             elif k=='i32ToF64': t=Type('f64');expr='string.pack(">d",'+v(op['value'])+')'
             elif k=='f64RoundF32': t=Type('f64');expr='_f64_round_f32('+v(op['value'])+')'
+            elif k=='jsToInt32': t=Type('i32');expr='(function(n) if n~=n or n==math.huge or n== -math.huge then return 0 end; local v=math.tointeger(math.modf(math.fmod(n,4294967296))); if v<0 then v=v+4294967296 end; if v>=2147483648 then v=v-4294967296 end; return v end)(string.unpack(\">d\",'+v(op['value'])+'))'
             elif k=='f64Neg': t=Type('f64');expr='_f64_neg('+v(op['value'])+')'
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'

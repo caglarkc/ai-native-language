@@ -84,6 +84,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k=='f64': t=Type('f64');expr="new F64(hex2bin('"+op['bits']+"'))"
             elif k=='i32ToF64': t=Type('f64');expr='new F64(pack("E",(float)gmp_strval('+v(op['value'])+')))'
             elif k=='f64RoundF32': t=Type('f64');expr='_f64_round_f32('+v(op['value'])+')'
+            elif k=='jsToInt32': t=Type('i32');expr='(function($n){ if(!is_finite($n)) return gmp_init(0); $v=(int)fmod($n,4294967296.0); if($v<0) $v+=4294967296; if($v>=2147483648) $v-=4294967296; return gmp_init($v); })('+v(op['value'])+'->value())'
             elif k=='f64Neg': t=Type('f64');expr='_f64_neg('+v(op['value'])+')'
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
