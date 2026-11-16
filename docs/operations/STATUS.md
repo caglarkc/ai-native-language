@@ -2715,3 +2715,5 @@ JS/TS source now lowers member `delete` statements and raises `TypeError` on uns
 Java and Go now expose the modeled `Symbol.prototype` and allow descriptor updates to its two modeled well-known Symbol properties. Small examples confirmed changing and deleting `Symbol.toStringTag` in both targets. Unknown intrinsic keys, boxed-object Symbol mutation, other target emitters and broad validation remain open.
 
 Ruby now exposes the modeled `Symbol.prototype` and allows descriptor updates to its two modeled well-known Symbol properties. Small change and deletion examples returned true. Unknown intrinsic keys, boxed-object Symbol mutation and broad validation remain open.
+
+Dart and Swift now expose the modeled `Symbol.prototype` and allow descriptor updates to its two modeled well-known Symbol properties. Small change and deletion examples returned true in both. Unknown intrinsic keys, boxed-object Symbol mutation and broad validation remain open.
