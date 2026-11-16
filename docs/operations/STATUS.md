@@ -4196,3 +4196,5 @@ Swift source generation now includes numeric UTC setter slot updates using BigIn
 Rust source generation now includes the numeric UTC setter primitive with BigInt intermediate arithmetic and binary64 bit decomposition. Generated Rust passed tree-sitter syntax parsing, but rustc is unavailable, so typechecking, borrow checking and runtime behavior remain unverified.
 
 PHP source generation now includes numeric UTC setters using GMP and explicit binary64 decomposition. Generated PHP passed tree-sitter syntax parsing; PHP/GMP runtime execution and broad edge cases could not be verified locally.
+
+C/C++ and AMD64 now emit the numeric UTC setter primitive through shared C lowering. For component setters only, finite arguments outside ±10,000,000 explicitly reject without mutating the slot; this bounds intermediate integer arithmetic and is not complete ECMAScript behavior. `setTime`, NaN/infinity and TimeClip are handled separately. Generated C/C++ compiled and one year setter executed in each; AMD64 assembly was generated, without execution or broad edge-case verification.
