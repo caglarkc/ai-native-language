@@ -25,7 +25,7 @@ def emit_ruby_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_ruby(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph)
+            source=emit_ruby(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_unsigned_slice_project=True)
             if source.count('class Program\n')!=1: fail('INVALID_PROGRAM','Ruby emitter layout')
             header,body=source.split('class Program\n',1)
             if shared_header is None: shared_header=header
@@ -48,6 +48,7 @@ def emit_ruby_project(collection):
         elif kind=='unicode': expression='['+', '.join(str(x) for x in value.points)+']'
         elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='Dynamic.new('+repr(repr(Type(value.type.kind)))+',nil).freeze'
         elif kind in ('i32','i64','bigint'): expression=str(value)
+        elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and isinstance(value,dict) and value.get('kind') in ('goUnsignedSliceNil','goUnsignedSliceLiteral'): expression='{"kind"=>'+repr(value['kind'])+',"values"=>['+', '.join(value.get('values',[]))+']}'
         else: fail('UNSUPPORTED_FEATURE','Ruby project global initializer')
         values.append(key+' => '+expression)
     def rb(value): return '['+', '.join(str(x) for x in value.encode('utf-8'))+'].pack("C*").force_encoding("UTF-8")'
@@ -58,17 +59,18 @@ def emit_ruby_project(collection):
     api=['  def self.new_object(state,kind,fields)', '    raise ArgumentError unless fields.instance_of?(Hash)']
     allowed=[]
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode','ref') or t.nullable and t.kind!='ref' for t in fields.values()): continue
+        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode','ref','array') or t.nullable and t.kind!='ref' or t.kind=='array' and (t.element.kind!='bigint' or t.element.nullable) for t in fields.values()): continue
         allowed.append(cid);keys=', '.join(rb(name) for name in fields)
         api.append('    if kind=='+rb(cid)+'; raise ArgumentError unless fields.keys.sort==['+keys+'].sort; values={};')
         for name,t in fields.items():
             if t.kind=='ref':
                 allowed_types=[child for child in classes if t.nominal in class_mro[child]];value='fields.fetch('+rb(name)+')'
                 expression='('+value+'.nil? ? nil : state.resolve_object('+value+',['+', '.join(rb(child) for child in allowed_types)+']))' if t.nullable else 'state.resolve_object('+value+',['+', '.join(rb(child) for child in allowed_types)+'])'
+            elif t.kind=='array': expression='state.resolve_array(fields.fetch('+rb(name)+'),'+rb(t.element.kind)+')'
             else: expression='state.check(fields.fetch('+rb(name)+'),['+rb(t.kind)+',false])'
             api.append('      values['+rb(name)+']='+expression)
         api.append('      return state.wrap_object(state.heap.allocate(kind,values)); end')
-    api.extend(['    raise ArgumentError, "unsupported object class"','  end', '  def self.object_fields(state,token)', '    obj=state.resolve_object(token,['+', '.join(rb(cid) for cid in allowed)+']); state.heap.check_owned_alive(obj); obj.fields.transform_values { |value| state.heap.owns_object?(value) ? state.wrap_object(value) : state.dynamic_collection?(value) ? state.wrap_dynamic_collection(value) : value.instance_of?(Array) ? value.dup : value }', '  end'])
+    api.extend(['    raise ArgumentError, "unsupported object class"','  end', '  def self.object_fields(state,token)', '    obj=state.resolve_object(token,['+', '.join(rb(cid) for cid in allowed)+']); state.heap.check_owned_alive(obj); obj.fields.transform_values { |value| state.heap.owns_object?(value) ? state.wrap_object(value) : state.heap.owns_array?(value) ? state.wrap_array(value) : state.dynamic_collection?(value) ? state.wrap_dynamic_collection(value) : value.instance_of?(Array) ? value.dup : value }', '  end'])
     reference_cases=', '.join(rb(cid)+'=>['+', '.join(rb(child) for child in classes if cid in class_mro[child])+']' for cid in classes)
     nominal_tags=', '.join(rb(cid)+'=>'+rb(repr(Type('ref',cid))) for cid in classes)
     api.extend(['  def self.dynamic_object(state,handle,nominal)', '    refs={'+reference_cases+'}; tags={'+nominal_tags+'}; raise ArgumentError unless refs.key?(nominal); object=state.resolve_object(handle,refs[nominal]); state.check(Dynamic.new(tags[nominal],object),["dynamic",false])', '  end'])
@@ -105,6 +107,7 @@ def emit_ruby_project(collection):
     api.extend(['  def self.reference_kind(nominal)', '    kinds={'+ref_nominal+'}; kinds.fetch(nominal)', '  end', '  def self.dictionary_value(state,kind,value)', '    refs={'+ref_kinds+'}; if refs.key?(kind); return state.resolve_object(value,refs[kind]); end; state.check(value,[kind,false])', '  end'])
     api.extend(['  def self.new_dictionary(state,kind,entries)', '    raise ArgumentError unless entries.instance_of?(Hash); refs={'+ref_kinds+'}; raise ArgumentError unless ["bool","i32","i64","bigint","f64","unicode","dynamic"].include?(kind) || refs.key?(kind); checked=entries.map { |k,v| [state.check(k,["unicode",false]),dictionary_value(state,kind,v)] }; heap=state.heap; dict=heap.dict_new(kind); checked.each { |k,v| heap.dict_set(dict,k,v) }; state.wrap_dict(dict,kind)', '  end', '  def self.dictionary_items(state,token,kind)', '    dict=state.resolve_dict(token,kind); refs={'+ref_kinds+'}; dict.values.map { |k,v| [k.dup,refs.key?(kind) ? state.wrap_object(v) : (x=state.check(v,[kind,false]); state.dynamic_collection?(x) ? state.wrap_dynamic_collection(x) : x)] }', '  end'])
     api.extend(['  def self.new_array(state,kind,items)', '    raise ArgumentError unless ["bool","i32","i64","bigint","f64","dynamic"].include?(kind) && items.instance_of?(Array) && items.length<=1000000; values=items.map { |x| state.check(x,[kind,false]) }; heap=state.heap; a=heap.array_new(kind,values.length); values.each_with_index { |v,i| heap.array_store(a,i,v) }; state.wrap_array(a)', '  end', '  def self.array_items(state,token,kind)', '    a=state.resolve_array(token,kind); a.values.map { |value| v=state.check(value,[kind,false]); state.dynamic_collection?(v) ? state.wrap_dynamic_collection(v) : v }', '  end'])
+    api.extend(['  def self.read_unsigned_slice_global(state,name)', '    state.wrap_object(state.read_internal(name))', '  end', '  def self.write_unsigned_slice_global(state,name,token,nominal)', '    state.write_internal(name,state.resolve_object(token,[nominal]))', '  end', '  def self.write_bigint_array(state,token,index,value)', '    state.heap.array_store(state.resolve_array(token,"bigint"),state.check(index,["i32",false]),state.check(value,["bigint",false]))', '  end'])
     first=next(iter(names.values()));startup=[]
     for step in collection.get('initializers',[]):
         klass=names[step['module']+'::'+step['name']]
