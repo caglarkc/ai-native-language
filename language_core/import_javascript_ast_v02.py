@@ -313,6 +313,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},({'op':'jsObjectPropertyIsEnumerable','id':present,'object':source,'key':item} if has_define_property else {'op':'jsObjectHasOwn','id':present,'object':source,'key':key}),{'op':'if','condition':present,'then':[{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'else':[]}],'next':[]})
         item_symbol=ident();done_symbol=ident();test_symbol=ident();present_symbol=ident();symbol_value=ident()
         region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item_symbol,'iterator':symbol_iterator},{'op':'jsIteratorDone','id':done_symbol,'iterator':symbol_iterator},{'op':'not','id':test_symbol,'value':done_symbol}],'test':test_symbol,'body':[({'op':'jsObjectPropertyIsEnumerable','id':present_symbol,'object':source,'key':item_symbol} if has_define_property else {'op':'jsObjectHasOwnSymbol','id':present_symbol,'object':source,'key':item_symbol}),{'op':'if','condition':present_symbol,'then':[{'op':'jsObjectGetSymbol','id':symbol_value,'object':source,'key':item_symbol},{'op':'jsObjectDefineSymbolData' if define else 'jsObjectSetSymbol','object':target,'key':item_symbol,'value':symbol_value}],'else':[]}],'next':[]})
+    def copy_object_excluding(target,source,excluded,region):
+        strings,symbols=(ident() for _ in range(2));region.extend([{'op':'jsObjectOwnStringKeys','id':strings,'object':source},{'op':'jsObjectSymbolKeys','id':symbols,'object':source}])
+        for iterator in (strings,symbols):
+            item,done,test,present,value=(ident() for _ in range(5))
+            body=[{'op':'jsObjectPropertyIsEnumerable','id':present,'object':source,'key':item},{'op':'if','condition':present,'then':[{'op':'jsObjectGetProperty','id':value,'object':source,'key':item},{'op':'jsObjectDefinePropertyData','object':target,'key':item,'value':value}],'else':[]}]
+            for key in reversed(excluded):
+                same,different=(ident() for _ in range(2));body=[{'op':'jsStrictEqual','id':same,'left':item,'right':key},{'op':'not','id':different,'value':same},{'op':'if','condition':different,'then':body,'else':[]}]
+            region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':body,'next':[]})
     def copy_text_data(target,source,region,*,define=False):
         zero=ident();one=ident();length=ident();index=ident();last=ident();test=ident();item=ident();item_box=ident();key_box=ident();key=ident();next_index=ident()
         region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'length','id':length,'text':source},
@@ -443,7 +451,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             is_arrow=k=='ArrowFunctionExpression'
             function_name=node.get('id',{}).get('name') if not is_arrow and node.get('id') is not None else None
             if function_name is not None and (not isinstance(function_name,str) or not function_name): fail('INVALID_FORMAT','JavaScript function expression name')
-            raw_parameters=node.get('params',[]);parameters=[];defaults=[];destructures=[];array_destructures={};param_bindings=[];rest_name=None
+            raw_parameters=node.get('params',[]);parameters=[];defaults=[];destructures=[];array_destructures={};object_rests={};param_bindings=[];rest_name=None
             for position,parameter in enumerate(raw_parameters):
                 if parameter.get('type')=='RestElement':
                     target=parameter.get('argument',{})
@@ -470,12 +478,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         elements.append((target['name'],field_default,is_rest))
                     placeholder={'type':'Identifier','name':'@parameter:'+ident()};array_destructures[len(parameters)]=elements;parameters.append(placeholder);defaults.append(default);destructures.append(None);param_bindings.append([name for name,_,_ in elements if name is not None]);continue
                 if pattern.get('type')!='ObjectPattern': fail('UNSUPPORTED_FEATURE','JavaScript function parameter pattern')
-                fields=[]
-                for prop in pattern.get('properties',[]):
+                fields=[];object_rest=None;properties=pattern.get('properties',[])
+                for property_index,prop in enumerate(properties):
+                    if prop.get('type')=='RestElement':
+                        target=prop.get('argument',{})
+                        if property_index!=len(properties)-1 or target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript object rest parameter')
+                        object_rest=target['name'];continue
                     key=prop.get('key',{});target=prop.get('value',{});field_default=None
                     if target.get('type')=='AssignmentPattern': field_default=target.get('right');target=target.get('left',{})
                     if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('method') or target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript object parameter pattern')
                     name=key if prop.get('computed') else key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
+                    if type(name) is int and 0<=name<1<<31: name=str(name)
                     if not isinstance(name,(str,dict)): fail('UNSUPPORTED_FEATURE','JavaScript object parameter key')
                     if field_default is not None:
                         pending_field=[field_default]
@@ -486,7 +499,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
                             pending_field.extend(part.values())
                     fields.append((name,target['name'],field_default))
-                placeholder={'type':'Identifier','name':'@parameter:'+ident()};parameters.append(placeholder);defaults.append(default);destructures.append(fields);param_bindings.append([name for _,name,_ in fields])
+                placeholder={'type':'Identifier','name':'@parameter:'+ident()};object_rests[len(parameters)]=object_rest;parameters.append(placeholder);defaults.append(default);destructures.append(fields);param_bindings.append([name for _,name,_ in fields]+([object_rest] if object_rest is not None else []))
             binding_names=[name for group in param_bindings for name in group]+([rest_name] if rest_name is not None else [])
             if node.get('async') or node.get('generator') or len(parameters)>64 or len(set(binding_names))!=len(binding_names) or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
@@ -592,7 +605,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':value}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':original}}]
                         blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});local[param['name']]=(result,'dynamic');original=result
                     if fields is not None:
-                        checked=ident();prologue.append({'op':'jsToObject','id':checked,'value':original})
+                        checked=ident();prologue.append({'op':'jsToObject','id':checked,'value':original});excluded=[]
                         for field_position,(key,name,field_default) in enumerate(fields):
                             if isinstance(key,dict):
                                 key_scope=dict(local)
@@ -600,14 +613,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 for group in param_bindings[position+1:]:
                                     for later in group: key_scope[later]=(None,'param:tdz')
                                 if rest_name is not None: key_scope[rest_name]=(None,'param:tdz')
+                                if object_rests.get(position) is not None: key_scope[object_rests[position]]=(None,'param:tdz')
                                 key_value,key_kind=expression(key,prologue,key_scope,depth+1);key_value=dynamic_value(key_value,key_kind,prologue);key_id=ident();prologue.append({'op':'jsToPropertyKeyValue','id':key_id,'value':key_value})
                             else:
                                 raw=key.encode('utf-16-le','surrogatepass');key_text,key_id=(ident() for _ in range(2));prologue.extend([{'op':'text','id':key_text,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_id,'value':key_text}])
-                            value=ident();prologue.append({'op':'jsObjectGetPropertyReceiver','id':value,'object':checked,'key':key_id,'receiver':original})
+                            excluded.append(key_id);value=ident();prologue.append({'op':'jsObjectGetPropertyReceiver','id':value,'object':checked,'key':key_id,'receiver':original})
                             if field_default is not None:
                                 is_missing=ident();prologue.append({'op':'dynamicIs','id':is_missing,'value':value,'type':{'kind':'jsundefined'}})
                                 entry,missing,present,result=(ident() for _ in range(4));default_body=[];default_scope=dict(local)
                                 for _,later,_ in fields[field_position:]: default_scope[later]=(None,'param:tdz')
+                                if object_rests.get(position) is not None: default_scope[object_rests[position]]=(None,'param:tdz')
                                 for group in param_bindings[position+1:]:
                                     for later in group: default_scope[later]=(None,'param:tdz')
                                 if rest_name is not None: default_scope[rest_name]=(None,'param:tdz')
@@ -615,6 +630,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':replacement}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':value}}]
                                 blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});value=result
                             local[name]=(value,'dynamic')
+                        object_rest=object_rests.get(position)
+                        if object_rest is not None:
+                            target,parent,parent_box,boxed=(ident() for _ in range(4));prologue.extend([{'op':'jsObjectNew','id':target},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':target,'prototype':parent_box}]);copy_object_excluding(target,checked,excluded,prologue);prologue.append({'op':'dynamicBox','id':boxed,'value':target});local[object_rest]=(boxed,'dynamic')
                     if position in array_destructures:
                         elements=array_destructures[position];boxed_obj,symbol,method,called,iterator_obj,iterator=(ident() for _ in range(6))
                         prologue.extend([{'op':'jsToObject','id':boxed_obj,'value':original},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed_obj,'key':symbol,'receiver':original},{'op':'jsCall','id':called,'function':method,'receiver':original,'args':[]},{'op':'jsRequireObject','id':iterator_obj,'value':called},{'op':'jsIteratorFromObject','id':iterator,'object':iterator_obj}])
