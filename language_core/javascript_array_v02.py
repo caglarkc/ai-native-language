@@ -45,3 +45,20 @@ def plan_length_shrink(new_length, indexed_properties):
             return ShrinkPlan(tuple(deletions), index + 1, False)
         deletions.append(key)
     return ShrinkPlan(tuple(deletions), new_length, True)
+
+
+def length_after_index_definition(old_length, index, length_writable):
+    """Determine the length after a successful own-index definition.
+
+    The caller must validate and apply the property's descriptor before storing
+    this result. A non-writable length blocks defining any index at or beyond it.
+    """
+    if type(old_length) is not int or not 0 <= old_length <= MAX_ARRAY_LENGTH:
+        raise ValueError('invalid array length')
+    if type(index) is not int or not 0 <= index < MAX_ARRAY_LENGTH:
+        raise ValueError('invalid array index')
+    if type(length_writable) is not bool:
+        raise ValueError('invalid length descriptor')
+    if index >= old_length and not length_writable:
+        return None
+    return max(old_length, index + 1)
