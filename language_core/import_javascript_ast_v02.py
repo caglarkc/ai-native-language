@@ -1276,6 +1276,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         failed=ident();region.extend([{'op':'not','id':failed,'value':out},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                     return out,'bool'
                 obj,kind=expression(target['object'],region,scope,depth+1)
+                if kind=='dynamic' and not target.get('optional'):
+                    if target.get('computed'): raw_key,key_kind=expression(target.get('property',{}),region,scope,depth+1)
+                    else: raw_key,key_kind=js_property_key(target,region,scope,depth),'text'
+                    boxed=ident();region.append({'op':'jsToObject','id':boxed,'value':obj})
+                    raw_key=dynamic_value(raw_key,key_kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
+                    out=ident();region.append({'op':'jsObjectDeleteProperty','id':out,'object':boxed,'key':key})
+                    if fn_strict:
+                        failed=ident();region.extend([{'op':'not','id':failed,'value':out},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+                    return out,'bool'
                 if kind!='jsobject' or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript delete target')
                 out=ident()
                 if target.get('computed') and iterator_symbol(target.get('property',{}),scope): region.append({'op':'jsObjectDeleteIteratorSymbol','id':out,'object':obj})
@@ -1930,8 +1939,20 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             continue
                         if base_value[1] in ('dynamic','text','bool','i32','bigint'):
                             if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
-                            key=js_property_key(target,region,scope,depth);receiver=dynamic_value(base_value[0],base_value[1],region);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region);applied=ident()
-                            region.append({'op':'jsPrimitiveSetReceiver','id':applied,'receiver':receiver,'key':key,'value':value})
+                            receiver=dynamic_value(base_value[0],base_value[1],region)
+                            if target.get('computed'):
+                                raw_key,key_kind=expression(target.get('property',{}),region,scope,depth+1)
+                            else: raw_key,key_kind=js_property_key(target,region,scope,depth),'text'
+                            if key_kind in ('symbol','dynamic'):
+                                value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
+                                boxed=ident();region.append({'op':'jsToObject','id':boxed,'value':receiver})
+                                if key_kind=='dynamic': key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
+                                else: key=raw_key
+                                applied=ident();region.append({'op':'jsObjectSetPropertyReceiver','id':applied,'object':boxed,'receiver':receiver,'key':key,'value':value})
+                            else:
+                                key=property_key_value(raw_key,key_kind,region) if target.get('computed') else raw_key
+                                value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region);applied=ident()
+                                region.append({'op':'jsPrimitiveSetReceiver','id':applied,'receiver':receiver,'key':key,'value':value})
                             if fn_strict:
                                 failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                             continue
