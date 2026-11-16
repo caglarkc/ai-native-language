@@ -3394,3 +3394,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust proje public girişleri için `_host` sarmalayıcıları aynı çağrıdan dönen JS-kind dinamik sonuçları doğrudan projenin zayıf sahiplikli handle'ına bağlar; ham Outcome farklı projeye sonradan ilişkilendirilmez. Temel kaynak üretimi kontrol edildi; derleyici yokluğu nedeniyle derleme/çalıştırma ve geniş callback/ömür doğrulaması açık.
 
 - Ruby bağımsız dinamik girişte sınırlı JS-kind değerler doğrulanır, metin kopyalanır ve heap dışı nesneler reddedilir. i32 echo ve geçersiz payload reddi temel Ruby kontrolünden geçti; genel dynamic aggregate, i64/Unicode ve kapsamlı doğrulama açık.
+
+- Dart bağımsız dinamik girişte sınırlı JS-kind değer doğrulaması ve metin kopyalama eklendi; i32 echo/geçersiz payload reddi temel Dart kontrolünden geçti. Genel dinamik aggregate, i64/Unicode ve kapsamlı doğrulama açık.

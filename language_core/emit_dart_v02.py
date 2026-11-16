@@ -22,7 +22,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
-    if not _project_dynamic: reject_dynamic_inputs(instructions)
+    if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Dart address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
@@ -587,6 +587,8 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         lines.extend(['  }', '  void _restrictGlobals(Iterable<String> names) { _privateGlobals.addAll(names); } Object? _readInternal(String name) { if(!_globals.containsKey(name)) throw ArgumentError("unknown global"); heap.log(["global_load",name]); return _globalCheck(heap,name,_globals[name]); } void _writeInternal(String name,Object? value) { value=_globalCheck(heap,name,value); heap.log(["global_store",name]); _globals[name]=value; } Object? read(String name) { if(_privateGlobals.contains(name)) throw ArgumentError("private lexical state"); return _readInternal(name); } void write(String name,Object? value) { if(_privateGlobals.contains(name)) throw ArgumentError("private lexical state"); _writeInternal(name,value); }', '}'])
     if has_cfg_jump: lines.extend(['class _CfgJump { final String target; final List<Object?> args; _CfgJump(this.target,this.args); }','class _StateRef { final Object? Function() get; _StateRef(this.get); }','Object? _resolveSlot(Object? value) => value is _StateRef ? value.get() : value;'])
     lines.append('class Program { late Heap _heap; bool _running=false;'+(' late ProjectState _state;' if global_manifest is not None else ''))
+    if global_manifest is None:
+        lines.append('Dynamic _standaloneDynamic(Dynamic d) { final k=_heap.jsKind(d), v=d.value; if(k=="jsnull" || k=="jsundefined") { if(v!=null) throw ArgumentError("invalid nullish value"); } else if(k=="bool") { if(v is! bool) throw ArgumentError("invalid boolean"); } else if(k=="i32") { if(v is! int || v < -2147483648 || v > 2147483647) throw ArgumentError("invalid integer"); } else if(k=="bigint") { if(v is! BigInt) throw ArgumentError("invalid integer"); _big(v); } else if(k=="f64") { if(v is! F64) throw ArgumentError("invalid float"); } else if(k=="text") { if(v is! List<int> || v.length>1000000 || v.any((x)=>x<0 || x>65535)) throw ArgumentError("invalid text"); return Dynamic(d.tag,List<int>.unmodifiable(v)); } else if(k!="jsobject" && k!="jsfunction" && k!="jssymbol") { throw ArgumentError("invalid dynamic value"); } return d; }')
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append(typename(p['type'])+' '+v(p['id']))
@@ -621,6 +623,9 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     for op in inputs:
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('  if('+ (arg+'!=null && (' if op['type'].nullable else '(')+'!identical('+arg+'._owner,_heap) || !identical('+arg+'._value.owner,_heap) || !_heap._addresses.contains('+arg+'._value) || '+arg+'._value.kind!='+text(op['type'].element.kind)+')) throw ArgumentError("invalid address handle");')
+    if global_manifest is None:
+        for op in inputs:
+            if op['type'].kind=='dynamic': lines.append('  '+v(op['id'])+'=_standaloneDynamic('+v(op['id'])+');')
     if _project_dynamic:
         for op in inputs:
             if op['type'].kind=='dynamic': lines.append('  '+v(op['id'])+'=_jsHostValue(projectState,'+v(op['id'])+');')
