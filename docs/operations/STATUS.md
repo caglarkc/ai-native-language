@@ -2583,3 +2583,5 @@ Dart now emits atomic receiver-accessor descriptors with string/Symbol keys and 
 Swift now emits atomic receiver-accessor descriptors for string/Symbol keys, with Boolean attribute and non-configurable transition checks. A generated getter example compiled but was not run. Reused getter/setter identity, other targets, and broad validation remain open.
 
 C/C++ now emit atomic receiver-accessor descriptors for string/Symbol keys with Boolean attribute and non-configurable transition checks; generated C and C++ getter examples compiled. AMD64 assembly was generated but not linked or run. Try regions containing this operation explicitly reject; reused function identity, other targets and broad validation remain open.
+
+Kotlin and C# now emit atomic receiver-accessor descriptors for string/Symbol keys with Boolean attribute and non-configurable transition checks. Example source generated, but local compilers were unavailable; parsing and execution remain unverified. Reused getter/setter identity, other targets, and broad validation remain open.
