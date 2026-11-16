@@ -459,6 +459,14 @@ class Heap:
         kind,raw=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         backing=self._js_function_backings.get(raw)
+        if backing is None and isinstance(raw,JSBuiltinPlaceholder):
+            names={'Array.prototype.values':'values','Array.prototype.keys':'keys','Array.prototype.entries':'entries','ArrayIterator.prototype.next':'next','String.prototype.iterator':'[Symbol.iterator]','StringIterator.prototype.next':'next','Iterator.prototype.iterator':'[Symbol.iterator]'}
+            if raw.name in names:
+                parent=self.js_function_default_prototype();backing=self.js_object_new()
+                self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
+                self.js_object_set_prototype(backing,parent)
+                self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),0),False,False,True)
+                self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string(names[raw.name])),False,False,True)
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
     def js_function_own_get(self,function,key):

@@ -3328,3 +3328,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - R and Rust now emit Array.prototype.keys and entries using the modeled iterator. Only source generation was checked; R/Rust execution, Rust borrow behavior, getter effects, mutation and broader behavior remain unverified.
 
 - Array values/keys/entries now apply modeled ToObject to primitive receivers across P and target generators. A directly edited P program calling values with a string receiver returned the expected value in P, Node and C; other target sources generated but were not executed. Function-object boxing, full wrapper/prototype behavior and source-level borrowing through Function.prototype.call remain limited or unverified.
+
+- P and JavaScript lazily provide function-object metadata/backing for modeled Array, String and Iterator builtins, allowing inherited Function.prototype.call. A source example borrowing array values on a string returned true in P and Node. Other intrinsic functions, other targets, mutation, descriptors and host lifetime remain limited or unverified.
