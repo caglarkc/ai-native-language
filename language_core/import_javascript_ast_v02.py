@@ -453,7 +453,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if not isinstance(candidate,dict): continue
                 if candidate.get('type')=='ThisExpression': uses_this=True
                 if candidate.get('type')=='Identifier': used_names.add(candidate.get('name'))
-                if candidate.get('type')=='FunctionDeclaration' and id(candidate) not in allowed_functions or candidate.get('type')=='Identifier' and candidate.get('name')=='arguments': fail('UNSUPPORTED_FEATURE','nested declaration or arguments binding')
+                if candidate.get('type')=='FunctionDeclaration' and id(candidate) not in allowed_functions and not function_strict or candidate.get('type')=='Identifier' and candidate.get('name')=='arguments': fail('UNSUPPORTED_FEATURE','nested declaration or arguments binding')
                 pending.extend(candidate.values())
             shadowed={p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
             if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
@@ -1472,6 +1472,20 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             expansion[0]+=len(items)
             if expansion[0]>20000: fail('RESOURCE_LIMIT','JavaScript control expansion')
             region=[]
+            declarations=[item for item in items if item.get('type')=='FunctionDeclaration'] if branch else []
+            if declarations:
+                if not fn_strict or loop: fail('UNSUPPORTED_FEATURE','JavaScript block function Annex B or loop semantics')
+                names=[item.get('id',{}).get('name') for item in declarations]
+                if len(set(names))!=len(names): fail('UNSUPPORTED_FEATURE','duplicate JavaScript block function')
+                cells={}
+                for name in names:
+                    if not isinstance(name,str) or not name or name in scope or name in signatures or name in global_bindings: fail('UNSUPPORTED_FEATURE','JavaScript block function shadowing')
+                    length,index,cell=(ident() for _ in range(3));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length}]);scope[name]=(cell,'cell:dynamic');mutable[name]=True;cells[name]=(cell,index)
+                for declaration in declarations:
+                    name=declaration['id']['name'];function_node=dict(declaration,type='FunctionExpression',id=None,_inferredName=name);value,kind=expression(function_node,region,scope,depth+1)
+                    if kind!='dynamic': fail('INVALID_PROGRAM','JavaScript block function value')
+                    cell,index=cells[name];region.append({'op':'arrayStore','array':cell,'index':index,'value':value})
+                items=[item for item in items if item.get('type')!='FunctionDeclaration']
             for position,item in enumerate(items):
                 k=item.get('type')
                 if k=='EmptyStatement': continue
