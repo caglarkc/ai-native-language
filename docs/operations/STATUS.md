@@ -3450,3 +3450,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust genel dynamic global okuma/yazma için sahiplik denetimli ayrı host yöntemleri eklendi; JS global yazma yalnız JS-kind değerleri kabul eder. Yalnız kaynak üretimi kontrol edildi, derleme/çalışma doğrulanmadı.
 
 - Lua genel dynamic global host okuma/yazması ayrıldı; JS global yazması JS-kind denetimini korur. Yalnız kaynak üretildi, Lua çalıştırıcısı yok ve davranış doğrulanmadı.
+
+- C/C++ ortak proje dynamic array/dictionary için nesil-kimli host tokenlarıyla scalar ve nested-token kurucuları, nullable token ve eleman okuma eklendi; raw nested pointer kabul edilmez. C/C++ temel kontrolünde generic P echo, nested array/dict, yabancı ve kapatılmış proje token reddi geçti; AMD64 assembly üretildi. BigInt/diğer elementler, kaynak-limit hatasında tam atomiklik ve kapsamlı ömür/çalıştırma doğrulaması açık.
