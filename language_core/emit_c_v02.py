@@ -38,12 +38,14 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool or type(_force_date_construct) is not bool: fail('INVALID_FORMAT','C++ option')
     import json
-    pending=[program];has_js=False;has_f64_rem=False;has_js_numeric=False;has_js_to_string=False;has_date_setter=False;has_date_construct=_force_date_construct
+    pending=[program];has_js=False;has_f64_rem=False;has_js_numeric=False;has_js_to_string=False;has_date_setter=False;has_date_instance=False;has_js_call=False;has_date_construct=_force_date_construct
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
             if isinstance(item.get('op'),str) and item['op'].startswith('js'): has_js=True
             if item.get('op') in ('jsDateConstructor','jsConstruct'): has_date_construct=True
+            if item.get('op')=='jsDateNew': has_date_instance=True
+            if item.get('op')=='jsCall': has_js_call=True
             if item.get('op') in ('jsDateSetUTC','jsDateEnableSetters','jsDateConstructor','jsConstruct'): has_date_setter=True
             if item.get('op') in ('jsDateEnableSetters','jsDateConstructor','jsConstruct'): has_js_numeric=True
             if item.get('op')=='f64RemIEEE': has_f64_rem=True
@@ -53,6 +55,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         elif isinstance(item,list): pending.extend(item)
     has_js |= _shared_js
     if has_date_construct: has_date_setter=True;has_js_numeric=True;has_js_to_string=True
+    if has_date_instance and has_js_call: has_date_setter=True;has_js_numeric=True
     if _primitive_project_dynamic and has_js: fail('UNSUPPORTED_FEATURE','C primitive dynamic profile excludes JavaScript operations')
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None) and not (_shared_js and _unsigned_slice_project): fail('UNSUPPORTED_FEATURE','C JavaScript bigint shared-project or effect ABI')
