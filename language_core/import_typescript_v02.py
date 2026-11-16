@@ -12,8 +12,9 @@ from .codec import fail
 from .import_javascript_ast_v02 import import_javascript
 
 
-def import_typescript(source,*,entry_name=None,program_id=None,node=None,number_profile="i32"):
+def import_typescript(source,*,entry_name=None,program_id=None,node=None,number_profile="i32",date_profile="closed"):
     if number_profile not in ('i32','f64'): fail('INVALID_FORMAT','TypeScript number profile')
+    if date_profile not in ('closed','locked-utc'): fail('INVALID_FORMAT','TypeScript Date profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','TypeScript source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','TypeScript source Unicode')
@@ -39,4 +40,4 @@ def import_typescript(source,*,entry_name=None,program_id=None,node=None,number_
         entry_name=next(iter(signatures))
     if entry_name not in signatures: fail('UNRESOLVED_BINDING','TypeScript entry')
     main=signatures[entry_name];signature={'params':main['params'],'returns':main['returns'],'helpers':{name:value for name,value in signatures.items() if name!=entry_name}}
-    return import_javascript(js,signature=signature,entry_name=entry_name,program_id=program_id,node=executable)
+    return import_javascript(js,signature=signature,entry_name=entry_name,program_id=program_id,node=executable,date_profile=date_profile)
