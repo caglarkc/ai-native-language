@@ -2559,3 +2559,5 @@ Ruby now generates generic descriptor updates for string and Symbol keys. A non-
 Dart and Swift now generate generic descriptor updates for string and Symbol keys, preserving existing property kind and rejecting forbidden non-configurable changes. A generated Dart example passed analysis with existing unused-code warnings, and a generated Swift example compiled; neither was executed. General accessor descriptors, remaining targets, and broader validation remain open.
 
 C/C++ now generate generic descriptor updates for string and Symbol keys while preserving property kind and checking non-configurable changes. Small generated C and C++ examples compiled, and AMD64 assembly was generated but not linked or run. Try regions containing the new operation reject explicitly; accessor descriptors, remaining targets, and broad validation remain open.
+
+Kotlin and C# now generate generic descriptor updates for string and Symbol keys, preserving property kinds and checking non-configurable changes. Example source generated, but local compilers were unavailable and compilation/execution remain unverified. General accessor descriptors and broader validation remain open.
