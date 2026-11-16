@@ -50,9 +50,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         elif isinstance(item,list): pending.extend(item)
     if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','JavaScript signature')
     def sig(value):
-        if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or len(value['params'])>64 or any(x not in ('i32','bool') for x in value['params']) or value['returns'] not in ('i32','bool'): fail('INVALID_FORMAT','JavaScript signature')
+        if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or len(value['params'])>64 or any(x not in ('i32','bool','text','dynamic') for x in value['params']) or value['returns'] not in ('i32','bool','text','dynamic'): fail('INVALID_FORMAT','JavaScript signature')
         return value['params'],value['returns']
     entry_sig=sig({'params':signature['params'],'returns':signature['returns']})
+    if 'dynamic' in entry_sig[0]: fail('UNSUPPORTED_FEATURE','JavaScript dynamic entry input requires a host value ABI')
     helpers=signature.get('helpers',{})
     if not isinstance(helpers,dict) or len(helpers)>1000: fail('INVALID_FORMAT','JavaScript helper signatures')
     nodes=tree.get('body')
@@ -942,7 +943,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     for fn in nodes:
         name=fn['id']['name'];fid,kinds,returns=signatures[name];scope={};mutable={};params=[]
         for param,t in zip(fn['params'],kinds):
-            pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':{'kind':t}})
+            pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':descriptor(t)})
         top=fn['body']['body'];fn_strict=tree.get('sourceType')=='module' or bool(top and top[0].get('directive')=='use strict');top=top[1:] if top and top[0].get('directive')=='use strict' else top;allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
         literal_bindings={};aliases={};dynamic_names=set();global_literal_ids=set();user_method_names=set();pending=[top]
         while pending:
@@ -1388,10 +1389,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return statements([item['source']],local,mutable,depth)
             body=lower_cfg(records,scope,ident=ident,expression=cfg_condition,descriptor=descriptor,leaf=cfg_leaf)
         else: body=statements(top,scope,mutable)
-        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':parameter_cells+body})
+        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':parameter_cells+body})
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
     entry_id,entry_kinds,entry_return=signatures[entry_name]
-    input_nodes=[{'op':'input','id':ident(),'type':{'kind':t}} for t in entry_kinds];out=ident()
+    input_nodes=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_kinds];out=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})
