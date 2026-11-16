@@ -1039,12 +1039,19 @@ class Heap:
             if self._js_value(arguments)[0] in ('jsnull','jsundefined'): return self.js_call(receiver,this_arg,[])
             return self.js_call_builtin(self.js_intrinsic_callable('Reflect.apply'),undefined,[receiver,this_arg,arguments])
 
-        if name=='global.Reflect.apply':
+        if name in ('global.Reflect.apply','global.Reflect.construct'):
             undefined=DynamicValue(Type('jsundefined'),None)
             target=args[0] if args else undefined
             if self._js_value(target)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
-            receiver=args[1] if len(args)>1 else undefined
-            arguments=args[2] if len(args)>2 else undefined
+            constructing=name=='global.Reflect.construct'
+            if constructing:
+                self._js_require_constructor(target)
+                new_target=args[2] if len(args)>2 else target
+                self._js_require_constructor(new_target)
+                arguments=args[1] if len(args)>1 else undefined
+            else:
+                receiver=args[1] if len(args)>1 else undefined
+                arguments=args[2] if len(args)>2 else undefined
             kind,ref=self._js_value(arguments)
             function_list=kind=='jsfunction'
             if function_list: ref=self._js_function_own_backing(arguments)
@@ -1058,7 +1065,7 @@ class Heap:
             count=self._js_argument_length(get_argument_property('length'))
             if count>1000000: fail('RESOURCE_LIMIT','JavaScript argument-list length')
             values=[get_argument_property(str(i)) for i in range(count)]
-            return self.js_call(target,receiver,values)
+            return self.js_construct(target,values,new_target) if constructing else self.js_call(target,receiver,values)
         if name=='global.Object.defineProperty':
             undefined=DynamicValue(Type('jsundefined'),None)
             result=self.js_call_builtin(self.js_intrinsic_callable('Reflect.defineProperty'),undefined,args)
@@ -1506,11 +1513,22 @@ class Heap:
             now_builtin=JSBuiltinPlaceholder('global.Date.now',self._heap_id);self._js_builtin_functions[now_builtin.name]=now_builtin
             self.js_object_define_data_descriptor(backing,Text.from_string('now'),DynamicValue(Type('jsfunction'),now_builtin),True,False,True)
         return DynamicValue(Type('jsfunction'),builtin)
-    def js_construct(self,function,args):
+    def _js_require_constructor(self,function):
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder):
+            if target.name=='global.Date': return
+            if target.name=='global.Object': fail('UNSUPPORTED_FEATURE','Object constructor newTarget')
+            raise VMThrow('javascript.TypeError')
+        if not self._js_user_functions[target.object_id].get('constructible',False): raise VMThrow('javascript.TypeError')
+    def js_construct(self,function,args,new_target=None):
+        self._js_require_constructor(function)
+        if new_target is None: new_target=function
+        self._js_require_constructor(new_target)
+        kind,target=self._js_value(function)
+        if isinstance(target,JSBuiltinPlaceholder):
             if target.name!='global.Date': fail('UNSUPPORTED_FEATURE','JavaScript builtin constructor')
+            if self._js_value(new_target)[1]!=target: fail('UNSUPPORTED_FEATURE','Date constructor newTarget')
             if not args:
                 if self._js_clock_adapter is None: fail('UNSUPPORTED_FEATURE','Date constructor requires an authorized clock adapter')
                 return DynamicValue(Type('jsobject'),self.js_date_new(Float64.from_float(float(self._js_clock_adapter()))))
@@ -1532,9 +1550,11 @@ class Heap:
         info=self._js_user_functions[target.object_id]
         if 'bound_target' in info:
             if not info.get('constructible',False): raise VMThrow('javascript.TypeError')
-            return self.js_construct(info['bound_target'],list(info['bound_args'])+args)
+            forwarded=info['bound_target'] if self._js_value(new_target)[1]==target else new_target
+            return self.js_construct(info['bound_target'],list(info['bound_args'])+args,forwarded)
         if not info.get('constructible',False): raise VMThrow('javascript.TypeError')
-        key=DynamicValue(Type('text'),Text.from_string('prototype'));prototype=self.js_function_own_get(function,key)
+        key=DynamicValue(Type('text'),Text.from_string('prototype'))
+        prototype=self.js_object_get_property_receiver(self._js_function_own_backing(new_target),key,new_target)
         proto_kind,proto_value=self._js_value(prototype)
         if proto_kind=='jsfunction': proto_value=self._js_function_own_backing(prototype);proto_kind='jsobject'
         if proto_kind!='jsobject': proto_value=self.js_object_default_prototype()
