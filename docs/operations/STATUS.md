@@ -4646,3 +4646,5 @@ C/C++ generated heaps now implement generic Date.prototype.toJSON using ToObject
 Focused P and generated JS heap smokes checked Date.toJSON getter order: an overridden toISOString getter was invoked once for a valid Date, while a non-finite Date returned null without invoking the getter. Other targets, arbitrary coercion side effects and source getter paths were not covered.
 
 Explicitly realm-bound JS source calling Date.prototype.toJSON.call(...) succeeded through P and generated JavaScript shared projects for both a Date instance and an ordinary object with custom valueOf/toISOString methods. This is a narrow generic-receiver smoke; other target execution and coercion cases remain unverified.
+
+Rust structured-error source generation now rejects unrecognized spellings of known language-throw conversions rather than silently classifying them as infrastructure faults. A basic generation guard smoke covered a supported conversion and rejection of an unhandled spelling. rustc and end-to-end callback/handler validation remain unavailable.

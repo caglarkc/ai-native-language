@@ -26,6 +26,7 @@ _RUST_VM_THROW_NAMES = (
 
 def _structured_rust_errors(lines):
     """Make runtime throws typed at their emission sites, not by error text."""
+    import re
     result=[]
     for line in lines:
         line=line.replace(',String>',',PError>')
@@ -41,6 +42,11 @@ def _structured_rust_errors(lines):
             line=line.replace('.map_err(|_|'+quoted+')','.map_err(|_|'+typed+')')
             line=line.replace('.map_err(|_| '+quoted+')','.map_err(|_| '+typed+')')
             line=line.replace('error=='+quoted,'matches!(&error,PError::Type(x) if x=='+quoted+')')
+            # Refuse new, unhandled runtime throw spellings instead of silently
+            # turning a language exception into an infrastructure fault.
+            prefix=r'(?:Err\(\s*|\.ok_or\(\s*|\.ok_or_else\(\|\|\s*|\.map_err\(\|_\|\s*)'
+            if re.search(prefix+re.escape(quoted),line):
+                fail('UNSUPPORTED_FEATURE','untyped Rust language throw emission')
         result.append(line)
     return result
 
