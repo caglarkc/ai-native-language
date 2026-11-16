@@ -34,6 +34,9 @@ extern void free(void *);
 extern void *memcpy(void *,const void *,size_t);
 extern void *memset(void *,int,size_t);
 extern int strcmp(const char *,const char *);
+extern int strncmp(const char *,const char *,size_t);
+extern char *strchr(const char *,int);
+extern char *strstr(const char *,const char *);
 extern char *strcpy(char *,const char *);
 extern size_t strlen(const char *);
 extern void abort(void);
@@ -69,6 +72,7 @@ extern char *__gmpz_get_str(char *,int,const __mpz_struct *);
 #define mpz_fdiv_qr __gmpz_fdiv_qr
 #define mpz_sizeinbase __gmpz_sizeinbase
 #define mpz_get_str __gmpz_get_str
+#define mpz_sgn(x) ((x)->_mp_size)
 """
 _INCLUDES = ('#include <stdbool.h>','#include <stdint.h>','#include <limits.h>',
              '#include <stdlib.h>','#include <string.h>','#include <stddef.h>')
