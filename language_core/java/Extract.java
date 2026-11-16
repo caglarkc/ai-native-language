@@ -119,7 +119,7 @@ class Extract {
       if(!extended || ++dimensions>4) return false;
       t=t.substring(0,t.length()-2);
     }
-    if(Set.of("int","long","boolean").contains(t) || extended && (t.equals("void") || t.equals("double") || t.equals("float") && dimensions==0)) return true;
+    if(Set.of("int","long","boolean").contains(t) || extended && (t.equals("void") || t.equals("double") || t.equals("float"))) return true;
     return extended && (t.equals("java.lang.String") || nestedClasses.containsKey(t));
   }
   static String type(TreePath path) {
@@ -815,7 +815,7 @@ class Extract {
           if(field instanceof VariableTree v && objectTopClasses.contains(nested) && v.getModifiers().getFlags().contains(Modifier.STATIC)) continue;
           if(!(field instanceof VariableTree variable)) throw new IllegalArgumentException("nested class member");
           Element element=trees.getElement(new TreePath(np,variable));String ft=element.asType().toString();
-          if(!supportedType(ft) || ft.equals("float")) throw new IllegalArgumentException("field type");
+          if(!supportedType(ft)) throw new IllegalArgumentException("field type");
           fields.add("{\"name\":"+q(element.getSimpleName().toString())+",\"type\":"+q(ft)+"}");
         }
         StringJoiner initializers=new StringJoiner(",","[","]");

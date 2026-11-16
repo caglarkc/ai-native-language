@@ -104,6 +104,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         if actual==expected or (actual,expected) in (('i32','i64'),('i32','f64'),('i64','f64'),('i32','f32'),('i64','f32'),('f32','f64')): return True
         return actual.startswith('ref:') and expected.startswith('ref:') and is_subclass(names_by_id[actual[4:]],names_by_id[expected[4:]])
     records={item['name']:item for item in parsed.get('classes',[])}
+    if project_handles and any(field.get('type')=='float' or field.get('type','').startswith('float[') for record in records.values() for field in record.get('fields',[])): fail('UNSUPPORTED_FEATURE','Java public float field requires binary32 host contract')
     def build_layout(name,active=None):
         if name in class_fields: return
         active=set() if active is None else active
@@ -251,7 +252,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             fields={}
             for name,t in class_fields[x['type']].items():
                 value=ident();default=False if t=='bool' else None if t=='text' or t.startswith(('ref:','array:')) else '0'
-                region.append({'op':'f64','id':value,'bits':'0000000000000000'} if t=='f64' else {'op':'const','id':value,'type':descriptor(t),'value':default});fields[name]=value
+                region.append({'op':'f64','id':value,'bits':'0000000000000000'} if t in ('f32','f64') else {'op':'const','id':value,'type':descriptor(t),'value':default});fields[name]=value
             result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields});nonnull_ids.add(result);constructor_scope['@this']=(result,typ)
             def initialize_class(name,current_scope,level=0):
                 if level>64: fail('RESOURCE_LIMIT','Java constructor depth')
@@ -532,6 +533,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     if graph_metadata is not None:
         graph_metadata.update({'dependencies':parsed.get('dependencies',[]),'classSources':parsed.get('classSources',[]),'globals':parsed.get('globals',[]),'symbols':{m['signature']:{'id':signatures[m['signature']][0],'public':m['public']} for m in methods}})
     entry_id,entry_types,entry_return=signatures[entries[0]['signature']]
+    if any(t.startswith('array:') and t.endswith('f32') for t in entry_types+[entry_return]): fail('UNSUPPORTED_FEATURE','Java public float array requires binary32 host contract')
     if any(t not in ('bool','i32','i64','f32','f64','text') and not (project_handles and t.startswith(('ref:','array:'))) for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_types]
     if entry_return=='unit': entry=[{'op':'callUnit','callee':entry_id,'args':[x['id'] for x in inputs]},{'op':'returnUnit'}]
