@@ -4488,3 +4488,5 @@ Dart generated heaps now synthesize Date prototype own string names and preserve
 Swift source now generates Date prototype own string names and modeled deletion/reinsertion ordering; generated Swift passed syntax parsing only. Type checking, execution, source integration and unmodeled descriptors remain unverified or guarded.
 
 C# source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; no C# compiler or runtime verification is claimed, and unmodeled descriptor access remains guarded.
+
+Kotlin source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; compiler/runtime verification remains outstanding and unmodeled descriptor access stays guarded.
