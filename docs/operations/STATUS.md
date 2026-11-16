@@ -4477,4 +4477,6 @@ The P heap Date.prototype own-string enumeration now reports the initial profile
 
 JavaScript/TypeScript generated heaps now synthesize the same Date prototype own-string profile and preserve modeled deletion/reinsertion order. A generated JavaScript heap smoke executed the initial list and delete/reinsert case; TypeScript compilation, source-level integration and all other target implementations remain unverified or unsupported. Opaque unmodeled methods still reject access/descriptors.
 
-Go generated heaps now synthesize Date prototype own string names and preserve modeled deletion/reinsertion order. A generated Go runtime compiled and executed a basic initial-name and delete/reinsert smoke. Unmodeled standard method access and descriptors remain guarded; Java and remaining native target enumeration are not yet implemented.
+Go generated heaps now synthesize Date prototype own string names and preserve modeled deletion/reinsertion order. A generated Go runtime compiled and executed a basic initial-name and delete/reinsert smoke. Unmodeled standard method access and descriptors remain guarded; Remaining native target enumeration is not yet implemented.
+
+Java generated heaps now synthesize Date prototype own string names and preserve modeled deletion/reinsertion order. A generated Java runtime compiled with the existing local JDK and passed a basic initial-name and delete/reinsert smoke. Unmodeled standard methods and descriptors remain guarded; other target implementations remain incomplete.
