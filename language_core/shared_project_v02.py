@@ -235,6 +235,11 @@ class SharedProject:
         result=self.heap.allocate_array(t,len(items))
         for index,value in enumerate(items): self.heap.array_store(result,index,value)
         return result
+    def write_bigint_array(self,ref,index,value):
+        """Write a same-heap bigint array element with registered contracts."""
+        element,_=self.heap._array(ref)
+        if element!=Type('bigint'): fail('INVALID_INPUT','bigint array required')
+        self._check_value(element,value);self.heap.array_store(ref,index,value)
     def array_items(self,ref):
         """Return a snapshot; nested references remain owned by the project."""
         _,values=self.heap._array(ref)
