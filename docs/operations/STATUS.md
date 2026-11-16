@@ -3478,3 +3478,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Confined mutable JavaScript CFG locals can now hold P dynamic values and be assigned supported JS scalar values through the shared cell, retaining their dynamic tag. One bool reassignment example passed in P and generated JavaScript; general JS values, closures, all target behavior and resource/lifetime parity remain unverified.
 
 - Confined mutable JavaScript CFG local cells also accept BigInt, with a nested try reassignment checked in P and generated JavaScript. BigInt cell support across the remaining target emitters and resource limits remains unverified.
+
+- Supported object getter/method closures may capture a confined CFG block local; mutable supported locals capture their heap cell so later writes are visible. A getter observing a subsequent boolean assignment passed in P and generated JavaScript. This is not general JavaScript closure support: unsupported function forms, shadowing, escaped callback lifetime, per-iteration object retention and other target behavior remain open.

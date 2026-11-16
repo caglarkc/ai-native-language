@@ -1340,7 +1340,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             # Permit block-local bindings only when their lexical
             # extent can be proved without changing the CFG's name model.
             # All occurrences must follow the declaration in its block;
-            # shadowing, closures, and escaping bindings remain rejected.
+            # shadowing and escaping binding names remain rejected.
             lexical=[];pending=[fn['body']]
             while pending:
                 candidate=pending.pop()
@@ -1362,7 +1362,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 while pending:
                     candidate=pending.pop()
                     if isinstance(candidate,dict):
-                        if candidate.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'): fail('UNSUPPORTED_FEATURE','JavaScript CFG closure scope')
                         if candidate.get('type')=='Identifier' and candidate.get('name')==name: allowed.add(id(candidate))
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
