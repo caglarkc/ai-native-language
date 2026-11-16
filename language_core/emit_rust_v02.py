@@ -11,8 +11,9 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _allow_extra_effects=False, _realm_clock=False):
+def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _allow_extra_effects=False, _realm_clock=False, _shared_error_profile=None):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
+    if _shared_error_profile not in (None, 'exception', 'control') or _shared_error_profile is not None and global_manifest is None: fail('INVALID_FORMAT','Rust shared error profile')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -96,7 +97,8 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     if has_guard and ambiguous_guard_errors: fail('UNSUPPORTED_FEATURE','Rust iterator guard cannot classify arbitrary external error payloads')
-    has_exception=has_exception or has_control
+    has_control=has_control or _shared_error_profile=='control'
+    has_exception=has_exception or has_control or _shared_error_profile=='exception'
     variants={'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','address':'Address','dynamic':'Dynamic','exception':'Exception','jsobject':'JSObject','jsiterator':'JSIterator'}
     def wrap(t,value): return 'Value::'+variants[t.kind]+'('+value+'.clone())'
     def unwrap(t,value): return '(match '+value+' { Value::'+variants[t.kind]+'(x) => x, _ => panic!("invalid completion value") })'
