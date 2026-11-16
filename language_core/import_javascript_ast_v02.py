@@ -426,14 +426,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 pending.extend(item.values())
             elif isinstance(item,list): pending.extend(item)
         if removals!=1: fail('UNSUPPORTED_FEATURE','JavaScript array length proof')
-    def arguments_property_key(node,region,scope,depth):
+    def arguments_property_key(node,region,scope,depth,*,defer=False):
         if node.get('optional'): fail('UNSUPPORTED_FEATURE','optional JavaScript arguments property')
         prop=node.get('property',{});raw=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not node.get('computed') and prop.get('type')=='Identifier' else None
         if type(raw) is int and raw>=0 or isinstance(raw,str) and raw not in ('caller','__proto__'):
-            units=str(raw).encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[units[i]|units[i+1]<<8 for i in range(0,len(units),2)]});return dynamic_value(key,'text',region)
+            units=str(raw).encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[units[i]|units[i+1]<<8 for i in range(0,len(units),2)]});key=dynamic_value(key,'text',region);return (key,False) if defer else key
         if node.get('computed') and not (isinstance(raw,str) and raw in ('caller','__proto__')):
             value,kind=expression(prop,region,scope,depth+1)
-            value=dynamic_value(value,kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':value});return key
+            value=dynamic_value(value,kind,region)
+            if defer: return value,True
+            key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':value});return key
         fail('UNSUPPORTED_FEATURE','JavaScript arguments object property')
     def expression(node,region,scope,depth=0):
         nonlocal returns, allowed_decls, fn_strict, mutable, captured_mutables, lexical_names
@@ -1920,7 +1922,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if target.get('type')=='MemberExpression':
                         base_node=target.get('object',{})
                         if base_node.get('type')=='Identifier' and base_node.get('name')=='arguments' and 'arguments' not in scope and '@argumentsObject' in scope:
-                            key=arguments_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region);obj=ident();applied=ident();region.extend([{'op':'dynamicUnbox','id':obj,'value':scope['@argumentsObject'][0],'type':{'kind':'jsobject'}},{'op':'jsObjectSetPropertyReceiver','id':applied,'object':obj,'receiver':scope['@argumentsObject'][0],'key':key,'value':value}])
+                            key,deferred=arguments_property_key(target,region,scope,depth,defer=True);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
+                            if deferred: raw_key=key;key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
+                            obj=ident();applied=ident();region.extend([{'op':'dynamicUnbox','id':obj,'value':scope['@argumentsObject'][0],'type':{'kind':'jsobject'}},{'op':'jsObjectSetPropertyReceiver','id':applied,'object':obj,'receiver':scope['@argumentsObject'][0],'key':key,'value':value}])
                             if fn_strict:
                                 failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                             continue
