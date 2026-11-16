@@ -188,6 +188,11 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         if strings.HasPrefix(operand,"slice:") || strings.HasPrefix(operand,"ptr:") && op!="eq" && op!="ne" { reject() }
         return map[string]any{"kind":"binary","type":t,"op":op,"left":a,"right":b}
     case *ast.CallExpr:
+        if info,ok:=e.info.Types[n.Fun];ok && info.IsType() {
+            if len(n.Args)!=1 || n.Ellipsis.IsValid() || (t!="i32" && t!="i64" && t!="u32" && t!="u64") { reject() }
+            value:=e.expr(n.Args[0],depth+1);v,ok:=value["type"].(string);if !ok || (v!="i32" && v!="i64" && v!="u32" && v!="u64") { reject() }
+            return map[string]any{"kind":"castInteger","type":t,"value":value}
+        }
         name,isIdent:=n.Fun.(*ast.Ident)
         if selector,ok:=n.Fun.(*ast.SelectorExpr); ok {
             obj:=e.info.Uses[selector.Sel]; callee,ok:=e.functions[obj]; if !ok { reject() }

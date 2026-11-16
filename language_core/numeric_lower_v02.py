@@ -129,3 +129,28 @@ def bigint_power(region, ident, base, exponent, *, negative_error):
     entry,yes,no,next_acc,product=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':odd,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'mul','id':product,'left':acc,'right':current}],'term':{'kind':'yield','value':product}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':acc}}];blocks.sort(key=lambda b:b['id']);body.append({'op':'cfg','id':next_acc,'type':{'kind':'bigint'},'entry':entry,'args':[],'blocks':blocks})
     done=ident();body.append({'op':'eq','id':done,'left':next_remaining,'right':zero});entry,yes,no,next_base,square=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':done,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':current}},{'id':no,'params':[],'body':[{'op':'mul','id':square,'left':current,'right':current}],'term':{'kind':'yield','value':square}}];blocks.sort(key=lambda b:b['id']);body.append({'op':'cfg','id':next_base,'type':{'kind':'bigint'},'entry':entry,'args':[],'blocks':blocks})
     region.append({'op':'loop','state':[{'id':current,'initial':base,'result':current_end},{'id':remaining,'initial':exponent,'result':remaining_end},{'id':acc,'initial':one,'result':result}],'condition':[{'op':'lt','id':test,'left':zero,'right':remaining}],'test':test,'body':body,'next':[next_base,next_remaining,next_acc]});return result
+
+
+def signed_i64_to_bigint(region, ident, value):
+    """Convert i64 exactly using signed base-65536 digits."""
+    zero,radix_i64,radix_big,initial,one=(ident() for _ in range(5));region.extend([{'op':'const','id':zero,'type':{'kind':'i64'},'value':'0'},{'op':'const','id':radix_i64,'type':{'kind':'i64'},'value':'65536'},{'op':'const','id':radix_big,'type':{'kind':'bigint'},'value':'65536'},{'op':'const','id':initial,'type':{'kind':'bigint'},'value':'0'},{'op':'const','id':one,'type':{'kind':'bigint'},'value':'1'}])
+    cursor,weight,acc,cursor_end,weight_end,result,eq,test,q,product,rem,narrow,digit,term,next_acc,next_weight=(ident() for _ in range(16))
+    finished,entry,stop,more,doubled=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':finished,'trueTarget':stop,'trueArgs':[],'falseTarget':more,'falseArgs':[]}},{'id':stop,'params':[],'body':[],'term':{'kind':'yield','value':weight}},{'id':more,'params':[],'body':[{'op':'mul','id':doubled,'left':weight,'right':radix_big}],'term':{'kind':'yield','value':doubled}}];blocks.sort(key=lambda block:block['id'])
+    region.append({'op':'loop','state':[{'id':cursor,'initial':value,'result':cursor_end},{'id':weight,'initial':one,'result':weight_end},{'id':acc,'initial':initial,'result':result}],
+        'condition':[{'op':'eq','id':eq,'left':cursor,'right':zero},{'op':'not','id':test,'value':eq}],'test':test,
+        'body':[{'op':'div','id':q,'left':cursor,'right':radix_i64},{'op':'mul','id':product,'left':q,'right':radix_i64},{'op':'sub','id':rem,'left':cursor,'right':product},{'op':'i64ToI32','id':narrow,'value':rem},{'op':'i32ToBigint','id':digit,'value':narrow},{'op':'mul','id':term,'left':digit,'right':weight},{'op':'add','id':next_acc,'left':acc,'right':term},{'op':'eq','id':finished,'left':q,'right':zero},{'op':'cfg','id':next_weight,'type':{'kind':'bigint'},'entry':entry,'args':[],'blocks':blocks}],
+        'next':[q,next_weight,next_acc]});return result
+
+
+def bigint_to_signed_width(region, ident, value, kind):
+    """Convert bigint's low 32/64 bits to a signed P integer."""
+    if kind not in ('i32','i64'): fail('INVALID_PROGRAM','signed conversion kind')
+    width=32 if kind=='i32' else 64;modulus,radix=(ident() for _ in range(2));region.extend([{'op':'const','id':modulus,'type':{'kind':'bigint'},'value':str(1<<width)},{'op':'const','id':radix,'type':{'kind':'bigint'},'value':'65536'}]);cursor=ident();region.append({'op':'mod','id':cursor,'left':value,'right':modulus});digits=[]
+    for _ in range(width//16):
+        digit,narrow,next_cursor=(ident() for _ in range(3));region.extend([{'op':'mod','id':digit,'left':cursor,'right':radix},{'op':'bigintToIndex','id':narrow,'value':digit},{'op':'floorDiv','id':next_cursor,'left':cursor,'right':radix}]);digits.append(narrow);cursor=next_cursor
+    zero,base=ident(),ident();region.extend([{'op':'const','id':zero,'type':{'kind':kind},'value':'0'},{'op':'const','id':base,'type':{'kind':kind},'value':'65536'}]);acc=zero
+    for digit in reversed(digits):
+        limb=digit
+        if kind=='i64': limb=ident();region.append({'op':'i32ToI64','id':limb,'value':digit})
+        product,out=ident(),ident();region.extend([{'op':'mul','id':product,'left':acc,'right':base},{'op':'add','id':out,'left':product,'right':limb}]);acc=out
+    return acc

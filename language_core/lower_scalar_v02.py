@@ -2,6 +2,7 @@
 import re
 import secrets
 from .codec import fail
+from .numeric_lower_v02 import signed_i64_to_bigint, bigint_to_signed_width
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, checked_shift_count, bigint_bit_binary, bigint_shift_dynamic, unsigned_shift_count
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -56,6 +57,16 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             return scope[node['name']]
         if k=='literal':
             out=ident();region.append({'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
+        if k=='castInteger':
+            value,kind=expression(node['value'],region,scope,depth+1)
+            if t not in ('i32','i64','u32','u64') or kind not in ('i32','i64','u32','u64'): fail('INVALID_PROGRAM','integer cast contract')
+            if kind==t: return value,t
+            if kind in ('i32','i64') and t in ('i32','i64'):
+                out=ident();region.append({'op':'i32ToI64' if kind=='i32' else 'i64ToI32','id':out,'value':value});return out,t
+            if kind=='i32': wide=ident();region.append({'op':'i32ToBigint','id':wide,'value':value});value=wide
+            elif kind=='i64': value=signed_i64_to_bigint(region,ident,value)
+            if t in ('u32','u64'): return unsigned_normalize(region,value,t),t
+            return bigint_to_signed_width(region,ident,value,t),t
         if k=='derefStruct':
             value,kind=expression(node['value'],region,scope,depth+1)
             if not t.startswith('struct:') or kind!='ptr:'+t: fail('INVALID_PROGRAM','Scalar struct dereference')
