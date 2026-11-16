@@ -32,7 +32,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         elif isinstance(item,list): pending.extend(item)
     if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','Lua JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
-    if not _project_dynamic: reject_dynamic_inputs(instructions)
+    if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Lua address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Lua array input ABI')
@@ -501,6 +501,11 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
            '  function h:array_store(a,i,v) self:check(a,i); self:log({"array_store",a.id,i}); a.values[i+1]=v end',
            '  return h end',
            'local function run(...)', '  local args={...}; local _heap=_new_heap()']
+    if global_manifest is None:
+        insert_at=next(i for i,x in enumerate(lines) if x=='local function run(...)')
+        tags=', '.join('['+text(k)+']='+text(repr(Type(k))) for k in ('bool','i32','f64','text','jsnull','jsundefined'))
+        helper=['local function _js_input(h,d) local k=h:js_kind(d); local v=d.value; if k=="jsnull" or k=="jsundefined" then if v~=nil then error("invalid dynamic input") end elseif k=="bool" then if type(v)~="boolean" then error("invalid dynamic input") end elseif k=="i32" then if math.type(v)~="integer" or v < -2147483648 or v > 2147483647 then error("invalid dynamic input") end elseif k=="f64" then if type(v)~="string" or #v~=8 then error("invalid dynamic input") end elseif k=="text" then if type(v)~="table" or #v>1000000 then error("invalid dynamic input") end; local copy={}; local n=0; for i,x in pairs(v) do if math.type(i)~="integer" or i<1 or i>#v or math.type(x)~="integer" or x<0 or x>65535 then error("invalid dynamic input") end; copy[i]=x; n=n+1 end; if n~=#v then error("invalid dynamic input") end; v=copy elseif k~="jsobject" and k~="jsfunction" and k~="jssymbol" then error("unsupported dynamic input") end; return {tag=d.tag,value=v} end', 'local function dynamicPrimitive(kind,value) local tags={'+tags+'}; local tag=tags[kind]; if not tag then error("unsupported dynamic kind") end; return _js_input(_new_heap(),{tag=tag,value=value}) end']
+        lines[insert_at:insert_at]=helper
     if has_bigint:
         lines.insert(0,'local _bint=require("bint")(32768)')
         at=next(i for i,x in enumerate(lines) if x.startswith('local function _new_heap()'))
@@ -551,6 +556,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         lines.append('  local _state=args['+str(len(inputs)+1)+']; if type(_state)~="table" or _state.contract~='+text(contract)+' or type(_state.heap)~="table" then error("invalid project state") end; _heap=_state.heap; local eventStart=#_heap.events')
     for i,op in enumerate(inputs):
         t=op['type'];arg='_in'+str(i);lines.append('  local '+arg+' = args['+str(i+1)+']')
+        if t.kind=='dynamic' and global_manifest is None:
+            lines.append('  '+arg+'=_js_input(_heap,'+arg+')');continue
         if t.kind=='dynamic' and _project_dynamic:
             lines.append('  _heap:js_kind('+arg+')');continue
         if t.kind=='ref':
@@ -592,7 +599,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     lines.append('  local ok,value=pcall(_execute)')
     if global_manifest is not None: lines.append('  _heap.callback_graph=previousGraph')
     if has_cfg_jump: lines.append('  if not ok and type(value)=="table" and value.tag==_returnTag then ok=true; value=value.value end')
-    lines.extend([ ('  if ok then if _heap.objects[value] or _heap.dictionaries[value] or _heap.arrays[value] or _heap:address_known(value) then value={owner=_heap,value=value} end; return {kind="return",value=value,events=_heap.events} end' if global_manifest is not None else '  if ok then return {kind="return",value=value,events=_heap.events} end'), '  if type(value)=="table" and value.kind then return {kind="throw",value=value.payload or value.kind,events=_heap.events} end', '  error(value,0)', 'end', 'return {run=run}'])
+    lines.extend([ ('  if ok then if _heap.objects[value] or _heap.dictionaries[value] or _heap.arrays[value] or _heap:address_known(value) then value={owner=_heap,value=value} end; return {kind="return",value=value,events=_heap.events} end' if global_manifest is not None else '  if ok then return {kind="return",value=value,events=_heap.events} end'), '  if type(value)=="table" and value.kind then return {kind="throw",value=value.payload or value.kind,events=_heap.events} end', '  error(value,0)', 'end', ('return {run=run,newDynamic=dynamicPrimitive}' if global_manifest is None else 'return {run=run}')])
     if global_manifest is not None:
         lines=[line.replace('events=_heap.events}', 'events={table.unpack(_heap.events,eventStart+1)}}') for line in lines]
         lines[-1]='return {run=run,newProject=newProject}'
