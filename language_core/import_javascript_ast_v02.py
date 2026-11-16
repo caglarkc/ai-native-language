@@ -148,12 +148,21 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         entry,left_big,right_check,both,mixed_left,mixed_right,numeric=(ident() for _ in range(7))
         a=ident();b=ident();bigbody=[{'op':'dynamicUnbox','id':a,'value':left,'type':{'kind':'bigint'}},{'op':'dynamicUnbox','id':b,'value':right,'type':{'kind':'bigint'}}]
         if operator in ('/','%'): value=trunc_bigint_divmod(bigbody,ident,a,b,remainder=operator=='%')
-        else: value=ident();bigbody.append({'op':'sub' if operator=='-' else 'mul','id':value,'left':a,'right':b})
+        else: value=ident();bigbody.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':value,'left':a,'right':b})
         bigout=ident();bigbody.append({'op':'dynamicBox','id':bigout,'value':value})
         lbody=[{'op':'throw','type':'javascript.TypeError'}]
         rbody=[{'op':'throw','type':'javascript.TypeError'}]
-        fa=ident();fb=ident();number=ident();numberout=ident();nbody=[{'op':'dynamicUnbox','id':fa,'value':left,'type':{'kind':'f64'}},{'op':'dynamicUnbox','id':fb,'value':right,'type':{'kind':'f64'}},{'op':{'-':'f64Sub','*':'f64Mul','/':'f64DivIEEE','%':'f64RemIEEE'}[operator],'id':number,'left':fa,'right':fb},{'op':'dynamicBox','id':numberout,'value':number}]
+        fa=ident();fb=ident();number=ident();numberout=ident();nbody=[{'op':'dynamicUnbox','id':fa,'value':left,'type':{'kind':'f64'}},{'op':'dynamicUnbox','id':fb,'value':right,'type':{'kind':'f64'}},{'op':{'+':'f64Add','-':'f64Sub','*':'f64Mul','/':'f64DivIEEE','%':'f64RemIEEE'}[operator],'id':number,'left':fa,'right':fb},{'op':'dynamicBox','id':numberout,'value':number}]
         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':lb,'trueTarget':left_big,'trueArgs':[],'falseTarget':right_check,'falseArgs':[]}},{'id':left_big,'params':[],'body':[],'term':{'kind':'branch','condition':rb,'trueTarget':both,'trueArgs':[],'falseTarget':mixed_left,'falseArgs':[]}},{'id':right_check,'params':[],'body':[],'term':{'kind':'branch','condition':rb,'trueTarget':mixed_right,'trueArgs':[],'falseTarget':numeric,'falseArgs':[]}},{'id':both,'params':[],'body':bigbody,'term':{'kind':'yield','value':bigout}},{'id':mixed_left,'params':[],'body':lbody,'term':{'kind':'yield','value':dummy}},{'id':mixed_right,'params':[],'body':rbody,'term':{'kind':'yield','value':dummy}},{'id':numeric,'params':[],'body':nbody,'term':{'kind':'yield','value':numberout}}]
+        blocks.sort(key=lambda block:block['id']);out=ident();region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out
+    def dynamic_addition(left,right,region):
+        first=ident();second=ident();lt=ident();rt=ident()
+        region.extend([{'op':'jsToPrimitive','id':first,'value':left},{'op':'jsToPrimitive','id':second,'value':right},{'op':'dynamicIs','id':lt,'value':first,'type':{'kind':'text','nullable':False}},{'op':'dynamicIs','id':rt,'value':second,'type':{'kind':'text','nullable':False}}])
+        entry=ident();right_check=ident();strings=ident();numbers=ident()
+        a=ident();b=ident();joined=ident();string_result=ident()
+        string_body=[{'op':'jsPrimitiveToString','id':a,'value':first},{'op':'jsPrimitiveToString','id':b,'value':second},{'op':'concat','id':joined,'left':a,'right':b},{'op':'dynamicBox','id':string_result,'value':joined}]
+        numeric_body=[];number_result=dynamic_numeric_arithmetic(first,second,'+',numeric_body)
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':lt,'trueTarget':strings,'trueArgs':[],'falseTarget':right_check,'falseArgs':[]}},{'id':right_check,'params':[],'body':[],'term':{'kind':'branch','condition':rt,'trueTarget':strings,'trueArgs':[],'falseTarget':numbers,'falseArgs':[]}},{'id':strings,'params':[],'body':string_body,'term':{'kind':'yield','value':string_result}},{'id':numbers,'params':[],'body':numeric_body,'term':{'kind':'yield','value':number_result}}]
         blocks.sort(key=lambda block:block['id']);out=ident();region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out
     def property_key_value(value,kind,region):
         if kind=='text': return value
@@ -752,6 +761,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if operator=='**': return bigint_power(region,ident,left,right,negative_error='javascript.RangeError'),'bigint'
                     if operator in ('/','%'): return trunc_bigint_divmod(region,ident,left,right,remainder=operator=='%'),'bigint'
                     out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,'bigint'
+                if numeric_coercion=='extended' and operator=='+' and (lt in ('dynamic','text','jsobject','symbol') or rt in ('dynamic','text','jsobject','symbol')):
+                    left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region)
+                    return dynamic_addition(left,right,region),'dynamic'
                 if numeric_coercion=='extended' and operator in ('-','*','/','%') and (lt in ('dynamic','text','jsobject','symbol') or rt in ('dynamic','text','jsobject','symbol')):
                     left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region)
                     return dynamic_numeric_arithmetic(left,right,operator,region),'dynamic'

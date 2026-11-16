@@ -895,6 +895,43 @@ class Heap:
             except OverflowError: return float('inf')
         if re.fullmatch(r'[+-]?(?:Infinity|(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))',text): return float(text)
         return float('nan')
+    def js_to_primitive(self, value):
+        """Bounded ordinary ToPrimitive with default hint and original receiver."""
+        kind,raw=self._js_value(value)
+        if kind not in ('jsobject','jsfunction'): return value
+        obj=self._js_function_own_backing(value) if kind=='jsfunction' else raw
+        exotic=self.js_object_get_property_receiver(obj,self.js_symbol_well_known('toPrimitive'),value)
+        exotic_kind,_=self._js_value(exotic)
+        if exotic_kind not in ('jsundefined','jsnull'):
+            if exotic_kind!='jsfunction': raise VMThrow('javascript.TypeError')
+            result=self.js_call(exotic,value,[DynamicValue(Type('text'),Text.from_string('default'))])
+            if self._js_value(result)[0] in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            return result
+        for name in ('valueOf','toString'):
+            method=self.js_object_get_property_receiver(obj,DynamicValue(Type('text'),Text.from_string(name)),value)
+            if self._js_value(method)[0]!='jsfunction': continue
+            result=self.js_call(method,value,[])
+            if self._js_value(result)[0] not in ('jsobject','jsfunction'): return result
+        raise VMThrow('javascript.TypeError')
+
+    def js_primitive_to_string(self, value):
+        kind,raw=self._js_value(value)
+        if kind=='text': return raw
+        if kind=='jssymbol': raise VMThrow('javascript.TypeError')
+        if kind=='jsundefined': result='undefined'
+        elif kind=='jsnull': result='null'
+        elif kind=='bool': result='true' if raw else 'false'
+        elif kind in ('i32','bigint'): result=str(raw)
+        elif kind=='f64':
+            n=raw.to_float()
+            if math.isnan(n): result='NaN'
+            elif math.isinf(n): result='-Infinity' if n<0 else 'Infinity'
+            elif n==0: result='0'
+            elif n.is_integer() and abs(n)<=1000000000000000: result=str(int(n))
+            else: fail('UNSUPPORTED_FEATURE','JavaScript Number string formatting')
+        else: fail('INVALID_PROGRAM','JavaScript primitive string operand')
+        return Text.from_string(result)
+
     def js_to_number(self, value):
         """Experimental ToNumber; BigInt numeric operators remain unsupported."""
         kind,raw=self._js_value(value)
