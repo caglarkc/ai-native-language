@@ -1,9 +1,9 @@
 """Closed JavaScript script importer with realm-backed top-level var bindings.
 
 The host must configure a realm before project initializers.  The accepted
-profile has function declarations and var declarations with literal initializers;
-function globals are static entry points and their object properties are not
-modeled.  Other top-level statements and dynamic initialization are rejected.
+profile supports bounded declarations, initialization and control flow; function
+globals are static entry points and their object properties are not modeled.
+Mutable intrinsic bindings and unsupported dynamic behavior are rejected.
 """
 import copy
 import hashlib
@@ -110,6 +110,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 prop=x.get('property',{});name=prop.get('name') if not x.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                 if not isinstance(name,str) or name not in names | {'undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript script global observation')
                 pending.extend(value for key,value in x.items() if key!='object');continue
+            if x.get('type')=='Identifier' and x.get('name') in ('Object','Symbol','Reflect'): fail('UNSUPPORTED_FEATURE','JavaScript script mutable intrinsic binding')
             if x.get('type')=='Identifier' and x.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript script global object escape')
             pending.extend(x.values())
         elif isinstance(x,list): pending.extend(x)
@@ -172,6 +173,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                         if not isinstance(key,str) or key not in names | {'undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
                         pending.extend(value for key,value in item.items() if key!='object');continue
+                    if item.get('type')=='Identifier' and item.get('name') in ('Object','Symbol','Reflect'): fail('UNSUPPORTED_FEATURE','JavaScript script initializer mutable intrinsic binding')
                     if item.get('type')=='Identifier' and item.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript script initializer global object escape')
                     pending.extend(item.values())
                 elif isinstance(item,list): pending.extend(item)
