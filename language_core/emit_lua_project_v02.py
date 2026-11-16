@@ -15,6 +15,7 @@ def emit_lua_project(collection):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={}
     for module in collection['modules']:
         for entry in module['exports']:
@@ -98,6 +99,10 @@ def emit_lua_project(collection):
         entry=names[step['module']+'::'+step['name']].removeprefix('run_')
         startup.append('local r=_entry_'+entry+'.run(p); if r.kind~="return" then if type(r.value)=="table" then error({kind=r.value.type,payload=r.value},0) else error({kind=r.value},0) end end;')
     first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function(realmSetup) local p=_entry_'+first+'.newProject({'+', '.join(values)+'}); _js_host_states[p]={heap=p.heap,handles=setmetatable({}, {__mode="k"}),count=0}; if realmSetup~=nil then if type(realmSetup)~="function" then error("invalid realm setup") end; realmSetup(p) end; '+ ' '.join(startup)+' return p end','newJSSymbol=newJSSymbol','jsIteratorSymbol=jsIteratorSymbol','newJSObject=newJSObject','configureJSGlobalThis=configureJSGlobalThis','bootstrapJSGlobalThis=bootstrapJSGlobalThis','jsBool=jsBool','jsText=jsText','jsGetProperty=jsGetProperty','jsHasProperty=jsHasProperty','jsSetProperty=jsSetProperty','jsDeleteProperty=jsDeleteProperty','jsReadBool=jsReadBool','jsWriteGlobal=jsWriteGlobal','jsReadGlobal=jsReadGlobal','newArray=newArray','arrayItems=arrayItems','arrayAddress=arrayAddress','fieldAddress=fieldAddress','addressRead=addressRead','addressWrite=addressWrite','addressAdvance=addressAdvance','invalidateAddress=invalidateAddress','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
+    if guard_lifecycle:
+        fields[0]=fields[0].replace('count=0}; if realmSetup~=nil', 'count=0,lifecycle=1}; local ok,failure=pcall(function() if realmSetup~=nil',1).replace(' return p end',' end); local record=_js_host_state(p); if not ok then record.lifecycle=2; error(failure,0) end; record.lifecycle=0; return p end',1)
     for key,public in names.items():
-        if key not in internal_entries: fields.append(public+'=_entry_'+public.removeprefix('run_')+'.run')
+        if key not in internal_entries:
+            target='_entry_'+public.removeprefix('run_')+'.run'
+            fields.append(public+'=function(...) local p=select(select("#",...),...); if _js_host_state(p).lifecycle~=0 then error("CONFLICT: project initialization unavailable") end; return '+target+'(...) end' if guard_lifecycle else public+'='+target)
     return {'source':'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(fields)+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

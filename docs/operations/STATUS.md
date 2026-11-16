@@ -2801,3 +2801,5 @@ Java and Go emitted projects now block public calls during realm setup and after
 Dart and Swift generated projects now block public calls during realm setup and after failed initialization when all initializer entries are internal; projects with public initializer entries retain the earlier lifecycle. Dart/Swift early-call, failure and successful script startup smokes passed. Other target lifecycle guards remain open.
 
 Ruby and PHP generated projects now block public calls during realm setup and after failed initialization when all initializer entries are internal. Ruby early-call, failure and successful script startup smoke passed; PHP source generation only was checked. Projects with public initializers retain the earlier lifecycle; other targets remain open.
+
+Lua and R emitted module APIs now guard public calls during realm setup and after failed initialization when all initializer entries are internal; returned closures check project state and internal startup remains private. Source generation and Python syntax checks passed; Lua/R runtime behavior remains unverified. Projects with public initializer entries retain the earlier lifecycle.

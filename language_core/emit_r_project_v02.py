@@ -15,6 +15,7 @@ def emit_r_project(collection):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={}
     for module in collection['modules']:
         for entry in module['exports']:
@@ -106,6 +107,10 @@ def emit_r_project(collection):
       'jsReadBool=function(p,value) '+host+'(p,"readBool",list(value))',
       'jsReadGlobal=function(p,name) '+host+'(p,"readGlobal",list(name))',
       'jsWriteGlobal=function(p,name,value) '+host+'(p,"writeGlobal",list(name,value))'])
+    if guard_lifecycle:
+        fields[0]=fields[0].replace('; if(!is.null(realmSetup))', '; p$initialization_state <- 1L; tryCatch({ if(!is.null(realmSetup))',1).replace('p }', 'p$initialization_state <- 0L; p },error=function(e) { p$initialization_state <- 2L; stop(e) }) }',1)
     for key,public in names.items():
-        if key not in internal_entries: fields.append(public+'=.entry_'+public.removeprefix('run_')+'$run')
+        if key not in internal_entries:
+            target='.entry_'+public.removeprefix('run_')+'$run'
+            fields.append(public+'=function(...) { a <- list(...); p <- if(!is.null(names(a)) && ".project" %in% names(a)) a[[".project"]] else a[[length(a)]]; if(!is.environment(p) || !identical(p$initialization_state,0L)) stop("CONFLICT: project initialization unavailable"); '+target+'(...) }' if guard_lifecycle else public+'='+target)
     return {'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
