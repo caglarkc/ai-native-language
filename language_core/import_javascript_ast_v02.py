@@ -616,7 +616,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if item.get('type')!='Property' or item.get('computed') or item.get('kind')!='init' or name not in ('get','set','value','writable','enumerable','configurable') or name in fields: fail('UNSUPPORTED_FEATURE','JavaScript descriptor fields')
                     fields[name]=item.get('value',{})
                 if 'value' in fields or 'writable' in fields or not any(name in fields for name in ('get','set')):
-                    if 'value' not in fields and 'writable' not in fields: fail('UNSUPPORTED_FEATURE','JavaScript generic descriptor')
+                    if 'value' not in fields and 'writable' not in fields:
+                        flags={}
+                        for flag in ('enumerable','configurable'):
+                            node_flag=fields.get(flag)
+                            if node_flag is None: flags[flag]=None
+                            elif node_flag.get('type')=='Literal' and type(node_flag.get('value')) is bool: flags[flag]=node_flag['value']
+                            else: fail('UNSUPPORTED_FEATURE','JavaScript generic descriptor flag')
+                        if not property_key: key=dynamic_value(key,'text',region)
+                        region.append({'op':'jsObjectUpdateGenericDescriptor','object':target,'key':key,**flags});return target,'jsobject'
                     if any(name in fields for name in ('get','set')): fail('UNSUPPORTED_FEATURE','JavaScript mixed descriptor fields')
                     flags={}
                     for flag in ('writable','enumerable','configurable'):

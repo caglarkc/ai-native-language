@@ -932,6 +932,28 @@ class Heap:
         replacement=JSForwardAccessor(target if mode=='get' else descriptor.getter,target if mode=='set' else descriptor.setter)
         if iterator: obj['iterator_symbol']=replacement
         else: obj['symbol_properties'][raw]=replacement
+    def js_object_update_generic_descriptor(self,ref,key,enumerable,configurable):
+        if any(x is not None and type(x) is not bool for x in (enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript generic descriptor')
+        kind,raw=self._js_property_key_value(key);obj=self._js_object(ref)
+        if kind=='text':
+            self._js_check_wrapper_key_mutation(obj,raw);k=raw.units;old=obj['properties'].get(k)
+            if isinstance(old,(JSBuiltinPlaceholder,JSProtoAccessor)): fail('UNSUPPORTED_FEATURE','intrinsic descriptor update')
+            if old is None:
+                return self.js_object_define_data_descriptor(ref,raw,DynamicValue(Type('jsundefined'),None),False,False if enumerable is None else enumerable,False if configurable is None else configurable)
+            attrs=obj['data_descriptors'].get(k,(True,k not in obj['non_enumerable'],True))
+            e=attrs[1] if enumerable is None else enumerable;c=attrs[2] if configurable is None else configurable
+            if not attrs[2] and (c or e!=attrs[1]): raise VMThrow('javascript.TypeError')
+            self._log(('js_property_define',ref.object_id,k));obj['data_descriptors'][k]=(attrs[0],e,c)
+            if e: obj['non_enumerable'].discard(k)
+            else: obj['non_enumerable'].add(k)
+            return
+        self._js_reject_wrapper_mutation(obj);iterator=raw==self._js_symbol_iterator
+        old=obj['iterator_symbol'] if iterator else obj['symbol_properties'].get(raw)
+        if old is None:
+            return self.js_object_update_property_data_descriptor(ref,key,DynamicValue(Type('jsundefined'),None),True,False,False if enumerable is None else enumerable,False if configurable is None else configurable)
+        attrs=obj['symbol_descriptors'].get(raw,(True,True,True));e=attrs[1] if enumerable is None else enumerable;c=attrs[2] if configurable is None else configurable
+        if not attrs[2] and (c or e!=attrs[1]): raise VMThrow('javascript.TypeError')
+        self._log(('js_symbol_define',ref.object_id,raw.symbol_id));obj['symbol_descriptors'][raw]=(attrs[0],e,c)
     def js_object_update_property_data_descriptor(self,ref,key,value,has_value,writable,enumerable,configurable):
         kind,raw=self._js_property_key_value(key)
         if kind=='text': return self.js_object_update_data_descriptor(ref,raw,value,has_value,writable,enumerable,configurable)
