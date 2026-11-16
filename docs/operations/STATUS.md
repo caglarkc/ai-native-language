@@ -3580,3 +3580,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift switch source lowering additionally accepts compiler-resolved Bool literal patterns. A Bool/default example passed in P. Exhaustive true/false switches without a default can still be rejected by the structural return check; native target parity remains unverified.
 
 - Go expression switch additionally accepts byte-string selectors under the explicit byte-string source profile; equality uses the P byte-string value. One ASCII match and one non-UTF-8 mismatch passed in P. Native Go and cross-target byte-string switch parity remain unverified.
+
+- Javac-resolved Java string switch now compares UTF-16 text contents and explicitly checks the selector for null even when no case matches. Literal string cases are supported; other constant expressions and switch forms remain restricted. Basic P checks covered a match and null-pointer throw using the existing JDK 17; other targets remain unverified.

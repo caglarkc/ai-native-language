@@ -413,7 +413,7 @@ class Extract {
       return "{\"kind\":\"label\",\"label\":"+q(labeled.getLabel().toString())+",\"loop\":"+(body instanceof WhileLoopTree || body instanceof DoWhileLoopTree || body instanceof ForLoopTree)+",\"body\":"+cfgStatement(new TreePath(path,body),returns,depth+1)+"}";
     }
     if(t instanceof SwitchTree sw) {
-      TreePath selector=new TreePath(path,sw.getExpression());if(!type(selector).equals("int")) throw new IllegalArgumentException("CFG switch selector type");
+      TreePath selector=new TreePath(path,sw.getExpression());String selectorType=type(selector);if(!selectorType.equals("int") && !selectorType.equals("java.lang.String")) throw new IllegalArgumentException("CFG switch selector type");
       StringJoiner cases=new StringJoiner(",","[","]");
       for(CaseTree branch:sw.getCases()) {
         if(branch.getCaseKind()!=CaseTree.CaseKind.STATEMENT || branch.getStatements()==null) throw new IllegalArgumentException("CFG switch rule");
@@ -424,7 +424,7 @@ class Extract {
         String body="{\"kind\":\"sequence\",\"items\":"+statements+"}";List<? extends ExpressionTree> labels=branch.getExpressions();
         if(labels.isEmpty()) cases.add("{\"test\":null,\"body\":"+body+"}");
         else for(int i=0;i<labels.size();i++) {
-          TreePath lp=new TreePath(bp,labels.get(i));if(!type(lp).equals("int")) throw new IllegalArgumentException("CFG switch case type");
+          TreePath lp=new TreePath(bp,labels.get(i));if(!type(lp).equals(selectorType) || selectorType.equals("java.lang.String") && !(labels.get(i) instanceof LiteralTree)) throw new IllegalArgumentException("CFG switch case type");
           cases.add("{\"test\":"+expression(lp,0)+",\"body\":"+(i+1==labels.size()?body:"{\"kind\":\"sequence\",\"items\":[]}")+"}");
         }
       }

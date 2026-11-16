@@ -405,7 +405,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 if kind=='switch':
                     name='@switch_'+ident();selector=node['selector'];cases=[]
                     for case in node['cases']:
-                        test=case['test'];condition=None if test is None else {'kind':'binary','type':'boolean','op':'eq','left':{'kind':'parameter','name':name,'type':selector['type']},'right':test}
+                        test=case['test'];left={'kind':'parameter','name':name,'type':selector['type']}
+                        condition=None if test is None else {'kind':'textEquals','type':'boolean','left':left,'right':test} if selector['type']=='java.lang.String' else {'kind':'binary','type':'boolean','op':'eq','left':left,'right':test}
                         cases.append({'condition':condition,'body':cfg_record(case['body'],depth+1)})
                     return {'kind':'sequence','items':[{'kind':'local','synthetic':'switchInit','name':name,'source':selector},{'kind':'switch','cases':cases,'dropNames':[name]}]}
                 if kind=='if': return {'kind':'if','condition':node['condition'],'then':cfg_record(node['then'],depth+1),'else':cfg_record(node['else'],depth+1)}
@@ -427,7 +428,9 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             def cfg_leaf(node,local,depth):
                 source=node['source']
                 if node.get('synthetic')=='switchInit':
-                    region=[];value,t=expression(source,region,local,depth);local[node['name']]=(value,t);return region
+                    region=[];value,t=expression(source,region,local,depth)
+                    if t=='text': checked=ident();region.append({'op':'length','id':checked,'text':value})
+                    local[node['name']]=(value,t);return region
                 if source['kind']=='assign':
                     name=source['name']
                     if name not in local: fail('UNRESOLVED_BINDING','Java CFG local assignment')
