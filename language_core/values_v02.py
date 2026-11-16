@@ -498,7 +498,7 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
-        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf'):
+        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.defineProperty'):
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined
             target_kind,target_ref=self._js_value(target)
             function_target=target_kind=='jsfunction'
@@ -517,6 +517,16 @@ class Heap:
                     return DynamicValue(Type('bool'),False)
                 return DynamicValue(Type('bool'),True)
             key=self.js_to_property_key_value(args[1] if len(args)>1 else undefined)
+            if name=='global.Reflect.defineProperty':
+                descriptor=args[2] if len(args)>2 else undefined;kind,raw=self._js_value(descriptor)
+                if kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function descriptor object')
+                if kind!='jsobject': raise VMThrow('javascript.TypeError')
+                fields=self.js_object_descriptor_fields(raw)
+                try: self.js_object_apply_descriptor(target_ref,key,fields)
+                except VMThrow as error:
+                    if error.type_name!='javascript.TypeError': raise
+                    return DynamicValue(Type('bool'),False)
+                return DynamicValue(Type('bool'),True)
             if function_target and name in ('global.Reflect.get','global.Reflect.has','global.Reflect.set') and not self.js_object_has_property(target_ref,key,own=True): fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype lookup')
             if name=='global.Reflect.has': return DynamicValue(Type('bool'),self.js_object_has_property(target_ref,key))
             if name=='global.Reflect.deleteProperty': return DynamicValue(Type('bool'),self.js_object_delete_property(target_ref,key))
@@ -1091,15 +1101,17 @@ class Heap:
         replacement=JSForwardAccessor(target if mode=='get' else descriptor.getter,target if mode=='set' else descriptor.setter)
         if iterator: obj['iterator_symbol']=replacement
         else: obj['symbol_properties'][raw]=replacement
-    def js_object_define_from_descriptor(self,ref,key,descriptor):
-        self._js_object(ref);self._js_property_key_value(key);self._js_object(descriptor)
-        fields={}
+    def js_object_descriptor_fields(self,descriptor):
+        self._js_object(descriptor);fields={}
         for name in ('enumerable','configurable','value','writable','get','set'):
             text=Text.from_string(name)
             if self.js_object_has(descriptor,text):
                 value=self.js_object_get(descriptor,text)
                 fields[name]=self.js_function_accessor(value) if name in ('get','set') else self.js_truthy(value) if name in ('enumerable','configurable','writable') else value
         if ('get' in fields or 'set' in fields) and ('value' in fields or 'writable' in fields): raise VMThrow('javascript.TypeError')
+        return fields
+    def js_object_apply_descriptor(self,ref,key,fields):
+        self._js_object(ref);self._js_property_key_value(key)
         enumerable=fields.get('enumerable');configurable=fields.get('configurable')
         if 'get' in fields or 'set' in fields:
             kwargs={name:fields[source] for name,source in (('getter','get'),('setter','set')) if source in fields}
@@ -1108,6 +1120,9 @@ class Heap:
             value=fields.get('value',DynamicValue(Type('jsundefined'),None))
             self.js_object_update_property_data_descriptor(ref,key,value,'value' in fields,fields.get('writable'),enumerable,configurable)
         else: self.js_object_update_generic_descriptor(ref,key,enumerable,configurable)
+    def js_object_define_from_descriptor(self,ref,key,descriptor):
+        self._js_object(ref);self._js_property_key_value(key)
+        self.js_object_apply_descriptor(ref,key,self.js_object_descriptor_fields(descriptor))
     def js_function_accessor(self,value):
         kind,ref=self._js_value(value)
         if kind=='jsundefined': return None
