@@ -3382,3 +3382,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift, Kotlin, C#, PHP, Lua, R ve Rust hedeflerinde primitive Symbol.iterator receiver okuması prototype zincirine ilerler. Swift `[...false]` temel kontrolünde javascript.TypeError verdi; diğer altı hedef yalnız kaynak üretimi düzeyinde, derleme/çalıştırma ve iterator kapanışı doğrulanmadı.
 
 - C/C++ primitive Symbol.iterator receiver lookup prototype zincirine bağlandı; `[...false]` temel C ve C++ çalıştırmasında javascript.TypeError verdi, AMD64 kaynak üretimi kontrol edildi. IteratorClose, getter etkileri ve kapsamlı hedef doğrulaması açık.
+
+- C/C++ ortak proje dinamik girişleri proje/nesil siciline bağlı JSHostHandle üzerinden çözülür; `projectJSResult` aynı heap dinamik sonucunu opaque handle yapar. Temel C/C++ script çalışmasında nesne kimliği korundu ve yabancı proje girdisi INVALID_INPUT verdi. Genel dinamik aggregate ABI, AMD64 proje yolu ve kapsamlı ömür/hata doğrulaması açık; mevcut Result iç gösterimi hâlen ham değer içerir ve hostlar güvenli dönüşüm yardımcısını kullanmalıdır.

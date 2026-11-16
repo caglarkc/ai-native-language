@@ -23,7 +23,7 @@ def emit_c_project(collection,*,cpp=False):
     while pending:
         node=pending.pop()
         if isinstance(node,dict):
-            if isinstance(node.get('op'),str) and node['op'].startswith('js'): shared_js=True
+            if isinstance(node.get('op'),str) and (node['op'].startswith('js') or node['op']=='input' and node.get('type',{}).get('kind')=='dynamic'): shared_js=True
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)
     for module in collection['modules']:
@@ -34,7 +34,7 @@ def emit_c_project(collection,*,cpp=False):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','C emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -170,6 +170,7 @@ static bool _jsHostStore(JSHostProject *p,Dynamic *value,JSHostHandle *out) { if
           link+'bool projectJSHas(uint64_t id,JSHostHandle object,JSHostHandle key,bool own,bool *out) { JSHostProject *p=_jsHostProject(id); Dynamic *o=_jsHostResolve(p,object), *k=_jsHostResolve(p,key); if(!p || !o || !k || !out) return false; Context *c=&p->project->ctx; c->error=NULL; c->exception=NULL; if(_js_kind(c,o)!=3) return false; bool value=_js_object_has_property(c,o->value.data.j,k,own); if(c->error) return false; *out=value; return true; }',
           link+'bool projectJSSet(uint64_t id,JSHostHandle object,JSHostHandle key,JSHostHandle value,bool define) { JSHostProject *p=_jsHostProject(id); Dynamic *o=_jsHostResolve(p,object), *k=_jsHostResolve(p,key), *v=_jsHostResolve(p,value); if(!p || !o || !k || !v) return false; Context *c=&p->project->ctx; c->error=NULL; c->exception=NULL; if(_js_kind(c,o)!=3) return false; _js_object_set_property(c,o->value.data.j,k,v,define); return !c->error; }',
           link+'bool projectJSDelete(uint64_t id,JSHostHandle object,JSHostHandle key,bool *out) { JSHostProject *p=_jsHostProject(id); Dynamic *o=_jsHostResolve(p,object), *k=_jsHostResolve(p,key); if(!p || !o || !k || !out) return false; Context *c=&p->project->ctx; c->error=NULL; c->exception=NULL; if(_js_kind(c,o)!=3) return false; bool value=_js_object_delete_property(c,o->value.data.j,k); if(c->error) return false; *out=value; return true; }',
+          link+'bool projectJSResult(uint64_t id,Result result,JSHostHandle *out) { JSHostProject *p=_jsHostProject(id); if(!p || !out || result.error || result.value.tag!=11 || !result.value.data.y) return false; Dynamic *d=p->project->ctx.dynamics; while(d && d!=result.value.data.y) d=d->next; return d && _jsHostStore(p,d,out); }',
           link+'bool projectJSReadBool(uint64_t id,JSHostHandle value,bool *out) { JSHostProject *p=_jsHostProject(id); Dynamic *v=_jsHostResolve(p,value); if(!p || !v || !out) return false; Context *c=&p->project->ctx; c->error=NULL; c->exception=NULL; if(_js_kind(c,v)!=4) return false; *out=v->value.data.b; return true; }'])
     realm_body=('  if(!failure) return NULL; memset(failure,0,sizeof *failure);\n')+('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n  if(!p) return NULL;\n  if(setup && !setup(p,user)) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; *failure=bad; project_release(p); return NULL; }\n'+'\n'.join(startup)+'\n  return p;'
     if guard_lifecycle: realm_body=realm_body.replace('  if(!p) return NULL;\n','  if(!p) return NULL; p->ctx.initialization_state=1;\n',1).replace('  return p;','  p->ctx.initialization_state=0; return p;',1)

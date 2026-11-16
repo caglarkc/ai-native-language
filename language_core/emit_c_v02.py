@@ -11,7 +11,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None):
+def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None, _project_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None or type(_shared_js) is not bool: fail('INVALID_FORMAT','C emission options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -37,7 +37,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','C JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
-    reject_dynamic_inputs(instructions)
+    if not _project_dynamic: reject_dynamic_inputs(instructions)
     encoded_program=json.dumps(program,sort_keys=True)
     if any('\"'+op+'\"' in encoded_program for op in ('jsPrimitiveGet','jsToObject','jsSymbolNew','jsSymbolIterator','jsToPropertyKeyValue','jsObjectGetSymbol','jsObjectHasSymbol','jsObjectHasOwnSymbol','jsObjectDeleteSymbol','jsObjectSetSymbol','jsObjectDefineSymbolData','jsObjectDefineCallableSymbolAccessor','jsObjectGetProperty','jsObjectHasProperty','jsObjectHasOwnProperty','jsObjectDeleteProperty','jsObjectSetProperty','jsObjectDefinePropertyData','jsObjectDefineCallablePropertyAccessor','jsObjectSymbolKeys','jsObjectDefineReceiverAccessor','jsObjectGetReceiver','jsObjectSetReceiver','jsPrimitiveGetReceiver','jsPrimitiveSetReceiver','jsObjectGetPropertyReceiver','jsObjectSetPropertyReceiver','jsObjectDefineReceiverPropertyAccessor','jsObjectDefineDataDescriptor','jsObjectUpdateDataDescriptor','jsObjectUpdateGenericDescriptor','jsObjectUpdateAccessorDescriptor','jsObjectUpdateAccessorValueDescriptor','jsObjectDefineFromDescriptor','jsFunctionNewReceiver','jsSymbolWellKnown','jsPrimitivePrototype','jsGlobalObject','jsIntrinsicCallable','jsFunctionNewObject','jsFunctionOwnGet','jsFunctionOwnHas','jsFunctionOwnDelete','jsFunctionOwnSet','jsFunctionOwnDefineData','jsFunctionOwnUpdateAccessor','jsObjectPropertyIsEnumerable','jsObjectUpdatePropertyDataDescriptor')) and '"try"' in encoded_program: fail('UNSUPPORTED_FEATURE','primitive property runtime errors inside try')
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
@@ -800,11 +800,14 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(frame(fn['body']));lines.extend(lower(fn['body'],scope,'  ',required=True,returns=fn['returns']));lines.append('  abort();');lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('static Value _execute(Context *_ctx'+''.join(', '+a for a in args)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(frame(instructions));lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('  abort();');lines.append('}')
+    if _project_dynamic:
+        args=[('JSHostHandle '+v(op['id'])) if op['type'].kind=='dynamic' else typename(op['type'])+' '+v(op['id']) for op in inputs]
+        values=', '.join(('_checked_'+v(op['id'])) if op['type'].kind=='dynamic' else v(op['id']) for op in inputs)
     if global_manifest is not None: args+=['Project *project']
     if effect_manifest is not None: args+=['const EffectBinding *effectBindings','size_t effectCount']
     if cpp: lines.append('extern "C" {')
     lines.append('Result run('+(', '.join(args) if args else 'void')+') {')
-    if global_manifest is not None: lines.append('  if(!project || project->ctx.project!=project) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; return bad; } Context *ctxp=&project->ctx; ctxp->js_realm_used=true; ctxp->error=NULL; ctxp->exception=NULL; size_t eventStart=ctxp->event_count;')
+    if global_manifest is not None: lines.append('  if(!project || project->ctx.project!=project) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; return bad; } Context *ctxp=&project->ctx; ctxp->error=NULL; ctxp->exception=NULL; size_t eventStart=ctxp->event_count;')
     else: lines.append('  Context ctx = {0};')
     for op in inputs:
         if op['type'].kind=='ref':
@@ -822,6 +825,11 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         if op['type'].kind=='address':
             arg=v(op['id']);tag={'bool':1,'i32':2,'i64':3}[op['type'].element.kind]
             lines.append('  '+('if ('+arg+') ' if op['type'].nullable else '')+'{ Addr *owned=ctxp->addresses; while(owned && owned!='+arg+') owned=owned->next; if(!owned || owned->tag!='+str(tag)+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
+    if _project_dynamic:
+        for op in inputs:
+            if op['type'].kind=='dynamic':
+                arg=v(op['id']);lines.append('  JSHostProject *_host_'+arg+'=_jsHostProject('+arg+'.project); Dynamic *_checked_'+arg+'=_jsHostResolve(_host_'+arg+','+arg+'); if(!_host_'+arg+' || _host_'+arg+'->project!=project || !_checked_'+arg+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; }')
+    if global_manifest is not None: lines.append('  ctxp->js_realm_used=true;')
     if effect_manifest is not None:
         lines.append('  if (!_validate_effects(effectBindings,effectCount)) { Result bad={"INVALID_EFFECT_BINDING", _zero(), NULL, 0, NULL}; return bad; }')
         lines.append('  '+('ctxp->effects=effectBindings; ctxp->effect_count=effectCount;' if global_manifest is not None else 'ctx.effects=effectBindings; ctx.effect_count=effectCount;'))
