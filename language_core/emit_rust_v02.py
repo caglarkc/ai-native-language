@@ -912,6 +912,22 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         mapped_patch('fn js_object_update_accessor_descriptor(', 'o.properties.insert(k.clone(),next.clone());', 'o.arguments_map.remove(&k); o.properties.insert(k.clone(),next.clone());')
         for name in ('fn js_object_define_forward_accessor(', 'fn js_object_define_callable_accessor('):
             mapped_patch(name,'obj.properties.insert(key.as_ref().clone(),next);','obj.arguments_map.remove(key.as_ref()); obj.properties.insert(key.as_ref().clone(),next);')
+    for i,line in enumerate(lines):
+        if 'fn js_intrinsic_callable(&mut self' in line:
+            line=line.replace('name!="Object" && name!="Symbol"', 'name!="Object" && name!="Symbol" && name!="Object.defineProperty"')
+        if 'fn js_function_own_backing(&self' in line:
+            line=line.replace('["global.Date","Function.prototype.call"', '["global.Date","global.Object","global.Object.defineProperty","Function.prototype.call"')
+        if 'fn js_ensure_function_backing(&mut self' in line:
+            line=line.replace('"global.Date.parse"=>"parse"', '"global.Object"=>"Object", "global.Object.defineProperty"=>"defineProperty", "global.Date.parse"=>"parse"')
+            line=line.replace('"global.Date.parse"=>1', '"global.Object"=>1,"global.Object.defineProperty"=>3,"global.Date.parse"=>1')
+            marker='if name=="ThrowTypeError" { self.js_objects.get_mut(&id).ok_or("INVALID_INPUT")?.non_extensible=true; }'
+            setup='if name=="global.Object" { let root=self.js_object_default_prototype()?; let prototype=Rc::new(Dynamic{tag:'+rust_string(repr(Type('jsobject')))+',value:Value::JSObject(root)}); self.js_object_define_data_descriptor(id,&Some(Rc::new("prototype".encode_utf16().collect())),prototype,false,false,false)?; let define=self.js_intrinsic_callable("Object.defineProperty")?; self.js_object_define_data_descriptor(id,&Some(Rc::new("defineProperty".encode_utf16().collect())),define,true,false,true)?; } '
+            line=line.replace(marker,setup+marker,1)
+        if 'fn _js_call_builtin(heap:' in line:
+            marker='if name=="global.Reflect.apply"'
+            setup='if name=="global.Object.defineProperty" { let method={heap.borrow_mut().js_intrinsic_callable("Reflect.defineProperty")?}; let missing=Rc::new(Dynamic{tag:'+rust_string(repr(Type('jsundefined')))+',value:Value::JSUndefined}); let result=_js_call_builtin(heap,&method,&missing,args.clone())?; if !matches!(&result.value,Value::Bool(true)) { return Err("javascript.TypeError".into()) } return Ok(args[0].clone()); } '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     if has_exception:
         at=next(i for i,x in enumerate(lines) if x.startswith('use std::rc::Rc;'))+2
         lines[at:at]=[
