@@ -7,7 +7,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
+def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -21,7 +21,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
-    reject_dynamic_inputs(instructions)
+    if not _project_dynamic: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','PHP address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','PHP array input ABI')
@@ -518,7 +518,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     lines.append('function run('+', '.join(run_args)+') {')
     for i,op in enumerate(inputs):
         t=op['type'];check(t);a=args[i]
-        if t.kind in ('ref','dict','array','address'): continue
+        if t.kind in ('ref','dict','array','address','dynamic'): continue
         if t.kind in ('text','unicode','bytes'):
             upper='65535' if t.kind=='text' else '255' if t.kind=='bytes' else '1114111';condition='!is_array('+a+') || !array_is_list('+a+') || count('+a+')>1000000'
             if t.nullable: condition=a+' !== null && ('+condition+')'
@@ -533,7 +533,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         else:
             bits=int(t.kind[1:]);condition='!('+a+' instanceof GMP) || gmp_cmp('+a+", gmp_init('"+str(-(1<<(bits-1)))+"',10))<0 || gmp_cmp("+a+", gmp_init('"+str(1<<(bits-1))+"',10))>=0"
         lines.append('  if ('+condition+') throw new InvalidArgumentException("invalid input");')
-    if global_manifest is not None: lines.append('  if(!($project instanceof Project) || $project->contract!=='+text(contract)+') throw new InvalidArgumentException("invalid project"); $_heap=$project->heap; $_heap->jsRealmUsed=true; $eventStart=count($_heap->events);')
+    if global_manifest is not None: lines.append('  if(!($project instanceof Project) || $project->contract!=='+text(contract)+') throw new InvalidArgumentException("invalid project"); $_heap=$project->heap; $eventStart=count($_heap->events);')
     else: lines.append('  $_heap=new Heap();')
     for i,op in enumerate(inputs):
         t=op['type'];arg=args[i]
@@ -548,6 +548,10 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     for i,op in enumerate(inputs):
         if op['type'].kind=='address':
             arg=args[i];lines.append(('  if('+arg+'!==null) { ' if op['type'].nullable else '  ')+ 'if(!('+arg+' instanceof AddressHandle) || '+arg+'->owner!==$_heap || !$_heap->addressIs('+arg+'->value,'+text(op['type'].element.kind)+')) throw new InvalidArgumentException("invalid address handle"); '+arg+'='+arg+'->value;'+(' }' if op['type'].nullable else ''))
+    if _project_dynamic:
+        for i,op in enumerate(inputs):
+            if op['type'].kind=='dynamic': lines.append('  '+args[i]+'=_jsHostValue($project,'+args[i]+');')
+    if global_manifest is not None: lines.append('  $_heap->jsRealmUsed=true;')
     if effect_manifest is not None: lines.append('  $previousEffects=$_heap->effects; $_heap->effects=_bind_effects($effectArtifacts,$effectAdapters,$effectPermissions);')
     if _owned_aggregate:
         roots=[args[i] for i,op in enumerate(inputs) if op['type'].kind=='ref' and op['type'].nullable]

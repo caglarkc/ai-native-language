@@ -3368,3 +3368,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Kotlin ortak proje dinamik giriş/çıktısı host DynamicHandle ve proje heap doğrulamasına bağlandı; realm etkinleştirmesi giriş denetimini izler. Temel kaynak üretimi kontrol edildi; yerel Kotlin derleyicisi bulunmadığından derleme/çalıştırma doğrulanmadı, bağımsız dinamik girişler halen açık ret.
 
 - C# ortak proje dinamik giriş/çıktı host handle ve heap denetimine bağlandı; realm etkinleştirmesi giriş denetimini izler. Kaynak üretimi kontrol edildi, yerel C# derleyicisi yok ve derleme/çalıştırma doğrulanmadı; bağımsız dinamik girişler açık ret.
+
+- PHP ortak proje dinamik girdisi host değer ve proje heap doğrulamasına bağlandı; giriş doğrulaması realm etkinleştirmesini önceler. Temel kaynak üretimi kontrol edildi; PHP yerel çalıştırıcısı bulunmadığından derleme/çalıştırma doğrulanmadı. Bağımsız dinamik girişler açık ret.

@@ -26,7 +26,7 @@ def emit_php_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_php(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_php(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','PHP emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -34,11 +34,11 @@ def emit_php_project(collection):
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('function run(', 'function '+public+'(')
             if module['name']+'::'+entry['name'] in internal_entries:
-                marker='$_heap->jsRealmUsed=true; $eventStart=count($_heap->events);'
+                marker='$_heap->jsRealmUsed=true;'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','PHP script initializer layout')
-                tail=tail.replace(marker,'$_heap->jsRealmUsed=true; if($_heap->jsScriptInitializerUsed) throw new RuntimeException("CONFLICT: script initializer already invoked"); $_heap->jsScriptInitializerUsed=true; $eventStart=count($_heap->events);',1)
+                tail=tail.replace(marker,'$_heap->jsRealmUsed=true; if($_heap->jsScriptInitializerUsed) throw new RuntimeException("CONFLICT: script initializer already invoked"); $_heap->jsScriptInitializerUsed=true;',1)
             elif guard_lifecycle:
-                marker='$_heap=$project->heap; $_heap->jsRealmUsed=true;'
+                marker='$_heap=$project->heap;'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','PHP project lifecycle layout')
                 tail=tail.replace(marker,'if($project->initializationState!==0) throw new RuntimeException("CONFLICT: project initialization unavailable"); '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
