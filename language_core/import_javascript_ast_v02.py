@@ -1,9 +1,11 @@
 """Acorn-bound JavaScript subset importer for explicit typed profiles.
 
-Numeric inputs are signed i32 Numbers excluding -0. JS arithmetic is only
-accepted when ToInt32 is explicit; unhandled syntax and bindings are rejected.
+Numeric inputs use explicit i32 or binary64 profiles; unsupported JavaScript
+coercions, syntax and bindings are rejected.
 """
 import json
+import math
+import struct
 import re
 import secrets
 import shutil
@@ -52,7 +54,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         elif isinstance(item,list): pending.extend(item)
     if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','JavaScript signature')
     def sig(value):
-        if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or len(value['params'])>64 or any(x not in ('i32','bool','text','dynamic') for x in value['params']) or value['returns'] not in ('i32','bool','text','dynamic'): fail('INVALID_FORMAT','JavaScript signature')
+        if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or len(value['params'])>64 or any(x not in ('i32','f64','bool','text','dynamic') for x in value['params']) or value['returns'] not in ('i32','f64','bool','text','dynamic'): fail('INVALID_FORMAT','JavaScript signature')
         return value['params'],value['returns']
     entry_sig=sig({'params':signature['params'],'returns':signature['returns']})
     helpers=signature.get('helpers',{})
@@ -122,7 +124,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':value,'type':descriptor(element)});return unboxed
     def dynamic_value(value,kind,region):
         if kind in ('dynamic','symbol'): return value
-        if kind not in ('i32','bigint','bool','text','jsobject'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value')
+        if kind not in ('i32','f64','bigint','bool','text','jsobject'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value')
         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});return boxed
     def property_key_value(value,kind,region):
         if kind=='text': return value
@@ -270,7 +272,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     def truthy(value,kind,region):
         if kind=='bool': return value
         if kind=='symbol': result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':True});return result
-        if kind=='bigint': value=dynamic_value(value,kind,region);kind='dynamic'
+        if kind in ('bigint','f64'): value=dynamic_value(value,kind,region);kind='dynamic'
         if kind=='dynamic':
             result=ident();region.append({'op':'jsTruthy','id':result,'value':value});return result
         if kind=='jsobject':
@@ -339,6 +341,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident();region.append({'op':'text','id':out,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]});return out,'text'
             if type(x) is bool: kind='bool'
             elif type(x) is int and 0<=x<(1<<31): kind='i32'
+            elif type(x) in (int,float):
+                try: number=float(x)
+                except (OverflowError,ValueError): fail('UNSUPPORTED_FEATURE','JavaScript numeric literal')
+                if not math.isfinite(number): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite literal')
+                out=ident();region.append({'op':'f64','id':out,'bits':struct.pack('>d',number).hex()});return out,'f64'
             else: fail('UNSUPPORTED_FEATURE','JavaScript literal')
             out=ident();region.append({'op':'const','id':out,'type':{'kind':kind},'value':x if kind=='bool' else str(x)});return out,kind
         if k=='ObjectExpression':
@@ -609,7 +616,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 value,kind=expression(node['argument'],region,scope,depth+1)
                 if kind=='dynamic':
                     out=ident();region.append({'op':'jsTypeof','id':out,'value':value});return out,'text'
-                name={'i32':'number','bigint':'bigint','bool':'boolean','text':'string','symbol':'symbol'}.get(kind)
+                name={'i32':'number','f64':'number','bigint':'bigint','bool':'boolean','text':'string','symbol':'symbol'}.get(kind)
                 if kind=='jsobject' or kind.startswith(('array:','object:')): name='object'
                 if name is None: fail('UNSUPPORTED_FEATURE','JavaScript typeof operand')
                 out=ident();region.append({'op':'text','id':out,'units':[ord(c) for c in name]});return out,'text'
@@ -620,10 +627,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if len(value)>4096: fail('RESOURCE_LIMIT','JavaScript BigInt literal')
                     out=ident();region.append({'op':'const','id':out,'type':{'kind':'bigint'},'value':value if value=='0' else '-'+value});return out,'bigint'
                 x=node['argument'].get('value')
-                if type(x) is not int or not 1<=x<=1<<31: fail('UNSUPPORTED_FEATURE','JavaScript negative number')
-                out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':str(-x)});return out,'i32'
+                if type(x) is int and 1<=x<=1<<31:
+                    out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':str(-x)});return out,'i32'
+                if type(x) not in (int,float): fail('UNSUPPORTED_FEATURE','JavaScript negative number')
+                try: number=-float(x)
+                except (OverflowError,ValueError): fail('UNSUPPORTED_FEATURE','JavaScript negative number')
+                if not math.isfinite(number): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite literal')
+                out=ident();region.append({'op':'f64','id':out,'bits':struct.pack('>d',number).hex()});return out,'f64'
             if node['operator']=='-':
                 value,t=expression(node['argument'],region,scope,depth+1)
+                if t in ('i32','f64'):
+                    if t=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value=converted
+                    out=ident();region.append({'op':'f64Neg','id':out,'value':value});return out,'f64'
                 if t!='bigint': fail('UNSUPPORTED_FEATURE','JavaScript negation operand')
                 zero=ident();out=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'sub','id':out,'left':zero,'right':value}]);return out,'bigint'
             if node['operator']=='~':
@@ -708,10 +723,20 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if operator=='**': return bigint_power(region,ident,left,right,negative_error='javascript.RangeError'),'bigint'
                     if operator in ('/','%'): return trunc_bigint_divmod(region,ident,left,right,remainder=operator=='%'),'bigint'
                     out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,'bigint'
+                if lt in ('i32','f64') and rt in ('i32','f64') and operator in ('+','-','*','/'):
+                    if lt=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':left});left=converted
+                    if rt=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':right});right=converted
+                    out=ident();region.append({'op':{'+':'f64Add','-':'f64Sub','*':'f64Mul','/':'f64DivIEEE'}[operator],'id':out,'left':left,'right':right});return out,'f64'
                 if operator!='+' or lt!='text' or rt!='text': fail('UNSUPPORTED_FEATURE','JavaScript arithmetic operands')
                 out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
             if operator in ('===','!==','<','>','<=','>='):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+                if lt in ('i32','f64') and rt in ('i32','f64') and 'f64' in (lt,rt):
+                    if lt=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':left});left=converted
+                    if rt=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':right});right=converted
+                    out=ident();region.append({'op':{'===':'f64Eq','!==':'f64Eq','<':'f64Lt','<=':'f64Le','>':'f64Gt','>=':'f64Ge'}[operator],'id':out,'left':left,'right':right})
+                    if operator=='!==': inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+                    return out,'bool'
                 if operator in ('===','!==') and ('dynamic' in (lt,rt) or 'jsobject' in (lt,rt) or 'symbol' in (lt,rt)):
                     left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region);out=ident();region.append({'op':'jsStrictEqual','id':out,'left':left,'right':right})
                     if operator=='!==':
