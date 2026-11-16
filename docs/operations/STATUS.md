@@ -4418,3 +4418,5 @@ Dart Date.prototype now links its constructor and permits modeled string propert
 C/C++ Date.prototype now links its constructor and permits modeled string property updates and selected descriptor/deletion paths, retaining modeled-key identity after deletion. Generated shared examples replaced and read getTime in C and C++; AMD64 assembly was generated only. Symbol paths, enumeration, prototype replacement, arbitrary descriptor transitions and AMD64 execution remain restricted or unverified.
 
 Swift source now generates modeled Date.prototype string property mutation and constructor linkage, including modeled-key tracking. A shared source passed syntax parsing only; BigInt module absence prevents type checking and execution. Symbol, enumeration and prototype replacement remain restricted or unverified.
+
+Kotlin source now generates modeled Date.prototype string property mutation and constructor linkage, with modeled-key tracking. Shared source generation succeeded; Kotlin parsing, compilation and execution remain unverified, as do Symbol, enumeration and prototype replacement semantics.
