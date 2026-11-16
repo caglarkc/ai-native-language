@@ -4632,3 +4632,5 @@ Swift source now generates generic Date.prototype.toJSON conversion and dynamic 
 Kotlin source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch. Only source generation was checked; compilation, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
 
 C# source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch. Only source generation was checked; compilation, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
+
+Rust source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch, with heap borrows scoped around lookup. Only source generation was checked; rustc, borrow checking, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
