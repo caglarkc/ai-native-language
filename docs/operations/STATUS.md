@@ -4256,3 +4256,5 @@ The generated JavaScript bounded Date parsers now require the regex match to con
 Kotlin and C# now generate the bounded extended Date ISO parser. C# generated source passed tree-sitter syntax parsing; Kotlin tree-sitter still reports errors elsewhere in the full generated file but not at the new parser line. Neither compiler/runtime is available locally, so typechecking and execution remain unverified.
 
 C/C++ and AMD64 now generate the bounded extended Date ISO parser through the C lowering. Generated C/C++ compiled and executed one +01:00 offset check; AMD64 assembly was generated but not run. Other input forms and target conformance remain unverified.
+
+Swift now generates the bounded extended Date ISO parser. Full source passed syntax parsing; the parser helper was independently typechecked and executed on an offset example, but full Swift runtime typechecking still requires the unavailable BigInt module and remains unverified.
