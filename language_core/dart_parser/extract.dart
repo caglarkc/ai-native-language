@@ -38,7 +38,7 @@ Map<String,Object?> expression(Expression expr,Map<Object,String> vars,Map<Objec
       if(pattern is WildcardPattern) {
         if(pattern.type!=null || pattern.keyword!=null || guard!=null || hasDefault || index+1!=expr.cases.length) reject();hasDefault=true;
       } else {
-        final values=literals(pattern);if(guard!=null && values.length!=1) reject();
+        final values=literals(pattern);
         for(final literal in values) {
           if(guard==null && literal is BooleanLiteral) boolPatterns.add(literal.value);
           final test=expression(literal,vars,functions,depth+1);if(test['type']!=selectorType) reject();tests.add(test);

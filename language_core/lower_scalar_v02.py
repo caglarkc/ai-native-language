@@ -225,29 +225,27 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
                 if kind!=t: fail('INVALID_PROGRAM','Scalar match arm type')
                 arm_id=ident();blocks.append({'id':arm_id,'params':[],'body':arm_region,'term':{'kind':'yield','value':value}})
                 labels=case['tests']
-                if case.get('guard') is not None and len(labels)!=1: fail('UNSUPPORTED_FEATURE','Scalar grouped match guard')
                 if not labels:
                     if default is not None or index+1!=len(node['cases']): fail('INVALID_PROGRAM','Scalar match default')
                     default=arm_id
-                else: tests.extend((label,arm_id,case.get('guard')) for label in labels)
+                else: tests.extend((label,arm_id,case.get('guard'),index) for label in labels)
             if default is None and node.get('exhaustiveBool') and selector_type=='bool' and tests:
-                values={label.get('value') for label,_,guard in tests if guard is None and label.get('kind')=='literal' and label.get('type')=='bool'}
-                if values!={True,False} or any(guard is not None or label.get('kind')!='literal' or label.get('type')!='bool' or type(label.get('value')) is not bool for label,_,guard in tests): fail('INVALID_PROGRAM','Scalar match exhaustiveness')
+                values={label.get('value') for label,_,guard,_ in tests if guard is None and label.get('kind')=='literal' and label.get('type')=='bool'}
+                if values!={True,False} or any(guard is not None or label.get('kind')!='literal' or label.get('type')!='bool' or type(label.get('value')) is not bool for label,_,guard,_ in tests): fail('INVALID_PROGRAM','Scalar match exhaustiveness')
                 default=tests[-1][1];tests=tests[:-1]
             if default is None: fail('UNSUPPORTED_FEATURE','Scalar match exhaustiveness')
             test_ids=[ident() for _ in tests]
-            for index,(label,arm_id,guard) in enumerate(tests):
+            for index,(label,arm_id,guard,case_index) in enumerate(tests):
                 test_region=[];right,rt=expression(label,test_region,scope,depth+1)
                 if rt!=selector_type: fail('INVALID_PROGRAM','Scalar match pattern type')
-                equal=ident();test_region.append({'op':'eq','id':equal,'left':selector,'right':right});condition=equal
+                equal=ident();test_region.append({'op':'eq','id':equal,'left':selector,'right':right});matched=arm_id
                 if guard is not None:
                     guard_region=[];guard_value,guard_type=expression(guard,guard_region,scope,depth+1)
                     if guard_type!='bool': fail('INVALID_PROGRAM','Scalar match guard type')
-                    entry=ident();yes=ident();no=ident();false=ident();condition=ident()
-                    guard_blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':equal,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':guard_region,'term':{'kind':'yield','value':guard_value}},{'id':no,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}}]
-                    guard_blocks.sort(key=lambda block:block['id']);test_region.append({'op':'cfg','id':condition,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':guard_blocks})
+                    matched=ident();guard_other=next((test_ids[j] for j in range(index+1,len(tests)) if tests[j][3]>case_index),default)
+                    blocks.append({'id':matched,'params':[],'body':guard_region,'term':{'kind':'branch','condition':guard_value,'trueTarget':arm_id,'trueArgs':[],'falseTarget':guard_other,'falseArgs':[]}})
                 other=test_ids[index+1] if index+1<len(tests) else default
-                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':condition,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
+                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':equal,'trueTarget':matched,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
             result=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':descriptor(t),'entry':test_ids[0] if test_ids else default,'args':[],'blocks':blocks});return result,t
         if k=='conditional':
             condition,ct=expression(node['condition'],region,scope,depth+1)
