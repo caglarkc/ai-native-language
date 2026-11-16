@@ -119,17 +119,12 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
     source_tree={'type':'Program','sourceType':'module' if strict else 'script','body':functions}
     seed=hashlib.sha256(canonical({'source':hashlib.sha256(raw).hexdigest(),'signatures':signatures,'profile':'javascript-script-vars-0.1'})).digest()
     source_hash=hashlib.sha256(canonical({'source':hashlib.sha256(raw).hexdigest(),'signatures':signatures,'profile':'javascript-script-vars-0.1'})).hexdigest()
-    exports=[]
-    for name in sorted(entries):
-        signature=copy.deepcopy(signatures[name]);signature['helpers']={k:copy.deepcopy(v) for k,v in signatures.items() if k!=name}
-        program=import_javascript('',signature=signature,entry_name=name,_tree=copy.deepcopy(source_tree),global_bindings=bindings,_identity_seed=seed)
-        exports.append({'name':name,'sourceManifestHash':source_hash,'program':program})
-    initializers=[]
+    exports=[];initializers=[];common_bindings=bindings;common_signatures=copy.deepcopy(signatures);init_body=None
     if names or lexical or steps:
         init_name='__p_script_var_initialize'
         if init_name in signatures: fail('CONFLICT','JavaScript initializer name')
         def ident_node(name): return {'type':'Identifier','name':name}
-        init_statements=[];uses_functions=False;temporary_count=0
+        init_statements=[];temporary_count=0
         init_aliases={name:'__p_lex_init_'+hashlib.sha256(name.encode('utf-8')).hexdigest() for name in lexical}
         if any(alias in source or alias in signatures or alias in names or alias in lexical for alias in init_aliases.values()): fail('CONFLICT','JavaScript lexical initializer alias')
         function_nodes={fn['id']['name']:fn for fn in functions}
@@ -168,7 +163,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                     if item.get('type')=='CallExpression':
                         callee=item.get('callee',{})
                         if item.get('optional') or callee.get('type')!='Identifier' or callee.get('name') not in function_nodes: fail('UNSUPPORTED_FEATURE','JavaScript script initializer call')
-                        check_static_call(callee['name']);uses_functions=True
+                        check_static_call(callee['name'])
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='globalThis':
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                         if not isinstance(key,str) or key not in names | {'undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
@@ -186,12 +181,13 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 init_statements.append({'type':'VariableDeclaration','kind':'const','declarations':[{'type':'VariableDeclarator','id':ident_node(temporary),'init':copy.deepcopy(node)}]})
             else: init_statements.append(copy.deepcopy(statement))
         init_statements.append({'type':'ReturnStatement','argument':{'type':'Literal','value':True,'raw':'true'}})
-        init_tree={'type':'Program','sourceType':'module' if strict else 'script','body':[{'type':'FunctionDeclaration','id':ident_node(init_name),'params':[],'async':False,'generator':False,'body':{'type':'BlockStatement','body':init_statements}}]+(copy.deepcopy(functions) if uses_functions else [])}
+        init_tree={'type':'Program','sourceType':'module' if strict else 'script','body':[{'type':'FunctionDeclaration','id':ident_node(init_name),'params':[],'async':False,'generator':False,'body':{'type':'BlockStatement','body':init_statements}}]+copy.deepcopy(functions)}
         init_bindings=copy.deepcopy(bindings)
         for name,alias in init_aliases.items(): init_bindings[alias]=dict(bindings[name],lexicalInitializer=True)
-        init_signature={'params':[],'returns':'bool'}
-        if uses_functions: init_signature['helpers']=copy.deepcopy(signatures)
-        init=import_javascript('',signature=init_signature,entry_name=init_name,_tree=init_tree,global_bindings=init_bindings)
+        init_signature={'params':[],'returns':'bool','helpers':copy.deepcopy(signatures)}
+        common_signatures[init_name]={'params':[],'returns':'bool'}
+        source_tree=init_tree;common_bindings=init_bindings
+        init=import_javascript('',signature=init_signature,entry_name=init_name,_tree=copy.deepcopy(source_tree),global_bindings=common_bindings,_identity_seed=seed)
         used=set()
         def ident():
             while True:
@@ -203,9 +199,15 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         for name in sorted(names):
             key=ident();present=ident();missing=ident();undefined=ident();keys[name]=key
             body.extend([{'op':'text','id':key,'units':units(name)},{'op':'jsObjectHasOwn','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'jsUndefined','id':undefined},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':undefined,'writable':True,'enumerable':True,'configurable':False}],'else':[]}])
-        function=next(x for x in init['instructions'] if x['op']=='function');function['body']=body+function['body'];validate(init)
+        function=next(x for x in init['instructions'] if x['op']=='function');function['body']=body+function['body'];init_body=copy.deepcopy(function['body']);validate(init)
         init_manifest={'format':'0.1','profile':'javascript-script-var-initializer','sourceHash':source_hash}
         exports.append({'name':init_name,'sourceManifestHash':hashlib.sha256(canonical(init_manifest)).hexdigest(),'sourceManifest':init_manifest,'program':init});initializers=[{'module':'script','name':init_name}]
+    for name in sorted(entries):
+        signature=copy.deepcopy(common_signatures[name]);signature['helpers']={k:copy.deepcopy(v) for k,v in common_signatures.items() if k!=name}
+        program=import_javascript('',signature=signature,entry_name=name,_tree=copy.deepcopy(source_tree),global_bindings=common_bindings,_identity_seed=seed)
+        if init_body is not None:
+            function=next(x for x in program['instructions'] if x['op']=='function');function['body']=copy.deepcopy(init_body);validate(program)
+        exports.append({'name':name,'sourceManifestHash':source_hash,'program':program})
     collection={'format':'0.1','revision':secrets.token_hex(16),'modules':[{'name':'script','exports':sorted(exports,key=lambda x:x['name']),'dependencies':[],'effects':[]}],'state':{'format':'0.1','globals':sorted([item for name in lexical for item in ({'name':'script::lexical::'+name,'type':{'kind':'dynamic'},'initial':{'kind':'jsundefined'}},{'name':'script::lexical-init::'+name,'type':{'kind':'bool'},'initial':False})],key=lambda x:x['name'])}}
     if initializers: collection['initializers']=initializers
     return {'collection':validate_collection(collection,allow_initializers=True),'status':'unverified','profile':'javascript-script-vars-0.1'}
