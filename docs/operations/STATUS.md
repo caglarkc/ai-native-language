@@ -3406,3 +3406,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C# bağımsız JS-kind dinamik scalar giriş/çıkışı DynamicHandle fabrikası ve heap/value denetimiyle üretildi. Tek giriş ve çoklu proje kaynak üretimi kontrol edildi; C# derleyicisi bulunmadığından derleme/çalıştırma ve genel aggregate ABI doğrulanmadı.
 
 - Lua bağımsız girişte sınırlı JS-kind scalar dynamic fabrikası, değer doğrulaması ve UTF-16 metin kopyalama üretildi; bigint ve genel dynamic aggregate açık ret. Yalnız kaynak üretimi kontrol edildi; yerel Lua çalıştırıcısı yok ve davranış doğrulanmadı.
+
+- PHP bağımsız JS-kind dynamic scalar fabrikası ve giriş denetimi üretildi; GMP sayıları kopyalanır ve metin doğrulanır. Kaynak üretimi kontrol edildi; PHP çalıştırıcısı yok, davranış ve genel aggregate ABI doğrulanmadı.

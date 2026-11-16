@@ -21,7 +21,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
-    if not _project_dynamic: reject_dynamic_inputs(instructions)
+    if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','PHP address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','PHP array input ABI')
@@ -509,6 +509,10 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         lines.extend(['  $p=new Project(); $p->heap=$h; $p->contract='+text(contract)+'; return $p;','}', 'function _global_read($h,$name) { return $h->globalRead($name); }', 'function _global_write($h,$name,$value) { $h->globalWrite($name,$value); }'])
     if has_state or has_cfg_jump: lines.insert(2,'class _StateCell { public $value; function __construct($value) { $this->value=$value; } }')
     if has_cfg_jump: lines.insert(2,'class _CfgJump extends Exception { public string $target; public array $args; function __construct($target,$args) { $this->target=$target; $this->args=$args; } }')
+    if global_manifest is None:
+        tags=', '.join(text(k)+'=>'+text(repr(Type(k))) for k in ('bool','i32','bigint','f64','text','jsnull','jsundefined'))
+        lines.append('function _standaloneDynamic($heap,$d) { if(!($d instanceof Dynamic)) throw new InvalidArgumentException(); $k=$heap->jsKind($d); $v=$d->value(); if($k==="jsnull" || $k==="jsundefined") { if($v!==null) throw new InvalidArgumentException(); } elseif($k==="bool") { if(!is_bool($v)) throw new InvalidArgumentException(); } elseif($k==="i32") { if(!($v instanceof GMP) || gmp_cmp($v,-2147483648)<0 || gmp_cmp($v,2147483647)>0) throw new InvalidArgumentException(); $v=gmp_init(gmp_strval($v),10); } elseif($k==="bigint") { _big($v); $v=gmp_init(gmp_strval($v),10); } elseif($k==="f64") { if(!($v instanceof F64)) throw new InvalidArgumentException(); } elseif($k==="text") { if(!is_array($v) || !array_is_list($v) || count($v)>1000000) throw new InvalidArgumentException(); foreach($v as $x) if(!is_int($x) || $x<0 || $x>65535) throw new InvalidArgumentException(); } elseif($k!=="jsobject" && $k!=="jsfunction" && $k!=="jssymbol") throw new InvalidArgumentException(); return new Dynamic($d->tag(),$v); }')
+        lines.append('function dynamicPrimitive($kind,$value) { $tags=['+tags+']; if(!is_string($kind) || !array_key_exists($kind,$tags)) throw new InvalidArgumentException(); return _standaloneDynamic(new Heap(),new Dynamic($tags[$kind],$value)); }')
     for fn in functions.values():
         for p in fn['params']: check(p['type'])
         check(fn['returns']);lines.append('function _f'+fn['id']+'($_heap'+''.join(', '+v(p['id']) for p in fn['params'])+') {');lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'  '));lines.append('  return null;');lines.append('}')
@@ -548,6 +552,9 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     for i,op in enumerate(inputs):
         if op['type'].kind=='address':
             arg=args[i];lines.append(('  if('+arg+'!==null) { ' if op['type'].nullable else '  ')+ 'if(!('+arg+' instanceof AddressHandle) || '+arg+'->owner!==$_heap || !$_heap->addressIs('+arg+'->value,'+text(op['type'].element.kind)+')) throw new InvalidArgumentException("invalid address handle"); '+arg+'='+arg+'->value;'+(' }' if op['type'].nullable else ''))
+    if global_manifest is None:
+        for i,op in enumerate(inputs):
+            if op['type'].kind=='dynamic': lines.append('  '+args[i]+'=_standaloneDynamic($_heap,'+args[i]+');')
     if _project_dynamic:
         for i,op in enumerate(inputs):
             if op['type'].kind=='dynamic': lines.append('  '+args[i]+'=_jsHostValue($project,'+args[i]+');')
