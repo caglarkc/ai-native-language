@@ -11,7 +11,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _primitive_project_dynamic=False, _allow_extra_effects=False, _force_date_construct=False):
+def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _primitive_project_dynamic=False, _allow_extra_effects=False, _force_date_construct=False, _force_date_setter=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None or type(_shared_js) is not bool: fail('INVALID_FORMAT','C emission options')
     if type(_primitive_project_dynamic) is not bool or _primitive_project_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or _shared_js): fail('INVALID_FORMAT','C primitive dynamic project options')
     if effect_manifest is not None:
@@ -36,7 +36,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=_project_dynamic,allow_unsigned_slice=_unsigned_slice_project,allow_primitive_dynamic=_primitive_project_dynamic,allow_guarded_dynamic=_shared_js and _unsigned_slice_project,allow_binary32=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
-    if type(cpp) is not bool or type(_force_date_construct) is not bool: fail('INVALID_FORMAT','C++ option')
+    if type(cpp) is not bool or type(_force_date_construct) is not bool or type(_force_date_setter) is not bool: fail('INVALID_FORMAT','C++ option')
     import json
     pending=[program];has_js=False;has_f64_rem=False;has_js_numeric=False;has_js_to_string=False;has_date_setter=False;has_date_instance=False;has_js_call=False;has_date_construct=_force_date_construct
     while pending:
@@ -55,7 +55,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         elif isinstance(item,list): pending.extend(item)
     has_js |= _shared_js
     if has_date_construct: has_date_setter=True;has_js_numeric=True;has_js_to_string=True
-    if has_date_instance and has_js_call: has_date_setter=True;has_js_numeric=True
+    if _force_date_setter or has_date_instance and has_js_call: has_date_setter=True;has_js_numeric=True
     if _primitive_project_dynamic and has_js: fail('UNSUPPORTED_FEATURE','C primitive dynamic profile excludes JavaScript operations')
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None) and not (_shared_js and _unsigned_slice_project): fail('UNSUPPORTED_FEATURE','C JavaScript bigint shared-project or effect ABI')
