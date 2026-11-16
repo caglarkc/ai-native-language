@@ -401,7 +401,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             elif isinstance(item,list): pending.extend(item)
         if removals!=1: fail('UNSUPPORTED_FEATURE','JavaScript array length proof')
     def expression(node,region,scope,depth=0):
-        nonlocal returns, allowed_decls, fn_strict
+        nonlocal returns, allowed_decls, fn_strict, mutable, captured_mutables, lexical_names
         if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
         k=node.get('type')
         if k in ('ArrowFunctionExpression','FunctionExpression'):
@@ -420,9 +420,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if not isinstance(candidate,dict): continue
                 if candidate.get('type')=='ThisExpression': uses_this=True
                 if candidate.get('type')=='Identifier': used_names.add(candidate.get('name'))
-                if candidate.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression') or candidate.get('type')=='Identifier' and candidate.get('name')=='arguments': fail('UNSUPPORTED_FEATURE','nested function or arguments binding')
+                if candidate.get('type')=='FunctionDeclaration' or candidate.get('type')=='Identifier' and candidate.get('name')=='arguments': fail('UNSUPPORTED_FEATURE','nested declaration or arguments binding')
                 pending.extend(candidate.values())
             shadowed={p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
+            if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
             for param in parameters:
                 pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
             if not is_arrow: local['@this']=(receiver,'dynamic')
@@ -437,9 +438,23 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 pid=ident();local[function_name]=(pid,'cell:dynamic');arguments.append({'id':pid,'type':descriptor('cell:dynamic')})
             arrow_mutable={name:True for name in shadowed};arrow_mutable.update({name:kind.startswith('cell:') for name,_,kind in captured})
             if self_cell is not None: arrow_mutable[function_name]=False
-            previous_returns,previous_decls,previous_strict=returns,allowed_decls,fn_strict
+            local_lets={decl.get('id',{}).get('name') for item in (items or []) if item.get('type')=='VariableDeclaration' and item.get('kind')=='let' for decl in item.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
+            local_lexicals={decl.get('id',{}).get('name') for item in (items or []) if item.get('type')=='VariableDeclaration' and item.get('kind') in ('let','const') for decl in item.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
+            nested_captures=set();todo=[(body_node,False)]
+            while todo:
+                part,nested=todo.pop()
+                if isinstance(part,list): todo.extend((item,nested) for item in part);continue
+                if not isinstance(part,dict): continue
+                nested=nested or part.get('type') in ('FunctionExpression','ArrowFunctionExpression')
+                if nested and part.get('type')=='Identifier' and part.get('name') in shadowed|local_lets: nested_captures.add(part['name'])
+                if part.get('type')=='MemberExpression' and not part.get('computed'): todo.append((part.get('object'),nested));continue
+                todo.extend((value,nested) for value in part.values())
+            prologue=[]
+            for name in shadowed & nested_captures:
+                value,kind=local[name];length=ident();index=ident();cell=ident();prologue.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':index,'value':value}]);local[name]=(cell,'cell:dynamic')
+            previous_returns,previous_decls,previous_strict,previous_mutable,previous_captures,previous_lexicals=returns,allowed_decls,fn_strict,mutable,captured_mutables,lexical_names
             try:
-                returns='dynamic'
+                returns='dynamic';mutable=arrow_mutable;captured_mutables=nested_captures;lexical_names=lexical_names|local_lexicals
                 if items is None:
                     body=[];value,kind=expression(body_node,body,local,depth+1);value=dynamic_value(value,kind,body);body.append({'op':'return','value':value})
                 else:
@@ -451,7 +466,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         return last.get('op') in ('return','returnUnit','throw','throwValue') or last.get('op')=='if' and terminates(last['then']) and terminates(last['else'])
                     if not terminates(body):
                         undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
-            finally: returns,allowed_decls,fn_strict=previous_returns,previous_decls,previous_strict
+            finally: returns,allowed_decls,fn_strict,mutable,captured_mutables,lexical_names=previous_returns,previous_decls,previous_strict,previous_mutable,previous_captures,previous_lexicals
+            body=prologue+body
             definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
             function=ident();captures=[value for _,value,_ in captured]+([self_cell] if self_cell is not None else [])
             region.append({'op':'jsFunctionNewObject','id':function,'callee':fid,'arity':len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName',''),'constructible':not is_arrow})
@@ -1341,6 +1357,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         dynamic_literal_ids={literal_bindings[name] for name in dynamic_names if name in literal_bindings} | global_literal_ids
 
         let_names={decl.get('id',{}).get('name') for node in top if node.get('type')=='VariableDeclaration' and node.get('kind')=='let' for decl in node.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'} | {p['name'] for p in fn['params']}
+        lexical_names={decl.get('id',{}).get('name') for node in top if node.get('type')=='VariableDeclaration' and node.get('kind') in ('let','const') for decl in node.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
         captured_mutables=set();pending=[top];complex_control=False
         while pending:
             item=pending.pop()
