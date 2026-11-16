@@ -335,7 +335,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         out:=[]map[string]any{};drops:=[]string{}
         if n.Init!=nil { init:=e.stmt(n.Init,depth+1);out=append(out,init);if init["kind"]=="local" && init["new"]==true { drops=append(drops,init["name"].(string)) } }
         tagKind:="bool";tag:=map[string]any{"kind":"literal","type":"bool","value":true}
-        if n.Tag!=nil { tagKind=kind(e.info.TypeOf(n.Tag));if tagKind!="bool" && tagKind!="i32" && tagKind!="i64" { reject() };tag=e.expr(n.Tag,0) }
+        if n.Tag!=nil { tagKind=kind(e.info.TypeOf(n.Tag));if tagKind!="bool" && tagKind!="i32" && tagKind!="i64" && tagKind!="bytes" { reject() };tag=e.expr(n.Tag,0) }
         e.nextVar++;name:=fmt.Sprintf("@switch_%d",e.nextVar);drops=append(drops,name)
         out=append(out,map[string]any{"kind":"local","name":name,"type":tagKind,"new":true,"value":tag})
         cases:=[]map[string]any{}

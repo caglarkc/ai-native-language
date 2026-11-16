@@ -3578,3 +3578,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C/C++ switch cases may now contain initialized primitive local declarations when their address is not taken; a block-local case example passed in P for both source languages. Address-taken locals, nontrivial lifetime, cross-case initialization and generated target behavior remain rejected or unverified.
 
 - Swift switch source lowering additionally accepts compiler-resolved Bool literal patterns. A Bool/default example passed in P. Exhaustive true/false switches without a default can still be rejected by the structural return check; native target parity remains unverified.
+
+- Go expression switch additionally accepts byte-string selectors under the explicit byte-string source profile; equality uses the P byte-string value. One ASCII match and one non-UTF-8 mismatch passed in P. Native Go and cross-target byte-string switch parity remain unverified.
