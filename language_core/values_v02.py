@@ -193,8 +193,8 @@ class JSReceiverCallableAccessor:
     def invoke(self,heap,receiver,*args):
         if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
         if self.this_mode=='sloppy' and receiver.type.kind!='jsobject':
-            if receiver.type.kind in ('jsnull','jsundefined'): fail('UNSUPPORTED_FEATURE','sloppy global this')
-            receiver=DynamicValue(Type('jsobject'),heap.js_to_object(receiver))
+            if receiver.type.kind in ('jsnull','jsundefined'): receiver=heap.js_global_this()
+            else: receiver=DynamicValue(Type('jsobject'),heap.js_to_object(receiver))
         return self.callback(receiver,*args,*self.captures)
 
 @dataclass(frozen=True, eq=False)
@@ -226,7 +226,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -445,7 +445,7 @@ class Heap:
             if receiver_kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript user function receiver')
             actual=receiver_value
         elif mode=='strict': actual=receiver
-        elif receiver_kind in ('jsnull','jsundefined'): fail('UNSUPPORTED_FEATURE','sloppy global this')
+        elif receiver_kind in ('jsnull','jsundefined'): actual=self.js_global_this()
         elif receiver_kind=='jsobject': actual=receiver
         else: actual=DynamicValue(Type('jsobject'),self.js_to_object(receiver))
         arguments=list(args[:info['arity']])
@@ -503,6 +503,19 @@ class Heap:
             result=key.units in obj['properties'] and (name=='hasOwnProperty' or key.units not in obj['non_enumerable'])
             self._log(('js_property_has',receiver_value.object_id,key.units,True));return DynamicValue(Type('bool'),result)
         fail('UNSUPPORTED_FEATURE','JavaScript builtin function call')
+    def configure_js_global_this(self, value):
+        """Install an explicitly host-provided global-this object once per heap.
+
+        The host owns the realm contract and its properties. Lexical globals are
+        separate and are never implicitly mirrored to this object.
+        """
+        self._check(Type('dynamic'),value)
+        if value.type.kind!='jsobject': fail('INVALID_INPUT','JavaScript global this object')
+        if self._js_global_this is not None: fail('CONFLICT','JavaScript global this already configured')
+        self._js_global_this=value
+    def js_global_this(self):
+        if self._js_global_this is None: fail('UNSUPPORTED_FEATURE','sloppy global this requires an explicit realm')
+        return self._js_global_this
     def js_object_new(self):
         identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'symbol_properties':{},'symbol_order':[],'prototype':None,'non_enumerable':set(),'data_descriptors':{},'symbol_descriptors':{},'iterator_symbol':None};return Ref(self._heap_id,identifier)
     def _js_symbol_key(self,key):

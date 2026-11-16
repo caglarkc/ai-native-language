@@ -108,6 +108,22 @@ class SharedProject:
         self.heap._check(t,value)
         if t.kind=='bigint': bounded_bigint(value,self._max_bigint_digits)
         elif t.kind=='dynamic' and isinstance(value,DynamicValue): self._check_value(value.type,value.value)
+    def configure_javascript_global_this(self, value):
+        """Bind one project-owned object as the explicit host realm global-this.
+
+        Module lexical state is deliberately independent of this object. The
+        host is responsible for populating its global properties and intrinsics.
+        Configure before invoking project entries or initializers.
+        """
+        if self._used: fail('CONFLICT','JavaScript realm must be configured before project invocation')
+        self.heap.configure_js_global_this(value)
+    def new_javascript_object(self):
+        """Create a host-owned ordinary object in this project's heap."""
+        from .values_v02 import DynamicValue
+        prototype=self.heap.js_object_default_prototype()
+        obj=self.heap.js_object_new()
+        self.heap.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),prototype))
+        return DynamicValue(Type('jsobject'),obj)
     def new_javascript_symbol(self,description=None):
         """Create an opaque Symbol in this project's heap."""
         from .values_v02 import DynamicValue, Text
