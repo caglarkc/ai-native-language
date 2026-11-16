@@ -235,6 +235,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             elif kind=='f64': t=Type('f64');expression='F64(0x'+op['bits']+')'
             elif kind=='i32ToF64': t=Type('f64');expression='F64(math.Float64bits(float64('+v(op['value'])+')))'
             elif kind=='f64RoundF32': t=Type('f64');expression='_f64RoundF32('+v(op['value'])+')'
+            elif kind=='jsToInt32': t=Type('i32');expression='func() int32 { n:=math.Float64frombits(uint64('+v(op['value'])+')); if math.IsNaN(n)||math.IsInf(n,0) {return 0}; return int32(int64(math.Mod(math.Trunc(n),4294967296))) }()'
             elif kind=='f64Neg': t=Type('f64');expression='F64(uint64('+v(op['value'])+') ^ (uint64(1)<<63))'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+go_string(kind)+')'

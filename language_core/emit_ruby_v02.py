@@ -88,6 +88,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='f64': t=Type('f64');expr='FloatValue.new('+str(int(op['bits'],16))+')'
             elif kind=='i32ToF64': t=Type('f64');expr='_float_from('+v(op['value'])+'.to_f)'
             elif kind=='f64RoundF32': t=Type('f64');expr='_f64_round_f32('+v(op['value'])+')'
+            elif kind=='jsToInt32': t=Type('i32');expr='((n = ['+v(op['value'])+'.bits].pack(\"Q>\").unpack1(\"G\"); n.finite? ? ((n.truncate & 0xffffffff) ^ 0x80000000) - 0x80000000 : 0))'
             elif kind=='f64Neg': t=Type('f64');expr='FloatValue.new('+v(op['value'])+'.bits ^ (1 << 63))'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr='_float_op('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'

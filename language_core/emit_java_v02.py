@@ -255,6 +255,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
             elif kind=='f64': t=Type('f64');typ='F64';expression='new F64(0x'+op['bits']+'L)'
             elif kind=='i32ToF64': t=Type('f64');typ='F64';expression='new F64(Double.doubleToRawLongBits((double)'+v(op['value'])+'))'
             elif kind=='f64RoundF32': t=Type('f64');typ='F64';expression='_f64RoundF32('+v(op['value'])+')'
+            elif kind=='jsToInt32': t=Type('i32');typ='int';expression='(int)(long)(Double.longBitsToDouble('+v(op['value'])+'.bits()) % 4294967296.0)'
             elif kind=='f64Neg': t=Type('f64');typ='F64';expression='new F64('+v(op['value'])+'.bits() ^ Long.MIN_VALUE)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');typ=typename(t);expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+java_string(kind)+')'
