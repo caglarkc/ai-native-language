@@ -4410,3 +4410,5 @@ Rust sources now generate a revocable, permission- and sha2-checked local-time c
 Go Date.prototype now links its constructor and permits modeled string property updates and descriptor/deletion paths, preserving a modeled-key set after deletion while rejecting unimplemented standard Date methods. A generated source example replaced and read getTime. Enumeration, symbols, prototype replacement and broader descriptor transitions remain restricted or unverified.
 
 Java Date.prototype now links its constructor and permits modeled string property updates and descriptor/deletion paths while retaining modeled-key information after deletion. One generated source example replaced and read getTime. Symbol properties, enumeration, prototype replacement and broader descriptor transitions remain restricted or unverified.
+
+Ruby Date.prototype now links its constructor and permits modeled string property updates and descriptor/deletion paths while tracking modeled keys after deletion. A generated source example replaced and read getTime. Symbol properties, enumeration, prototype replacement and broader descriptor transitions remain restricted or unverified.
