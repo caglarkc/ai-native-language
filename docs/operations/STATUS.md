@@ -3496,3 +3496,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Mutable text parameters captured by supported JavaScript accessors now use a dynamic-backed cell, avoiding the unsupported non-null text-array default. A getter observing reassignment passed in P and generated JavaScript; other target and escaped callback behavior remains unverified.
 
 - JavaScript empty statements are accepted as no-ops in structured and CFG bodies, including try/finally; one loop-break P smoke passed. Broader control-flow parity remains unverified.
+
+- Confined JavaScript CFG lexical analysis now has an explicit two-million-node work bound across binding scans, avoiding unbounded quadratic analysis on large inputs. One P smoke passed; the bound is an implementation resource limit rather than JavaScript semantics.

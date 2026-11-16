@@ -1384,11 +1384,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 lexical.append((statement,declarations[0]['id'],items[index+1:]))
                     pending.extend(candidate.values())
                 elif isinstance(candidate,list): pending.extend(candidate)
+            lexical_work=0
             for declaration,binding,following in lexical:
                 name=binding['name']
                 if name in global_bindings or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript CFG lexical shadowing')
                 allowed={id(binding)};pending=list(following)
                 while pending:
+                    lexical_work+=1
+                    if lexical_work>2000000: fail('RESOURCE_LIMIT','JavaScript lexical analysis')
                     candidate=pending.pop()
                     if isinstance(candidate,dict):
                         if candidate.get('type')=='Identifier' and candidate.get('name')==name: allowed.add(id(candidate))
@@ -1396,6 +1399,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     elif isinstance(candidate,list): pending.extend(candidate)
                 pending=[fn['body']]+fn['params']
                 while pending:
+                    lexical_work+=1
+                    if lexical_work>2000000: fail('RESOURCE_LIMIT','JavaScript lexical analysis')
                     candidate=pending.pop()
                     if isinstance(candidate,dict):
                         if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('name')==name and candidate['id'] is not binding: fail('UNSUPPORTED_FEATURE','JavaScript CFG lexical shadowing')
