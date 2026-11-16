@@ -4072,3 +4072,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust Number-to-string source now reformats the standard shortest binary64 decimal output with JavaScript fixed/scientific thresholds. One generated source passed syntax parsing. The Rust compiler/runtime is unavailable; type checking, execution, library-version behavior and rare tie equivalence remain unverified.
 
 - Kotlin target source now generates the same exact binary64-rational shortest-decimal algorithm as the Java path for JavaScript Number-to-string. Source generation succeeded; Kotlin compiler and runtime are unavailable, so syntax/type checking, execution, uncommon ties and performance remain unverified.
+
+- C# target source now generates an exact binary64-rational shortest-decimal algorithm for JavaScript Number-to-string, with invariant-culture candidate parsing. One generated source passed syntax parsing; C# compiler/runtime are unavailable, so type checks, execution, runtime-version parsing behavior and rare ties remain unverified.
