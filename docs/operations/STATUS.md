@@ -4798,3 +4798,5 @@ Rust source now generates `jsRelational` with callback-aware primitive conversio
 Lua source now generates `jsRelational` with UTF-16 ordering, callback-aware primitive conversion and bint-backed BigInt comparisons. Two examples produced source only; Lua/bint were unavailable, so syntax, local-variable limits, execution, IEEE edges and reentrant callbacks remain unverified.
 
 R source now generates `jsRelational`, including UTF-16 ordering, callback-aware conversion and gmp-backed BigInt comparisons. BigInt and object examples generated source only; R/gmp were unavailable, so parsing, execution, numeric edge cases and shared callback behavior are unverified.
+
+C/C++ and AMD64 now generate `jsRelational` through the common C lowering, including callback-aware conversion and GMP BigInt comparison. Four narrow generated C programs ran (object conversion, text order, malformed BigInt text and 2^53); C++ passed syntax checking and AMD64 assembly generated. The shared-project runtime selection includes the new operation, but its execution, C++/AMD64 execution, IEEE extremes and side-effect ordering remain unverified.

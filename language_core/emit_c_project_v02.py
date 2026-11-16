@@ -33,7 +33,7 @@ def emit_c_project(collection,*,cpp=False):
                 if node['op']=='jsDateNew': has_date_instance=True
                 if node['op']=='jsCall': has_js_call=True
                 if node['op']=='jsDateParseExtended': has_extended_date_parse=True
-                if node['op']=='jsAbstractEqual': has_abstract_equal=True
+                if node['op'] in ('jsAbstractEqual','jsRelational'): has_abstract_equal=True
                 if node['op']=='input' and node.get('type',{}).get('kind')=='dynamic': has_dynamic_input=True
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)
