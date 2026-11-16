@@ -3380,3 +3380,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java, Go, Ruby ve Dart hedeflerinde primitive Symbol.iterator receiver okuması prototype zincirine ilerler; `[...false]` örneği temel çalışma kontrolünde throw/TypeError verdi. Prototype mutation, getter sırası, IteratorClose ve diğer hedefler kapsamlı doğrulanmadı.
 
 - Swift, Kotlin, C#, PHP, Lua, R ve Rust hedeflerinde primitive Symbol.iterator receiver okuması prototype zincirine ilerler. Swift `[...false]` temel kontrolünde javascript.TypeError verdi; diğer altı hedef yalnız kaynak üretimi düzeyinde, derleme/çalıştırma ve iterator kapanışı doğrulanmadı.
+
+- C/C++ primitive Symbol.iterator receiver lookup prototype zincirine bağlandı; `[...false]` temel C ve C++ çalıştırmasında javascript.TypeError verdi, AMD64 kaynak üretimi kontrol edildi. IteratorClose, getter etkileri ve kapsamlı hedef doğrulaması açık.
