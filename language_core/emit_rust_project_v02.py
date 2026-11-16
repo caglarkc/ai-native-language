@@ -6,7 +6,7 @@ from .codec import fail, canonical
 from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
-from .emit_rust_v02 import emit_rust
+from .emit_rust_v02 import emit_rust, _structured_rust_errors
 from .schema_v02 import materialize
 from .values_v02 import Type
 
@@ -194,7 +194,7 @@ def emit_rust_project(collection):
     # Keep structured exception objects intact rather than flattening them to text.
     error_type='PError' if 'pub enum PError' in prefix else 'String'
     if error_type=='PError':
-        api=[line.replace(',String>',',PError>') for line in api]
+        api=_structured_rust_errors(api)
     init='\npub fn new_initialized_project()->Result<Project,'+error_type+'> { new_initialized_project_with_realm(None) }\npub fn new_initialized_project_with_realm(setup:Option<&dyn Fn(&Project)->Result<(),String>>)->Result<Project,'+error_type+'> { let mut initial=std::collections::HashMap::new();\n'+'\n'.join(values)+'\n  let p=new_project(initial)?; if let Some(f)=setup { f(&p)?; }\n'+'\n'.join(startup)+'\n  Ok(p)\n}\n'
     if effect_manifest is not None and startup:
         result_type='PError' if error_type=='PError' else 'String'

@@ -11,6 +11,39 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
+
+# Runtime helpers emit these language throws explicitly. All other implicit
+# string conversions represent infrastructure faults, including unknown ones.
+_RUST_VM_THROW_NAMES = (
+    'c.UndefinedBehavior', 'c.UnsupportedPointerComparison',
+    'java.lang.ArithmeticException', 'java.lang.ArrayIndexOutOfBoundsException',
+    'java.lang.NegativeArraySizeException', 'java.lang.NullPointerException',
+    'java.lang.StringIndexOutOfBoundsException', 'javascript.TypeError',
+    'javascript.RangeError', 'javascript.ReferenceError', 'javascript.Error',
+    'python.IndexError', 'python.KeyError', 'python.TypeError',
+    'python.ZeroDivisionError',
+)
+
+def _structured_rust_errors(lines):
+    """Make runtime throws typed at their emission sites, not by error text."""
+    result=[]
+    for line in lines:
+        line=line.replace(',String>',',PError>')
+        for name in _RUST_VM_THROW_NAMES:
+            quoted='"'+name+'"'
+            typed='PError::Type('+quoted+'.into())'
+            line=line.replace('Err('+quoted+'.into())','Err('+typed+')')
+            line=line.replace('.ok_or('+quoted+')','.ok_or_else(|| '+typed+')')
+            for conversion in ('.to_string()', '.into()'):
+                line=line.replace('.ok_or_else(|| '+quoted+conversion+')','.ok_or_else(|| '+typed+')')
+                line=line.replace('.map_err(|_|'+quoted+conversion+')','.map_err(|_|'+typed+')')
+                line=line.replace('.map_err(|_| '+quoted+conversion+')','.map_err(|_| '+typed+')')
+            line=line.replace('.map_err(|_|'+quoted+')','.map_err(|_|'+typed+')')
+            line=line.replace('.map_err(|_| '+quoted+')','.map_err(|_| '+typed+')')
+            line=line.replace('error=='+quoted,'matches!(&error,PError::Type(x) if x=='+quoted+')')
+        result.append(line)
+    return result
+
 def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _allow_extra_effects=False, _realm_clock=False, _shared_error_profile=None, _shared_bigint=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if _shared_error_profile not in (None, 'exception', 'control') or _shared_error_profile is not None and global_manifest is None: fail('INVALID_FORMAT','Rust shared error profile')
@@ -813,10 +846,10 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         at=next(i for i,x in enumerate(lines) if x.startswith('use std::rc::Rc;'))+2
         lines[at:at]=[
           ('#[derive(Debug,Clone)] pub enum PError { Type(String), Object(Rc<PException>), Fault(String), Return(Value), Jump(String,Vec<JumpArg>) }' if has_control else '#[derive(Debug,Clone)] pub enum PError { Type(String), Object(Rc<PException>), Fault(String) }'),
-          'impl From<String> for PError { fn from(x:String)->Self { if ["RESOURCE_LIMIT","UNSUPPORTED_","INVALID_","ALIASED_","OWNED_","SUBOBJECT_","CONFLICT","UNRESOLVED_","INTEGRITY_"].iter().any(|prefix| x.starts_with(prefix)) { PError::Fault(x) } else { PError::Type(x) } } } impl From<&str> for PError { fn from(x:&str)->Self { PError::from(x.to_string()) } }',
+          'impl From<String> for PError { fn from(x:String)->Self { PError::Fault(x) } } impl From<&str> for PError { fn from(x:&str)->Self { PError::Fault(x.to_string()) } }',
           ('impl PError { fn kind(&self)->&str { match self { PError::Type(x)=>x, PError::Object(x)=>&x.kind, _=>"" } } }' if has_control else 'impl PError { fn kind(&self)->&str { match self { PError::Type(x)=>x, PError::Object(x)=>&x.kind, PError::Fault(_)=>"" } } }'),
           'fn _matches_exception(e:&Rc<PException>,caught:&str)->bool { e.kind==caught || e.ancestors.iter().any(|x| x==caught) }',
           ('fn _matches_error(e:&PError,caught:&str)->bool { match e { PError::Type(x)=>_matches(x,caught), PError::Object(x)=>_matches_exception(x,caught), _=>false } }' if has_control else 'fn _matches_error(e:&PError,caught:&str)->bool { match e { PError::Type(x)=>_matches(x,caught), PError::Object(x)=>_matches_exception(x,caught), PError::Fault(_)=>false } }')]
         if has_control: lines[at:at]=['#[derive(Clone)] pub enum JumpArg { Value(Value), Cell(Rc<dyn Fn()->Value>) }',"impl std::fmt::Debug for JumpArg { fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result { f.write_str(\"JumpArg\") } }",'impl JumpArg { fn resolve(&self)->Value { match self { JumpArg::Value(v)=>v.clone(), JumpArg::Cell(f)=>f() } } }']
-        lines=[line.replace(',String>',',PError>') for line in lines]
+        lines=_structured_rust_errors(lines)
     return '\n'.join(lines)+'\n'
