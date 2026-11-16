@@ -4184,3 +4184,5 @@ P has `jsDateSetUTC` for already-converted f64 arguments and the Date internal s
 The numeric `jsDateSetUTC` primitive now emits for Go and Java using arbitrary-precision intermediate calendar arithmetic, preserving overflow calculations before TimeClip. A generated Go year setter executed with the expected binary64 value and a generated Java example compiled with the local JDK. General source-level setter dispatch, coercion/side effects and other target implementations remain open; no broad corner-case verification has been performed.
 
 Ruby now emits the numeric UTC setter primitive using exact integer calendar arithmetic. A generated setter example executed; Ruby UTC conversion can explicitly reject host Time ranges it cannot represent. Full setter edge cases and source method semantics remain unverified.
+
+Dart now emits numeric UTC setters with BigInt calendar intermediates and explicit host DateTime range rejection. A generated year setter was executed with an expected timestamp; broad behavior and source-level coercion/dispatch remain unverified.
