@@ -55,7 +55,7 @@ def emit_php_project(collection):
         else: fail('UNSUPPORTED_FEATURE','PHP project global initializer')
         values.append(key+' => '+expression)
     if unsigned_slice:
-        if len(names)!=1 or collection.get('initializers') or internal_entries or any(k not in ('bool','i32','i64','bigint') for types in input_types.values() for k in types): fail('UNSUPPORTED_FEATURE','PHP sealed slice project requires one entry, scalar inputs and no initializers')
+        if collection.get('initializers') or internal_entries or any(k not in ('bool','i32','i64','bigint') for types in input_types.values() for k in types): fail('UNSUPPORTED_FEATURE','PHP sealed slice project requires scalar inputs and no initializers')
         stack=[collection['modules']]
         while stack:
             node=stack.pop()
@@ -64,7 +64,6 @@ def emit_php_project(collection):
                 if isinstance(op,str) and (op.startswith('js') or op=='effectCall'): fail('UNSUPPORTED_FEATURE','PHP sealed slice project does not expose effects or JavaScript')
                 stack.extend(node.values())
             elif isinstance(node,list): stack.extend(node)
-        key,public=next(iter(names.items()));count=len(input_types[key])
         setup=['$__sealedStates=new WeakMap();', '$__sealedState=static function($token) use ($__sealedStates) { if(!is_object($token) || !isset($__sealedStates[$token])) throw new InvalidArgumentException("invalid or closed project"); return $__sealedStates[$token]; };',
           '$__sealedNew=static function() use ($__sealedStates) { $p=newProject(['+', '.join(values)+']); $token=new stdClass(); $__sealedStates[$token]=$p; return $token; };',
           '$__sealedClose=static function($token) use ($__sealedStates) { if(!is_object($token) || !isset($__sealedStates[$token])) throw new InvalidArgumentException("invalid or closed project"); unset($__sealedStates[$token]); };',
@@ -73,9 +72,12 @@ def emit_php_project(collection):
           '$__sealedWrite=static function($token,$name,$index,$value) use ($__sealedAccess) { [$p,$o,$i]=$__sealedAccess($token,$name,$index); if(!is_string($value) || strlen($value)>20 || !preg_match("/^[0-9]+$/D",$value)) throw new InvalidArgumentException("invalid slice value"); $p->heap->arrayStore($o->fields["data"],gmp_init($i),gmp_init($value,10)); };',
           '$__sealedReplace=static function($token,$name,$values,$nil=false) use ($__sealedState) { $p=$__sealedState($token); if(!is_array($values) || !array_is_list($values) || !is_bool($nil)) throw new InvalidArgumentException("invalid slice"); $p->heap->globalWrite($name,["kind"=>$nil ? "goUnsignedSliceNil" : "goUnsignedSliceLiteral","values"=>$values]); };',
           '$__sealedPublic=static function($v) { if($v instanceof GMP) return gmp_strval($v); if($v===null || is_bool($v) || is_int($v) || is_string($v)) return $v; throw new RuntimeException("UNSUPPORTED_FEATURE: sealed return"); };']
-        converters=' '.join('if(!is_string($args['+str(i)+']) || strlen($args['+str(i)+'])>4097 || !preg_match("/^-?(0|[1-9][0-9]*)$/D",$args['+str(i)+'])) throw new InvalidArgumentException("invalid numeric input"); $args['+str(i)+']=gmp_init($args['+str(i)+'],10);' for i,k in enumerate(input_types[key]) if k in ('i32','i64','bigint'))
-        setup.append('$__sealedRun=static function(...$args) use ($__sealedState,$__sealedPublic) { if(count($args)!=='+str(count+1)+') throw new InvalidArgumentException("invalid input count"); $p=$__sealedState(array_pop($args)); '+converters+' $args[]=$p; try { $r='+public+'(...$args); } catch(Throwable $e) { throw new RuntimeException("PROJECT_EXECUTION_ERROR"); } return ["kind"=>$r["kind"],"value"=>$__sealedPublic($r["value"])]; };')
-        exports=['"newInitializedProject"=>$__sealedNew','"closeProject"=>$__sealedClose','"unsignedSliceRead"=>$__sealedRead','"unsignedSliceWrite"=>$__sealedWrite','"unsignedSliceReplace"=>$__sealedReplace','"'+public+'"=>$__sealedRun']
+        exports=['"newInitializedProject"=>$__sealedNew','"closeProject"=>$__sealedClose','"unsignedSliceRead"=>$__sealedRead','"unsignedSliceWrite"=>$__sealedWrite','"unsignedSliceReplace"=>$__sealedReplace']
+        for key,public in names.items():
+            count=len(input_types[key]);local='$__sealedRun_'+public.removeprefix('run_')
+            converters=' '.join('if(!is_string($args['+str(i)+']) || strlen($args['+str(i)+'])>4097 || !preg_match("/^-?(0|[1-9][0-9]*)$/D",$args['+str(i)+'])) throw new InvalidArgumentException("invalid numeric input"); $args['+str(i)+']=gmp_init($args['+str(i)+'],10);' for i,k in enumerate(input_types[key]) if k in ('i32','i64','bigint'))
+            setup.append(local+'=static function(...$args) use ($__sealedState,$__sealedPublic) { if(count($args)!=='+str(count+1)+') throw new InvalidArgumentException("invalid input count"); $p=$__sealedState(array_pop($args)); '+converters+' $args[]=$p; try { $r='+public+'(...$args); } catch(Throwable $e) { throw new RuntimeException("PROJECT_EXECUTION_ERROR"); } return ["kind"=>$r["kind"],"value"=>$__sealedPublic($r["value"])]; };')
+            exports.append('"'+public+'"=>'+local)
         return {'source':prefix+'\n'.join(parts)+'\nreturn (static function() {\n'+'\n'.join(setup)+'\nreturn ['+', '.join(exports)+'];\n})();\n','public':names,'status':'unverified'}
     def php(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     classes={};class_mro={}
