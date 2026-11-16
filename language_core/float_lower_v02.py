@@ -113,3 +113,36 @@ def bigint_to_f64(region, ident, value, *, overflow_body=None):
     region.append({'op':'loop','state':[{'id':v,'initial':initial,'result':result},{'id':n,'initial':exponent,'result':ignored}],'condition':[{'op':'lt','id':positive,'left':izero,'right':n}],'test':positive,'body':[{'op':'f64Mul','id':doubled,'left':v,'right':ftwo},{'op':'sub','id':dec,'left':n,'right':ione}],'next':[doubled,dec]})
     infinity, overflow=ident(),ident();region.extend([{'op':'f64','id':infinity,'bits':'7ff0000000000000'},{'op':'f64Eq','id':overflow,'left':result,'right':infinity},{'op':'if','condition':overflow,'then':overflow_body if overflow_body is not None else [{'op':'throw','type':'python.OverflowError'}],'else':[]}])
     signed=ident();return _choose(region,ident,negative,signed,result,'f64',[{'op':'f64Neg','id':signed,'value':result}])
+
+
+def f64_to_i32_checked(region, ident, value, *, invalid_body):
+    """Truncate binary64 to i32; use invalid_body for NaN and out-of-range."""
+    lower, upper, above, below = (ident() for _ in range(4))
+    region.extend([
+        {'op':'f64','id':lower,'bits':'c1e0000000200000'},
+        {'op':'f64','id':upper,'bits':'41e0000000000000'},
+        {'op':'f64Gt','id':above,'left':value,'right':lower},
+        {'op':'f64Lt','id':below,'left':value,'right':upper},
+    ])
+    false=ident();region.append({'op':'const','id':false,'type':{'kind':'bool'},'value':False})
+    valid=_choose(region,ident,above,below,false,'bool')
+    invalid=ident();region.extend([{'op':'not','id':invalid,'value':valid},{'op':'if','condition':invalid,'then':invalid_body,'else':[]}])
+    fzero, izero, itwo, ftwo, negative = (ident() for _ in range(5))
+    region.extend([
+        {'op':'f64','id':fzero,'bits':'0000000000000000'},
+        {'op':'const','id':izero,'type':{'kind':'i64'},'value':'0'},
+        {'op':'const','id':itwo,'type':{'kind':'i64'},'value':'2'},
+        {'op':'f64','id':ftwo,'bits':'4000000000000000'},
+        {'op':'f64Lt','id':negative,'left':value,'right':fzero},
+    ])
+    negated=ident();magnitude=_choose(region,ident,negative,negated,value,'f64',[{'op':'f64Neg','id':negated,'value':value}])
+    step=ident();region.append({'op':'const','id':step,'type':{'kind':'i64'},'value':'2147483648'})
+    rem, power, weight, acc, final_rem, final_power, final_weight, result = (ident() for _ in range(8))
+    active, sufficient, reduced, incremented, halfpower, halfweight = (ident() for _ in range(6))
+    body=[{'op':'f64Ge','id':sufficient,'left':rem,'right':power}]
+    next_rem=_choose(body,ident,sufficient,reduced,rem,'f64',[{'op':'f64Sub','id':reduced,'left':rem,'right':power}])
+    next_acc=_choose(body,ident,sufficient,incremented,acc,'i64',[{'op':'add','id':incremented,'left':acc,'right':weight}])
+    body.extend([{'op':'f64DivIEEE','id':halfpower,'left':power,'right':ftwo},{'op':'div','id':halfweight,'left':weight,'right':itwo}])
+    region.append({'op':'loop','state':[{'id':rem,'initial':magnitude,'result':final_rem},{'id':power,'initial':upper,'result':final_power},{'id':weight,'initial':step,'result':final_weight},{'id':acc,'initial':izero,'result':result}],'condition':[{'op':'lt','id':active,'left':izero,'right':weight}],'test':active,'body':body,'next':[next_rem,halfpower,halfweight,next_acc]})
+    neg_result=ident();signed=_choose(region,ident,negative,neg_result,result,'i64',[{'op':'sub','id':neg_result,'left':izero,'right':result}])
+    output=ident();region.append({'op':'i64ToI32','id':output,'value':signed});return output
