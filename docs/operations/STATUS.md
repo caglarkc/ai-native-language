@@ -2957,3 +2957,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C# Reflect.defineProperty source generation now separates descriptor conversion and application; function descriptor objects remain unsupported. Only source generation was checked; C# compilation and comprehensive tests are deferred.
 
 - PHP Reflect.defineProperty source generation now separates descriptor conversion and application; function descriptor objects remain unsupported. Only source generation was checked; PHP execution and comprehensive tests are deferred.
+
+- Lua Reflect.defineProperty source generation now separates descriptor conversion and application; function descriptor objects remain unsupported. Only source generation was checked; Lua execution and comprehensive tests are deferred.
