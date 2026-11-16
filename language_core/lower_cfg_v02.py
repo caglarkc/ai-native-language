@@ -52,7 +52,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 if not loop_stack: fail('INVALID_PROGRAM','Scalar loop control')
                 label=item.get('label');index=len(loop_stack)-1
                 if label is not None:
-                    while index>=0 and (len(loop_stack[index])<4 or loop_stack[index][3]!=label): index-=1
+                    while index>=0 and (len(loop_stack[index])<4 or label not in (loop_stack[index][3] if isinstance(loop_stack[index][3],list) else [loop_stack[index][3]])): index-=1
                     if index<0: fail('UNRESOLVED_BINDING','Scalar control label')
                 else:
                     while index>=0 and loop_stack[index][1] is None: index-=1
@@ -117,7 +117,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 header['term']={'kind':'branch','condition':test,'trueTarget':body['id'],'trueArgs':args,'falseTarget':otherwise['id'],'falseArgs':args}
                 completion_name=item.get('completionGuardBinding')
                 completion_guard=completion_name is not None and completion_name in bs and bs[completion_name][1]=='jsuseriterator'
-                stack=loop_stack+[((after,names),(post,names),None if completion_guard else item.get('breakCleanup'),item.get('label'))]
+                stack=loop_stack+[((after,names),(post,names),None if completion_guard else item.get('breakCleanup'),item.get('labels',item.get('label')))]
                 guard_name=item.get('throwGuardBinding')
                 if completion_guard:
                     protected=lower_cfg(item['body'],bs,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor,_continuation=(post,names),_loops=stack,_nesting=_nesting+1,_slots=_slots)

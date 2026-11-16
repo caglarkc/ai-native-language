@@ -1266,13 +1266,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if label is not None: result['label']=label['name']
                 return result
             if kind=='LabeledStatement':
-                label=item.get('label',{});body=item.get('body',{})
-                if label.get('type')!='Identifier' or body.get('type')=='LabeledStatement': fail('UNSUPPORTED_FEATURE','JavaScript nested label')
+                labels=[];body=item
+                while body.get('type')=='LabeledStatement':
+                    label=body.get('label',{})
+                    if label.get('type')!='Identifier' or label['name'] in labels: fail('UNSUPPORTED_FEATURE','JavaScript nested label')
+                    labels.append(label['name']);body=body.get('body',{})
+                    if len(labels)>64: fail('RESOURCE_LIMIT','JavaScript label depth')
                 result=cfg_record(body,depth+1,handled)
-                if body.get('type') not in ('WhileStatement','ForStatement','ForOfStatement'): return {'kind':'labelBlock','label':label['name'],'body':result}
+                if body.get('type') not in ('WhileStatement','ForStatement','ForOfStatement'):
+                    for label in reversed(labels): result={'kind':'labelBlock','label':label,'body':result}
+                    return result
                 loop=result if result.get('kind')=='loop' else result['items'][-1]
-                if loop.get('kind')!='loop' or loop.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript nested loop label')
-                loop['label']=label['name'];return result
+                if loop.get('kind')!='loop' or loop.get('label') is not None or loop.get('labels') is not None: fail('UNSUPPORTED_FEATURE','JavaScript nested loop label')
+                loop['labels']=labels;return result
             if kind=='TryStatement':
                 handler=item.get('handler');finalizer=item.get('finalizer')
                 if handler is None and finalizer is None: fail('UNSUPPORTED_FEATURE','JavaScript CFG try form')
