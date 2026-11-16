@@ -4146,3 +4146,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust, PHP, Lua and R Date sources now generate `toUTCString` and invalid-date string behavior; one UTC-string source generates for all 17 targets. Rust, PHP and Lua output passed syntax parsing; R source generated. These runtimes are unavailable, so execution, expanded years, invalid dates and target parity remain unverified.
 
 - A focused invalid-Date `toString` example returned `Invalid Date` in generated JavaScript, Go, Java, Ruby, Dart and C. This does not validate valid local-time formatting, other unavailable runtimes, setters, timezone behavior or Date object ownership across entries.
+
+- Locked UTC Date source profiles now opt into existing extended numeric coercion, enabling Date-number arithmetic through `@@toPrimitive("number")`; the TypeScript importer exposes the same opt-in. P ran JavaScript Date subtraction and TypeScript `valueOf` subtraction, and generated JavaScript ran the Date subtraction. Valid Date string addition still explicitly rejects without local-time formatting; other runtimes, mutable realms and general Date behavior remain unverified.
