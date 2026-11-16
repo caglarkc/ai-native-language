@@ -924,11 +924,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if not isinstance(item,dict): continue
             if item.get('type')=='AssignmentExpression' and item.get('left',{}).get('type')=='Identifier' and global_bindings.get(item['left'].get('name'),{}).get('kind')=='dynamic':
                 rhs=item.get('right',{})
-                if rhs.get('type')=='ObjectExpression': global_literal_ids.add(id(rhs))
+                if rhs.get('type') in ('ObjectExpression','ArrayExpression'): global_literal_ids.add(id(rhs))
                 elif rhs.get('type')=='Identifier': dynamic_names.add(rhs['name'])
             if item.get('type')=='VariableDeclarator' and item.get('id',{}).get('type')=='Identifier':
                 name=item['id']['name'];init=item.get('init') or {}
-                if init.get('type')=='ObjectExpression': literal_bindings[name]=id(init)
+                if init.get('type') in ('ObjectExpression','ArrayExpression'): literal_bindings[name]=id(init)
                 if init.get('type')=='Identifier': aliases[name]=init['name']
             if item.get('type')=='Property' and item.get('method'):
                 user_method_names.add(None)
