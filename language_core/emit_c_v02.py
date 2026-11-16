@@ -874,6 +874,8 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             lines.append('  if(ctx.exception) value=_value_e(ctx.exception); Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events, 0}; if(!ctx.error && value.tag==11) { Dynamic *d=value.data.y; '+cases+' if(result.dynamic_kind) result.value=d->value; else { result.error="UNSUPPORTED_DYNAMIC_RESULT"; result.value=_zero(); } } return result;')
         else: lines.append('  if(ctx.exception) value=_value_e(ctx.exception); Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events}; return result;')
         lines.append('}')
+    if standalone_dynamic:
+        lines.append('bool dynamicResultTextCopy(const Result *r,uint32_t *units,size_t capacity,size_t *count) { if(!r || !count || r->error || r->dynamic_kind!=DYNAMIC_TEXT || r->value.tag!=4 || !r->value.data.t) return false; const Text *t=r->value.data.t; *count=t->size; if(capacity<t->size || (t->size && !units)) return false; if(t->size) memcpy(units,t->units,t->size*sizeof(uint32_t)); return true; }')
     if cpp: lines.append('}')
     return '\n'.join(lines)+'\n'
 

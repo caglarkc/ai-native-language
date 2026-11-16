@@ -3466,3 +3466,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - P ortak projede kullanıcı iteratorü ve for-of try/finally üzerinden iki temel kontrol: return iteratorü bir kez kapattı; gövdedeki TypeError, return() tarafından atılan Error önünde korundu ve kapanış bir kez çağrıldı. Diğer ani bitişler, getter yan etkileri ve 17 hedefte eşdeğerlik kapsamlı doğrulanmadı.
 
 - C/C++ dynamic dictionary key ve Unicode değer host çıktıları artık çağıranın verdiği buffer'a kopyalanır; collection element bilgisi ve nested token ayrı alınır. C/C++ temel kontrolünde proje bırakıldıktan sonra kopyalar erişilebilir kaldı, C nested handle çalıştı; AMD64 assembly üretildi. Standalone dynamic text Result ömrüne bağlı olmaya devam eder, daha geniş ömür/ABI doğrulaması açık.
+
+- C/C++ bağımsız dynamic text sonucu için `dynamicResultTextCopy` çağıran buffer'ına kopya verir ve bırakılmış Result'ı reddeder; C/C++ temel kontrolü geçti, AMD64 assembly üretildi. Result'ın ham text pointer alanı hâlen borrowed ve kopyalanmış/stale Result kullanımı ayrıca doğrulanmadı.
