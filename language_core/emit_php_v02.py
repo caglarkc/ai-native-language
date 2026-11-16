@@ -399,7 +399,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 lines.append('    if(!($value instanceof Dynamic)) throw new InvalidArgumentException("invalid dynamic global"); $tag=$value->tag(); $v=$value->value();')
                 if declaration.get('constraint')=='js-object-or-nullish': lines.append('    if(!in_array($tag,['+', '.join(text(repr(Type(k))) for k in ('jsobject','jsnull','jsundefined'))+'],true)) throw new InvalidArgumentException("JavaScript object global constraint");')
                 lines.append('    if($tag==='+text(repr(Type('jsnull')))+' || $tag==='+text(repr(Type('jsundefined')))+') { if($v!==null) throw new InvalidArgumentException(); return new Dynamic($tag,null); }')
-                lines.append('    if($tag==='+text(repr(Type('jsobject')))+' || $tag==='+text(repr(Type('jsfunction')))+') { $heap->jsKind($value); return new Dynamic($tag,$v); }')
+                lines.append('    if($tag==='+text(repr(Type('jsobject')))+' || $tag==='+text(repr(Type('jsfunction')))+' || $tag==='+text(repr(Type('jssymbol')))+') { $heap->jsKind($value); return new Dynamic($tag,$v); }')
                 lines.append('    if($tag==='+text(repr(Type('bool')))+' && is_bool($v) || $tag==='+text(repr(Type('f64')))+' && $v instanceof F64) return new Dynamic($tag,$v);')
                 for k,bits in [('i32',32),('i64',64)]:
                     lines.append('    if($tag==='+text(repr(Type(k)))+' && $v instanceof GMP && gmp_cmp($v,gmp_neg(gmp_pow(2,'+str(bits-1)+')))>=0 && gmp_cmp($v,gmp_pow(2,'+str(bits-1)+'))<0) return new Dynamic($tag,$v);')
