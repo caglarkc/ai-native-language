@@ -74,7 +74,27 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
     if names:
         init_name='__p_script_var_initialize'
         if init_name in signatures: fail('CONFLICT','JavaScript initializer name')
-        init=import_javascript('function __p_script_var_initialize() { return true; }',signature={'params':[],'returns':'bool'})
+        def ident_node(name): return {'type':'Identifier','name':name}
+        init_statements=[]
+        for name,node in declarations:
+            if node is None: continue
+            pending=[node]
+            while pending:
+                item=pending.pop()
+                if isinstance(item,dict):
+                    if item.get('type') in ('CallExpression','NewExpression','FunctionExpression','ArrowFunctionExpression','ClassExpression','AwaitExpression','YieldExpression'):
+                        fail('UNSUPPORTED_FEATURE','JavaScript script initializer effects or callable')
+                    if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='globalThis':
+                        prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
+                        if not isinstance(key,str) or key not in names: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
+                        pending.extend(value for key,value in item.items() if key!='object');continue
+                    if item.get('type')=='Identifier' and item.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript script initializer global object escape')
+                    pending.extend(item.values())
+                elif isinstance(item,list): pending.extend(item)
+            init_statements.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':ident_node(name),'right':copy.deepcopy(node)}})
+        init_statements.append({'type':'ReturnStatement','argument':{'type':'Literal','value':True,'raw':'true'}})
+        init_tree={'type':'Program','sourceType':'module' if strict else 'script','body':[{'type':'FunctionDeclaration','id':ident_node(init_name),'params':[],'async':False,'generator':False,'body':{'type':'BlockStatement','body':init_statements}}]}
+        init=import_javascript('',signature={'params':[],'returns':'bool'},entry_name=init_name,_tree=init_tree,global_bindings=bindings)
         used=set()
         def ident():
             while True:
@@ -86,24 +106,6 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         for name in sorted(names):
             key=ident();present=ident();missing=ident();undefined=ident();keys[name]=key
             body.extend([{'op':'text','id':key,'units':units(name)},{'op':'jsObjectHasOwn','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'jsUndefined','id':undefined},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':undefined,'writable':True,'enumerable':True,'configurable':False}],'else':[]}])
-        for name,node in declarations:
-            if node is None: continue
-            value=ident();kind=node.get('type')
-            if kind=='Literal' and node.get('bigint') is not None: fail('UNSUPPORTED_FEATURE','JavaScript script BigInt initializer')
-            if kind=='Literal' and node.get('value') is None and node.get('raw')=='null': body.append({'op':'jsNull','id':value})
-            elif kind=='Identifier' and node.get('name')=='undefined' and 'undefined' not in names: body.append({'op':'jsUndefined','id':value})
-            else:
-                raw_value=node.get('value') if kind=='Literal' else None
-                if kind=='UnaryExpression' and node.get('operator')=='-' and node.get('argument',{}).get('type')=='Literal':
-                    raw_value=node['argument'].get('value');raw_value=-raw_value if type(raw_value) is int and raw_value!=0 else None
-                if type(raw_value) is bool: body.append({'op':'const','id':value,'type':{'kind':'bool'},'value':raw_value})
-                elif type(raw_value) is int and -(1<<31)<=raw_value<(1<<31): body.append({'op':'const','id':value,'type':{'kind':'i32'},'value':str(raw_value)})
-                elif isinstance(raw_value,str) and kind=='Literal': body.append({'op':'text','id':value,'units':units(raw_value)})
-                else: fail('UNSUPPORTED_FEATURE','JavaScript script var initializer')
-                boxed=ident();body.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
-            applied=ident();body.append({'op':'jsObjectSetReceiver','id':applied,'object':obj,'key':keys[name],'value':value,'receiver':receiver})
-            if strict:
-                failed=ident();body.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
         function=next(x for x in init['instructions'] if x['op']=='function');function['body']=body+function['body'];validate(init)
         exports.append({'name':init_name,'sourceManifestHash':source_hash,'program':init});initializers=[{'module':'script','name':init_name}]
     collection={'format':'0.1','revision':secrets.token_hex(16),'modules':[{'name':'script','exports':sorted(exports,key=lambda x:x['name']),'dependencies':[],'effects':[]}],'state':{'format':'0.1','globals':[]}}
