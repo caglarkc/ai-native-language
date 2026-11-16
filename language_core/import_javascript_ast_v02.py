@@ -501,7 +501,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     fields.append((name,target['name'],field_default))
                 placeholder={'type':'Identifier','name':'@parameter:'+ident()};object_rests[len(parameters)]=object_rest;parameters.append(placeholder);defaults.append(default);destructures.append(fields);param_bindings.append([name for _,name,_ in fields]+([object_rest] if object_rest is not None else []))
             binding_names=[name for group in param_bindings for name in group]+([rest_name] if rest_name is not None else [])
-            if node.get('async') or node.get('generator') or len(parameters)>64 or len(set(binding_names))!=len(binding_names) or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
+            if node.get('async') or node.get('generator') or len(parameters)>64 or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
             for i,default in enumerate(defaults):
                 if default is None: continue
@@ -515,6 +515,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             body_node=node.get('body',{});items=body_node.get('body',[]) if body_node.get('type')=='BlockStatement' else None
             if not is_arrow and items is None: fail('INVALID_FORMAT','JavaScript function body')
             function_strict=fn_strict or bool(items and items[0].get('directive')=='use strict')
+            duplicate_parameters=len(set(binding_names))!=len(binding_names)
+            if duplicate_parameters and (is_arrow or function_strict or rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures)): fail('UNSUPPORTED_FEATURE','duplicate JavaScript parameters outside sloppy simple profile')
             local_function_nodes=[item for item in (items or []) if item.get('type')=='FunctionDeclaration']
             local_function_names={item.get('id',{}).get('name') for item in local_function_nodes}
             allowed_functions={id(item) for item in local_function_nodes}
@@ -586,6 +588,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         entry,yes,no,loaded,undefined=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':present,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'arrayLoad','id':loaded,'array':actual_array,'index':offset}],'term':{'kind':'yield','value':loaded}},{'id':no,'params':[],'body':[{'op':'jsUndefined','id':undefined}],'term':{'kind':'yield','value':undefined}}];blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':pid,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks})
                 if mapped_arguments:
                     for index,param in enumerate(parameters):
+                        if any(later['name']==param['name'] for later in parameters[index+1:]): continue
                         value,_=local[param['name']];length,zero,cell,offset,present,live=(ident() for _ in range(6));prologue.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'const','id':offset,'type':{'kind':'i32'},'value':str(index)},{'op':'lt','id':present,'left':offset,'right':actual_length},{'op':'arrayNew','id':live,'element':{'kind':'bool'},'length':length},{'op':'arrayStore','array':live,'index':zero,'value':present}]);local[param['name']]=(cell,'cell:dynamic');local['@argmap:'+str(index)]=(cell,'cell:dynamic');local['@arglive:'+str(index)]=(live,'cell:bool');arrow_mutable['@argmap:'+str(index)]=False;arrow_mutable['@arglive:'+str(index)]=False
                 if uses_own_arguments:
                     obj,parent,parent_box,key,length_box,index0,one,cursor,finish,test,item,key_box,key_value,next_cursor,obj_box=(ident() for _ in range(15))
