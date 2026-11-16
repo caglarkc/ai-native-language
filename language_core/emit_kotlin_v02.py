@@ -212,6 +212,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 t=op['type'];typename(t);value=op['value'];expression='java.math.BigInteger('+text(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Int.MIN_VALUE' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='String(charArrayOf('+', '.join(str(x)+'.toChar()' for x in op['units'])+'))'
             elif kind=='f64': t=Type('f64');expression='F64(java.lang.Long.parseUnsignedLong("'+op['bits']+'",16))'
+            elif kind=='i32ToF64': t=Type('f64');expression='F64(java.lang.Double.doubleToRawLongBits('+v(op['value'])+'.toDouble()))'
             elif kind=='f64Neg': t=Type('f64');expression='F64('+v(op['value'])+'.bits xor Long.MIN_VALUE)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'

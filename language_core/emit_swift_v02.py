@@ -232,6 +232,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
                 t=op['type'];typename(t);value=op['value'];expression='BigInt('+text(str(value))+')!' if t.kind=='bigint' else 'nil' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else ('Int64.min' if value==-(1<<63) else str(value)) if t.kind=='i64' else ('Int32.min' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='['+', '.join(str(x) for x in op['units'])+']'
             elif kind=='f64': t=Type('f64');expression='UInt64(0x'+op['bits']+')'
+            elif kind=='i32ToF64': t=Type('f64');expression='Double('+v(op['value'])+').bitPattern'
             elif kind=='f64Neg': t=Type('f64');expression=v(op['value'])+' ^ (UInt64(1) << 63)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('try _f64Compare' if t.kind=='bool' else 'try _f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'

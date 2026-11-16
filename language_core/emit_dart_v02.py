@@ -199,6 +199,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 t=op['type'];typename(t);value=op['value'];expression='BigInt.parse('+text(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
             elif kind=='f64': t=Type('f64');expression='F64(0x'+op['bits'][:8]+',0x'+op['bits'][8:]+')'
+            elif kind=='i32ToF64': t=Type('f64');expression='F64.fromDouble('+v(op['value'])+'.toDouble())'
             elif kind=='f64Neg': t=Type('f64');expression='F64('+v(op['value'])+'.hi ^ 0x80000000,'+v(op['value'])+'.lo)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'

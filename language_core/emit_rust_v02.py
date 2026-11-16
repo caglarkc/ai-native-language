@@ -259,6 +259,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 t=op['type'];typename(t);value=op['value'];expression='_big(num_bigint::BigInt::parse_bytes('+rust_string(str(value))+'.as_bytes(),10).unwrap())' if t.kind=='bigint' else 'None' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else (typename(t)+'::MIN' if value==-(1<<(int(t.kind[1:])-1)) else str(value)+'_'+typename(t))
             elif kind=='text': t=Type('text');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'u16' for x in op['units'])+']))'
             elif kind=='f64': t=Type('f64');expression='0x'+op['bits']+'_u64'
+            elif kind=='i32ToF64': t=Type('f64');expression='('+v(op['value'])+' as f64).to_bits()'
             elif kind=='f64Neg': t=Type('f64');expression=v(op['value'])+' ^ (1_u64 << 63)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+rust_string(kind)+')?'

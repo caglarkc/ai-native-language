@@ -119,6 +119,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                     expr='('+a+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[k]+' '+b+')'
                     if k in ('add','sub','mul') and operand.kind=='i32': expr='_wrap32('+expr+')'
             elif k=='f64': t=Type('f64');expr='string.char('+', '.join(str(x) for x in bytes.fromhex(op['bits']))+')'
+            elif k=='i32ToF64': t=Type('f64');expr='string.pack(">d",'+v(op['value'])+')'
             elif k=='f64Neg': t=Type('f64');expr='_f64_neg('+v(op['value'])+')'
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'

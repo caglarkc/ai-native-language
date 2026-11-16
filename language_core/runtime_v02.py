@@ -143,6 +143,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','bits'))
                 if not isinstance(op['bits'],str) or not re.fullmatch(r'[0-9a-f]{16}',op['bits']): fail('INVALID_PROGRAM','binary64 bits')
                 new_id(op['id']);scope[op['id']]=Type('f64')
+            elif kind=='i32ToF64':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('i32'): fail('INVALID_PROGRAM','binary64 conversion operand')
+                new_id(op['id']);scope[op['id']]=Type('f64')
             elif kind=='f64Neg':
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('f64'): fail('INVALID_PROGRAM','binary64 operand')
@@ -748,6 +752,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     scope[op['id']]=result
                 elif kind=='text': scope[op['id']]=Text(tuple(op['units']))
                 elif kind=='f64': scope[op['id']]=Float64(int(op['bits'],16))
+                elif kind=='i32ToF64': scope[op['id']]=Float64.from_float(float(scope[op['value']]))
                 elif kind=='f64Neg': scope[op['id']]=Float64(scope[op['value']].bits ^ (1<<63))
                 elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                     a=scope[op['left']].to_float();b=scope[op['right']].to_float()

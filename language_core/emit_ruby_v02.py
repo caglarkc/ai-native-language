@@ -86,6 +86,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 elif kind in ('add','sub','mul'): expr='_wrap('+a+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+b+', '+operand.kind[1:]+')'
                 else: expr=a+' '+{'eq':'==','lt':'<'}[kind]+' '+b
             elif kind=='f64': t=Type('f64');expr='FloatValue.new('+str(int(op['bits'],16))+')'
+            elif kind=='i32ToF64': t=Type('f64');expr='_float_from('+v(op['value'])+'.to_f)'
             elif kind=='f64Neg': t=Type('f64');expr='FloatValue.new('+v(op['value'])+'.bits ^ (1 << 63))'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr='_float_op('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'

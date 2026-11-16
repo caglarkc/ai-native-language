@@ -82,6 +82,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 t=op['type'];check(t);x=op['value'];expr='null' if x is None else ('true' if x else 'false') if t.kind=='bool' else "gmp_init('"+str(x)+"',10)"
             elif k in ('text','unicode','bytes'): t=Type(k);expr='['+', '.join(str(x) for x in op['points' if k=='unicode' else 'units'])+']'
             elif k=='f64': t=Type('f64');expr="new F64(hex2bin('"+op['bits']+"'))"
+            elif k=='i32ToF64': t=Type('f64');expr='new F64(pack("E",(float)gmp_strval('+v(op['value'])+')))'
             elif k=='f64Neg': t=Type('f64');expr='_f64_neg('+v(op['value'])+')'
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'

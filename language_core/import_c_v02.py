@@ -540,6 +540,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 zero=ident();equal=ident();value=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'eq','id':equal,'left':operand,'right':zero},{'op':'not','id':value,'value':equal}]);return value,'bool'
             if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1:
                 child_type=children[0].get('type',{}).get('qualType')
+                if n.get('castKind')=='IntegralToFloating' and typename=='double' and child_type=='int':
+                    operand,t=expr(children[0],region,depth+1)
+                    if t!='i32': fail('UNSUPPORTED_FEATURE','C integer to binary64 conversion')
+                    value=ident();region.append({'op':'i32ToF64','id':value,'value':operand});return value,'f64'
                 if n.get('castKind')=='IntegralCast' and typename in ('int','long') and child_type in ('_Bool','bool'):
                     operand,t=expr(children[0],region,depth+1)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','C boolean conversion')

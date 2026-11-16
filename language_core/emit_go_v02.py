@@ -233,6 +233,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
                 value=op['value'];expression='_bigParse('+go_string(str(value))+')' if t.kind=='bigint' else 'nil' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='&Text{Units: []uint16{'+', '.join(str(x) for x in op['units'])+'}}'
             elif kind=='f64': t=Type('f64');expression='F64(0x'+op['bits']+')'
+            elif kind=='i32ToF64': t=Type('f64');expression='F64(math.Float64bits(float64('+v(op['value'])+')))'
             elif kind=='f64Neg': t=Type('f64');expression='F64(uint64('+v(op['value'])+') ^ (uint64(1)<<63))'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+go_string(kind)+')'

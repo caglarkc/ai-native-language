@@ -102,6 +102,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
                 elif k in ('add','sub','mul'): expr='.wrap('+a+' '+{'add':'+','sub':'-','mul':'*'}[k]+' '+b+', '+operand.kind[1:]+'L)'
                 else: expr='as.logical('+a+' '+{'eq':'==','lt':'<'}[k]+' '+b+')'
             elif k=='f64': t=Type('f64');expr='as.raw(c('+', '.join(str(x)+'L' for x in bytes.fromhex(op['bits']))+'))'
+            elif k=='i32ToF64': t=Type('f64');expr='writeBin(as.numeric('+v(op['value'])+'),raw(),size=8L,endian="big")'
             elif k=='f64Neg': t=Type('f64');expr='.f64_neg('+v(op['value'])+')'
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('.f64_compare' if t.kind=='bool' else '.f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'

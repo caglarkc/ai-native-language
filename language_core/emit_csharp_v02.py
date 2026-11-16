@@ -225,6 +225,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 expression='System.Numerics.BigInteger.Parse('+string_literal(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else ('long.MinValue' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('int.MinValue' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='new string(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
             elif kind=='f64': t=Type('f64');expression='new F64(0x'+op['bits']+'UL)'
+            elif kind=='i32ToF64': t=Type('f64');expression='new F64(unchecked((ulong)System.BitConverter.DoubleToInt64Bits((double)'+v(op['value'])+')))'
             elif kind=='f64Neg': t=Type('f64');expression='new F64('+v(op['value'])+'.Bits ^ 0x8000000000000000UL)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+string_literal(kind)+')'
