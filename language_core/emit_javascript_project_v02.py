@@ -15,7 +15,7 @@ def emit_javascript_project(collection,*,typescript=False):
     if type(typescript) is not bool: fail('INVALID_FORMAT','TypeScript option')
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
-    manifest,initial=decode_initial_state(collection['state']);names={};parts=[];first=None;layout=None;owned_inputs={}
+    manifest,initial=decode_initial_state(collection['state']);names={};parts=[];first=None;layout=None;owned_inputs={};internal_entries=set()
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -28,6 +28,7 @@ def emit_javascript_project(collection,*,typescript=False):
             parts.append('const _entry_'+suffix+'=(()=>{ const module={exports:{}};\n'+source+'\nreturn module.exports; })();')
             names[module['name']+'::'+entry['name']]=public
             source_manifest=entry.get('sourceManifest',{})
+            if source_manifest.get('profile')=='javascript-script-var-initializer': internal_entries.add(module['name']+'::'+entry['name'])
             if source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True:
                 inputs=[op['type'] for op in instructions if op['op']=='input']
                 owned_inputs[public]=(inputs,classes)
@@ -69,6 +70,7 @@ def emit_javascript_project(collection,*,typescript=False):
         claims='heap.claimOwnedRoots(['+','.join(roots)+'].filter(x=>x!==null),'+specs+');'
         contract=json.dumps(json.dumps(manifest,ensure_ascii=True,sort_keys=True,separators=(',',':')))
         lines.append('function '+public+'(...args) { if(args.length!=='+str(count+1)+' || !args['+str(count)+']?._storage?.heap || args['+str(count)+'].contract!=='+contract+') throw new TypeError("invalid project input"); const heap=args['+str(count)+']._storage.heap; '+''.join(checks)+claims+' return '+original+'(...args); }')
-    exports=['newInitializedProject']+list(names.values())
+    visible_names={key:value for key,value in names.items() if key not in internal_entries}
+    exports=['newInitializedProject']+list(visible_names.values())
     lines.append(('export {'+', '.join(exports)+'};') if typescript else ('module.exports = {'+', '.join(exports)+'};'))
-    return {'source':('// @ts-nocheck\n' if typescript else '')+'\n'.join(lines)+'\n','public':names,'status':'unverified'}
+    return {'source':('// @ts-nocheck\n' if typescript else '')+'\n'.join(lines)+'\n','public':visible_names,'status':'unverified'}

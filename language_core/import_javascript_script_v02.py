@@ -107,7 +107,8 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             key=ident();present=ident();missing=ident();undefined=ident();keys[name]=key
             body.extend([{'op':'text','id':key,'units':units(name)},{'op':'jsObjectHasOwn','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'jsUndefined','id':undefined},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':undefined,'writable':True,'enumerable':True,'configurable':False}],'else':[]}])
         function=next(x for x in init['instructions'] if x['op']=='function');function['body']=body+function['body'];validate(init)
-        exports.append({'name':init_name,'sourceManifestHash':source_hash,'program':init});initializers=[{'module':'script','name':init_name}]
+        init_manifest={'format':'0.1','profile':'javascript-script-var-initializer','sourceHash':source_hash}
+        exports.append({'name':init_name,'sourceManifestHash':hashlib.sha256(canonical(init_manifest)).hexdigest(),'sourceManifest':init_manifest,'program':init});initializers=[{'module':'script','name':init_name}]
     collection={'format':'0.1','revision':secrets.token_hex(16),'modules':[{'name':'script','exports':sorted(exports,key=lambda x:x['name']),'dependencies':[],'effects':[]}],'state':{'format':'0.1','globals':[]}}
     if initializers: collection['initializers']=initializers
     return {'collection':validate_collection(collection,allow_initializers=True),'status':'unverified','profile':'javascript-script-vars-0.1'}

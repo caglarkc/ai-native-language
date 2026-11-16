@@ -55,7 +55,7 @@ class SharedProject:
         if javascript_realm_setup is not None and not callable(javascript_realm_setup): fail('INVALID_FORMAT','JavaScript realm setup')
         self._max_bigint_digits=max_bigint_digits
         if 'state' in collection and decode_initial_state(collection['state'])[0]!=manifest: fail('INCOMPATIBLE_BUNDLE','stored global contract')
-        self._types={};self._constraints={};self._values={};self._entries={};self._programs={};self._source_effects={};self._owned_c_entries=set();classes={};parents={}
+        self._types={};self._constraints={};self._values={};self._entries={};self._programs={};self._source_effects={};self._owned_c_entries=set();self._internal_entries=set();classes={};parents={}
         for declaration in manifest['globals']:
             if not isinstance(declaration,dict) or set(declaration) not in ({'name','type'},{'name','type','constraint'}): fail('INVALID_FORMAT','global declaration')
             if 'constraint' in declaration and (declaration['constraint']!='js-object-or-nullish' or declaration['type']!={'kind':'dynamic'}): fail('INVALID_FORMAT','global constraint')
@@ -78,6 +78,7 @@ class SharedProject:
                     parents[child]=parent
                 self._entries[(module['name'],entry['name'])]=(own,instructions);self._programs[(module['name'],entry['name'])]=entry['program']
                 source_manifest=entry.get('sourceManifest',{})
+                if source_manifest.get('profile')=='javascript-script-var-initializer': self._internal_entries.add((module['name'],entry['name']))
                 if source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True:
                     self._owned_c_entries.add((module['name'],entry['name']))
                 if isinstance(source_manifest,dict) and source_manifest.get('sourceLevel') in (17,21) and 'build' in source_manifest:
@@ -340,7 +341,7 @@ class SharedProject:
     def run(self,module,name,*,arguments=None,max_steps=100000,effect_manifest=None,effect_artifacts=None,effect_adapters=None,effect_permissions=None):
         key=(module,name)
         if self._initialization in ('running','failed'): fail('CONFLICT','project initialization unavailable')
-        if key not in self._entries: fail('UNRESOLVED_BINDING','public entry')
+        if key not in self._entries or key in self._internal_entries: fail('UNRESOLVED_BINDING','public entry')
         if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
         handlers=self._effect_handlers(key,effect_manifest,effect_artifacts,effect_adapters,effect_permissions)
         if key in self._owned_c_entries:
