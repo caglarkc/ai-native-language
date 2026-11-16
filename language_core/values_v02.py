@@ -615,6 +615,7 @@ class Heap:
             if raw.name=='global.Object':
                 backing=self.js_object_new()
                 self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
+                self._js_object(backing)['object_static_pending']=True
                 self.js_object_set_prototype(backing,self.js_function_default_prototype())
                 self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),1),False,False,True)
                 self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string('Object')),False,False,True)
@@ -645,9 +646,11 @@ class Heap:
     _JS_OBJECT_STATIC_NAMES=('assign','create','defineProperties','entries','freeze','fromEntries','getOwnPropertyDescriptor','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','getPrototypeOf','groupBy','hasOwn','is','isExtensible','isFrozen','isSealed','keys','preventExtensions','seal','setPrototypeOf','values')
 
     def _js_reject_missing_object_static(self,ref,key):
-        value=self._js_function_backing_values.get(ref)
-        if value is None or not isinstance(value.value,JSBuiltinPlaceholder) or value.value.name!='global.Object': return
-        if any(key.units==tuple(map(ord,name)) for name in self._JS_OBJECT_STATIC_NAMES): fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
+        self._js_guard_pending_object_static(self._js_object(ref),key)
+
+    def _js_guard_pending_object_static(self,obj,key):
+        if obj.get('object_static_pending') and key.units not in obj['properties'] and any(key.units==tuple(map(ord,name)) for name in self._JS_OBJECT_STATIC_NAMES):
+            fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
 
     def js_function_own_get(self,function,key):
         backing=self._js_function_own_backing(function)
@@ -1574,6 +1577,7 @@ class Heap:
         if not units or len(units)>7 or len(units)>1 and units[0]==48 or any(c<48 or c>57 for c in units): return False
         return int(''.join(map(chr,units)))<len(boxed.value.units)
     def _js_check_wrapper_key_mutation(self,obj,key):
+        self._js_guard_pending_object_static(obj,key)
         if obj.get('array_exotic') and (key.units==tuple(map(ord,'length')) or array_index(key.units) is not None): fail('UNSUPPORTED_FEATURE','JavaScript array accessor or generic descriptor')
         if obj.get('intrinsic')=='Date': self._js_check_intrinsic_key(obj,key); return
         if obj.get('intrinsic') is not None or self._js_wrapper_key_is_fixed(obj,key): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic or fixed string wrapper descriptor')
@@ -1867,7 +1871,7 @@ class Heap:
         self._log(('js_property_get',ref.object_id,key.units));return DynamicValue(Type('jsundefined'),None)
     def js_object_set_receiver(self,ref,key,value,receiver):
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
-        self._check(Type('dynamic'),value);self._js_value(receiver);self._js_object(ref);cursor=ref
+        self._check(Type('dynamic'),value);self._js_value(receiver);self._js_guard_pending_object_static(self._js_object(ref),key);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor);self._js_check_intrinsic_key(obj,key);descriptor=obj['properties'].get(key.units)
             if isinstance(descriptor,JSForwardAccessor):
@@ -1888,7 +1892,7 @@ class Heap:
             cursor=obj['prototype']
         if receiver.type.kind=='jsfunction': receiver=DynamicValue(Type('jsobject'),self._js_function_own_backing(receiver))
         if receiver.type.kind!='jsobject': return False
-        target=self._js_object(receiver.value);existing=target['properties'].get(key.units)
+        target=self._js_object(receiver.value);self._js_guard_pending_object_static(target,key);existing=target['properties'].get(key.units)
         if isinstance(existing,(JSForwardAccessor,JSProtoAccessor)): return False
         if existing is None and not target['extensible']: return False
         if isinstance(existing,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','builtin descriptor explicit receiver')
@@ -2204,6 +2208,7 @@ class Heap:
     def js_object_delete(self,ref,key):
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
         obj=self._js_object(ref)
+        self._js_guard_pending_object_static(obj,key)
         if obj.get('intrinsic')=='Date': self._js_check_intrinsic_key(obj,key)
         elif obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic descriptor')
         self._log(('js_property_delete',ref.object_id,key.units))

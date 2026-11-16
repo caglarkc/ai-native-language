@@ -604,6 +604,14 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             setup=' if(all) for(const name of ["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"]) this.jsRejectMissingObjectStatic(o,Array.from(name,c=>c.charCodeAt(0)));'
             start=line.find('jsObjectKeys(o,all=false)');pos=line.find(marker,start)
             if pos>=0: line=line[:pos]+line[pos:].replace(marker,marker+setup,1)
+        for method,marker in (('jsObjectSet(o,key,value,depth=0)', 'if(!obj) throw new TypeError("invalid JavaScript object");'),('jsObjectDefineData(o,key,value)', 'if(!obj) throw new TypeError("invalid JavaScript object");'),('jsObjectDelete(o,key)', 'if(!obj) throw new TypeError("invalid JavaScript object");'),('jsObjectDefineDataDescriptor(o,key,value,writable,enumerable,configurable)', 'if(!obj) throw new TypeError("invalid JavaScript object");'),('jsObjectUpdateDataDescriptor(o,key,value,hasValue,writable,enumerable,configurable)', 'if(!obj) throw new TypeError("invalid JavaScript object");')):
+            start=line.find(method+' {');pos=line.find(marker,start) if start>=0 else -1
+            if pos>=0: line=line[:pos]+line[pos:].replace(marker,marker+' this.jsRejectMissingObjectStatic(o,key);',1)
+        if 'jsObjectSetReceiver(o,key,value,receiver)' in line:
+            line=line.replace('jsObjectSetReceiver(o,key,value,receiver) { if(!jsObjects.has(o)) throw new TypeError("invalid object");', 'jsObjectSetReceiver(o,key,value,receiver) { if(!jsObjects.has(o)) throw new TypeError("invalid object"); this.jsRejectMissingObjectStatic(o,key);',1)
+            line=line.replace('const target=jsObjects.get(raw); if(!target) throw new TypeError("invalid object");', 'const target=jsObjects.get(raw); if(!target) throw new TypeError("invalid object"); this.jsRejectMissingObjectStatic(raw,key);',1)
+        if 'jsObjectApplyDescriptor(o,key,fields)' in line:
+            line=line.replace('this.jsPropertyKeyParts(key); const has=', 'const [guardKind,guardKey]=this.jsPropertyKeyParts(key); if(guardKind==="text") this.jsRejectMissingObjectStatic(o,guardKey); const has=',1)
         if 'jsCallBuiltin(fn,receiver,args)' in line:
             marker='if(f.name==="global.Reflect.apply")'
             setup='if(f.name==="global.Object.defineProperty") { const result=this.jsCallBuiltin(this.jsIntrinsicCallable("Reflect.defineProperty"),undef(),args); if(result.value!==true) throw new VMThrow("javascript.TypeError"); return args[0]; } '
