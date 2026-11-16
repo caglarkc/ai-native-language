@@ -1048,6 +1048,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
                 lines.insert(i,declarations)
                 break
     for i,line in enumerate(lines):
+        if 'static Dynamic *_js_object_get_receiver(Context *c,JSObj *o,const Text *key,Dynamic *receiver) {' in line or 'static Dynamic *_js_get_depth(Context *c,JSObj *o,const Text *key,int depth) {' in line:
+            guard='if(o && key && o->function_value && _js_kind(c,o->function_value)==8 && o->function_value->value.data.f->name && strcmp(o->function_value->value.data.f->name,"global.Object")==0 && !_js_find(o,key)) { static const char *names[]={"assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"}; for(size_t j=0;j<sizeof(names)/sizeof(names[0]);j++) { size_t n=strlen(names[j]); if(n!=key->size) continue; bool match=true; for(size_t k=0;k<n;k++) if(key->units[k]!=(unsigned char)names[j][k]) { match=false; break; } if(match) { c->error="UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"; return NULL; } } } '
+            line=line.replace('for(JSObj *x=o;x;x=x->prototype) {', guard+'for(JSObj *x=o;x;x=x->prototype) {',1)
         if 'static Dynamic *_js_to_property_key_value(Context *c,Dynamic *value) {' in line:
             marker='static Dynamic *_js_to_property_key_value(Context *c,Dynamic *value) {'
             line=line.replace(marker,'static Dynamic *_js_to_primitive(Context *,Dynamic *,const char *); static const Text *_js_primitive_to_string(Context *,Dynamic *); '+marker,1)
