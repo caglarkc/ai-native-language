@@ -3600,3 +3600,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Restricted C#, PHP, Kotlin and Rust scalar switch/match patterns now include negative integer literals; C# duplicate numeric labels are compared by value. One negative-literal P example passed for each profile. General constant expressions, native source validation and target parity remain open.
 
 - Closed Ruby scalar case matchers now accept negative integer literals. A Ruby P example and an existing Go negative switch case passed basic checks; general matcher semantics and target parity remain open.
+
+- The closed C# source profile now also accepts bool literal switch labels with matching bool selectors. A bool/default example passed in P; default-only bool switches, native C# exhaustiveness and target parity remain unverified or restricted.
