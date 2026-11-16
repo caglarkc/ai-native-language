@@ -37,7 +37,7 @@ def emit_c_project(collection,*,cpp=False):
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','C runtime mismatch')
-            tail=re.sub(r'\b(_(?:f|jsg|jss|jsf))([0-9a-f]{32})\b',lambda m:m.group(1)+m.group(2)+'_'+suffix,tail)
+            tail=re.sub(r'\b(_(?:f|jsg|jss|jsf|jsrg|jsrs))([0-9a-f]{32})\b',lambda m:m.group(1)+m.group(2)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('Result run(', 'Result '+public+'(')
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     declarations=[];values=[];cleanup=[]
