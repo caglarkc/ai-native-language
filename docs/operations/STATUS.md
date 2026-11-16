@@ -3105,3 +3105,4 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Dart source generation now includes modeled Function.prototype call/apply and inherited function lookup. Only generator syntax compilation was checked; emitted Dart compilation and execution remain unverified.
 - Swift source generation now includes modeled Function.prototype call/apply and inherited function lookup. Only generator syntax compilation was checked; emitted Swift compilation and execution remain unverified.
 - Kotlin source generation now includes modeled Function.prototype call/apply and inherited function lookup; only generator syntax compilation was checked. Generated Kotlin compilation and execution remain unverified.
+- C# source generation now includes modeled Function.prototype call/apply and inherited function lookup. Only generator syntax compilation was checked; generated C# compilation and execution remain unverified.
