@@ -1194,11 +1194,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if kind=='dynamic':
                 if node.get('computed'):
                     raw_key,key_kind=expression(node.get('property',{}),region,scope,depth+1)
-                    if key_kind in ('symbol','dynamic'):
+                    if key_kind in ('symbol','dynamic','jsobject'):
                         boxed,result=ident(),ident()
                         region.append({'op':'jsToObject','id':boxed,'value':value})
-                        if key_kind=='dynamic':
-                            key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
+                        if key_kind in ('dynamic','jsobject'):
+                            raw_key=dynamic_value(raw_key,key_kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
                         else: key=raw_key
                         region.append({'op':'jsObjectGetPropertyReceiver','id':result,'object':boxed,'key':key,'receiver':value})
                         return result,'dynamic'
@@ -1927,7 +1927,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         base_value=object_global(*expression(base_node,region,scope),base_node,region,scope)
                         if base_value[1]=='jsobject':
                             if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
-                            symbol=target.get('computed') and iterator_symbol(target.get('property',{}),scope);key,kt=(None,None) if symbol else object_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
+                            symbol=target.get('computed') and iterator_symbol(target.get('property',{}),scope)
+                            deferred_key=None
+                            if symbol: key,kt=None,None
+                            elif target.get('computed'):
+                                raw_key,key_kind=expression(target.get('property',{}),region,scope,depth+1)
+                                if key_kind in ('dynamic','jsobject'): deferred_key=(raw_key,key_kind);key,kt=None,'property'
+                                elif key_kind=='symbol': key,kt=raw_key,'symbol'
+                                else: key,kt=property_key_value(raw_key,key_kind,region),'text'
+                            else: key,kt=js_property_key(target,region,scope,depth),'text'
+                            value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
+                            if deferred_key is not None:
+                                raw_key,key_kind=deferred_key;raw_key=dynamic_value(raw_key,key_kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
                             if has_reflect_receiver:
                                 receiver=dynamic_value(base_value[0],'jsobject',region);applied=ident()
                                 if symbol:
@@ -1943,10 +1954,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if target.get('computed'):
                                 raw_key,key_kind=expression(target.get('property',{}),region,scope,depth+1)
                             else: raw_key,key_kind=js_property_key(target,region,scope,depth),'text'
-                            if key_kind in ('symbol','dynamic'):
+                            if key_kind in ('symbol','dynamic','jsobject'):
                                 value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
                                 boxed=ident();region.append({'op':'jsToObject','id':boxed,'value':receiver})
-                                if key_kind=='dynamic': key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
+                                if key_kind in ('dynamic','jsobject'): raw_key=dynamic_value(raw_key,key_kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
                                 else: key=raw_key
                                 applied=ident();region.append({'op':'jsObjectSetPropertyReceiver','id':applied,'object':boxed,'receiver':receiver,'key':key,'value':value})
                             else:
