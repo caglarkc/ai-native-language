@@ -2,6 +2,7 @@
 import re
 import secrets
 from .codec import fail
+from .bitwise_lower_v02 import bit_not, bit_binary
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
@@ -207,6 +208,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             value,kind=expression(node['value'],region,scope,depth+1)
             if not kind.startswith('slice:'): fail('INVALID_PROGRAM','Scalar capacity operand')
             out=ident();region.append({'op':'load','id':out,'object':value,'field':'capacity'});return out,'i32'
+        if k=='bitNot':
+            value,kind=expression(node['value'],region,scope,depth+1)
+            if kind!=t: fail('INVALID_PROGRAM','Scalar bitwise type')
+            return bit_not(region,ident,value,kind),kind
         if k=='not':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!='bool': fail('INVALID_PROGRAM','Scalar boolean operand')
@@ -276,6 +281,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
                 blocks.sort(key=lambda x:x['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
             right,rt=expression(node['right'],region,scope,depth+1)
             if lt!=rt: fail('INVALID_PROGRAM','Scalar operand types')
+            if op in ('bitAnd','bitOr','bitXor','bitAndNot'):
+                if t!=lt: fail('INVALID_PROGRAM','Scalar bitwise result')
+                if op=='bitAndNot': right=bit_not(region,ident,right,lt)
+                return bit_binary(region,ident,left,right,lt,{'bitAnd':'and','bitOr':'or','bitXor':'xor','bitAndNot':'and'}[op]),lt
             if op=='div': fail('UNSUPPORTED_FEATURE','Scalar panic semantics for division')
             if lt=='bytes' and op not in ('add','eq','ne'): fail('UNSUPPORTED_FEATURE','Scalar string ordering')
             if op in ('gt','le'): left,right=right,left

@@ -166,6 +166,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
             switch operand:=n.X.(type) { case *ast.CompositeLit: case *ast.Ident: if !e.frozen[e.info.Uses[operand]] { reject() };if _,ok:=e.vars[e.info.Uses[operand]];!ok { reject() };default: reject() }
             value:=e.expr(n.X,depth+1);if value["type"]!=strings.TrimPrefix(t,"ptr:") { reject() };return map[string]any{"kind":"addressStruct","type":t,"value":value}
         }
+        if n.Op==token.XOR && (t=="i32" || t=="i64") { return map[string]any{"kind":"bitNot","type":t,"value":e.expr(n.X,depth+1)} }
         if n.Op!=token.NOT || t!="bool" { reject() }; return map[string]any{"kind":"not","type":t,"value":e.expr(n.X,depth+1)}
     case *ast.BinaryExpr:
         if n.Op==token.EQL || n.Op==token.NEQ {
@@ -173,7 +174,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
             var operand ast.Expr;if isNil(n.X) { operand=n.Y } else if isNil(n.Y) { operand=n.X }
             if operand!=nil { value:=e.expr(operand,depth+1);if !strings.HasPrefix(value["type"].(string),"slice:") { reject() };return map[string]any{"kind":"sliceIsNil","type":"bool","value":value,"invert":n.Op==token.NEQ} }
         }
-        ops:=map[token.Token]string{token.ADD:"add",token.SUB:"sub",token.MUL:"mul",token.QUO:"div",token.EQL:"eq",token.NEQ:"ne",token.LSS:"lt",token.GTR:"gt",token.LEQ:"le",token.GEQ:"ge",token.LAND:"and",token.LOR:"or"}
+        ops:=map[token.Token]string{token.ADD:"add",token.SUB:"sub",token.MUL:"mul",token.QUO:"div",token.EQL:"eq",token.NEQ:"ne",token.LSS:"lt",token.GTR:"gt",token.LEQ:"le",token.GEQ:"ge",token.LAND:"and",token.LOR:"or",token.AND:"bitAnd",token.OR:"bitOr",token.XOR:"bitXor",token.AND_NOT:"bitAndNot"}
         op,ok:=ops[n.Op]; if !ok { reject() }; a,b:=e.expr(n.X,depth+1),e.expr(n.Y,depth+1); if a["type"]!=b["type"] { reject() }; operand:=a["type"].(string)
         if strings.HasPrefix(operand,"struct:") { if op!="eq" && op!="ne" { reject() };return map[string]any{"kind":"structEq","type":"bool","op":op,"left":a,"right":b} }
         if strings.HasPrefix(operand,"slice:") || strings.HasPrefix(operand,"ptr:") && op!="eq" && op!="ne" { reject() }

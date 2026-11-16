@@ -62,6 +62,7 @@ Map<String,Object?> expression(Expression expr,Map<Object,String> vars,Map<Objec
   if(expr is PrefixExpression) {
     final op=expr.operator.lexeme;
     if(op=='!' && type=='bool') return {'kind':'not','type':type,'value':expression(expr.operand,vars,functions,depth+1)};
+    if(op=='~' && type=='i64') return {'kind':'bitNot','type':type,'value':expression(expr.operand,vars,functions,depth+1)};
     if(op=='-' && expr.operand is IntegerLiteral) {
       final n=(expr.operand as IntegerLiteral).value; if(n==null || n<=0) reject();
       return {'kind':'literal','type':type,'value':(-n).toString()};
@@ -75,7 +76,7 @@ Map<String,Object?> expression(Expression expr,Map<Object,String> vars,Map<Objec
   }
   if(expr is BinaryExpression) {
     final operator=expr.operator.lexeme;
-    const ops={'+':'add','-':'sub','*':'mul','==':'eq','!=':'ne','<':'lt','>':'gt','<=':'le','>=':'ge','&&':'and','||':'or'};
+    const ops={'+':'add','-':'sub','*':'mul','==':'eq','!=':'ne','<':'lt','>':'gt','<=':'le','>=':'ge','&&':'and','||':'or','&':'bitAnd','|':'bitOr','^':'bitXor'};
     final op=ops[operator]; if(op==null || (expr.element==null && operator!='&&' && operator!='||')) reject();
     final left=expression(expr.leftOperand,vars,functions,depth+1), right=expression(expr.rightOperand,vars,functions,depth+1);
     if(left['type']!=right['type']) reject();

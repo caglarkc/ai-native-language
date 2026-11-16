@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from .codec import CoreError, fail
+from .bitwise_lower_v02 import bit_not, bit_binary
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
@@ -620,6 +621,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 x=node['argument'].get('value')
                 if type(x) is not int or not 1<=x<=1<<31: fail('UNSUPPORTED_FEATURE','JavaScript negative number')
                 out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':str(-x)});return out,'i32'
+            if node['operator']=='~':
+                value,t=expression(node['argument'],region,scope,depth+1)
+                if t!='i32': fail('UNSUPPORTED_FEATURE','JavaScript bitwise operand')
+                return bit_not(region,ident,value,t),t
             if node['operator']=='!':
                 value,t=expression(node['argument'],region,scope,depth+1);value=truthy(value,t,region)
                 out=ident();region.append({'op':'not','id':out,'value':value});return out,'bool'
@@ -668,12 +673,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     converted=ident();out=ident();region.extend([{'op':'jsToPropertyKeyValue','id':converted,'value':key},{'op':'jsObjectHasProperty','id':out,'object':obj,'key':converted}]);return out,'bool'
                 key=property_key_value(key,kt,region)
                 out=ident();region.append({'op':'jsObjectHas','id':out,'object':obj,'key':key});return out,'bool'
-            if operator=='|' and node['right'].get('type')=='Literal' and type(node['right'].get('value')) is int and node['right']['value']==0:
+            if operator=='|' and node['right'].get('type')=='Literal' and type(node['right'].get('value')) is int and node['right']['value']==0 and node['left'].get('type')=='BinaryExpression' and node['left'].get('operator') in ('+','-'):
                 inner=node['left']
                 if inner.get('type')!='BinaryExpression' or inner['operator'] not in ('+','-'): fail('UNSUPPORTED_FEATURE','JavaScript ToInt32 operation')
                 left,lt=expression(inner['left'],region,scope,depth+1);right,rt=expression(inner['right'],region,scope,depth+1)
                 if lt!='i32' or rt!='i32': fail('INVALID_PROGRAM','JavaScript arithmetic types')
                 out=ident();region.append({'op':'add' if inner['operator']=='+' else 'sub','id':out,'left':left,'right':right});return out,'i32'
+            if operator in ('&','|','^'):
+                left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+                if lt!='i32' or rt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript bitwise operand')
+                return bit_binary(region,ident,left,right,'i32',{'&':'and','|':'or','^':'xor'}[operator]),'i32'
             if operator=='+':
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
                 if lt!='text' or rt!='text': fail('UNSUPPORTED_FEATURE','JavaScript string concatenation')
