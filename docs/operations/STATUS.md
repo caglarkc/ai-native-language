@@ -4220,3 +4220,5 @@ Additional focused checks exercised the `realm-utc` source path in P and generat
 Go now emits `jsDateEnableSetters` and uses the actual property/call path for the experimental dynamic Date realm profile. Generated Go executed focused builtin setter, custom own override and `valueOf` callback mutating the Date; the setter preserved its pre-coercion timestamp in that case. Mixed preinitialized realms still reject explicitly; broader shared-project and target conformance remain unverified.
 
 Java now emits the experimental dynamic Date setter bootstrap and property/call dispatch. Generated Java compiled and ran focused custom own-override and Date-mutating `valueOf` examples, preserving the saved pre-coercion timestamp. Mutable Date global/constructor and broad shared-realm conformance remain open.
+
+Ruby now emits the experimental dynamic Date setter bootstrap and lookup/call path. Generated Ruby executed a custom own override and a `valueOf` callback that mutated the Date while the setter preserved its captured timestamp. Broad realm behavior and target conformance remain unverified.
