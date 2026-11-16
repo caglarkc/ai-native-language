@@ -2901,3 +2901,5 @@ Dart now emits callable own-property backing and modeled reads; analysis reporte
 Swift now emits callable own-property backing and modeled reads; a generated project compiled and returned true for prototype.constructor identity. Ruby, Dart and Swift sloppy function receivers now retain callable identity instead of primitive boxing. General Function.prototype inheritance, function accessor descriptors and constructor calls remain open.
 
 Kotlin and C# now generate callable own-property backing and modeled reads, including sloppy function receiver preservation. Basic sources generated, but local compilers were unavailable, so syntax, shared execution and runtime behavior remain unverified. Function.prototype inheritance and constructor semantics remain open.
+
+PHP, Lua and R now generate callable own-property backing and modeled reads, with function receiver identity retained and PHP backing keys protected against object-id reuse. Basic sources generated; runtimes were unavailable, so syntax, callback lifetime and execution remain unverified. General Function.prototype, accessor definition and constructor behavior remain open.
