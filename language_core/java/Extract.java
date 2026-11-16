@@ -206,6 +206,22 @@ class Extract {
       }
       return "{\"kind\":\"alloc\",\"type\":"+q(ty)+",\"args\":"+args+"}";
     }
+    if(extended && t instanceof SwitchExpressionTree sw) {
+      TreePath selector=new TreePath(path,sw.getExpression());String selectorType=type(selector);
+      if(!selectorType.equals("int") && !selectorType.equals("java.lang.String")) throw new IllegalArgumentException("switch expression selector");
+      StringJoiner cases=new StringJoiner(",","[","]");
+      for(CaseTree branch:sw.getCases()) {
+        if(branch.getCaseKind()!=CaseTree.CaseKind.RULE || !(branch.getBody() instanceof ExpressionTree result)) throw new IllegalArgumentException("switch expression rule");
+        TreePath bp=new TreePath(path,branch),rp=new TreePath(bp,result);StringJoiner labels=new StringJoiner(",","[","]");
+        for(ExpressionTree label:branch.getExpressions()) {
+          TreePath lp=new TreePath(bp,label);boolean literal=label instanceof LiteralTree || selectorType.equals("int") && label instanceof UnaryTree unary && unary.getKind()==Tree.Kind.UNARY_MINUS && unary.getExpression() instanceof LiteralTree;
+          if(!literal || !type(lp).equals(selectorType)) throw new IllegalArgumentException("switch expression label");
+          labels.add(expression(lp,depth+1));
+        }
+        cases.add("{\"tests\":"+labels+",\"value\":"+expression(rp,depth+1)+"}");
+      }
+      return "{\"kind\":\"switchExpr\",\"type\":"+q(ty)+",\"selector\":"+expression(selector,depth+1)+",\"cases\":"+cases+"}";
+    }
     if(sharedFields && (t instanceof IdentifierTree || t instanceof MemberSelectTree)) {
       Element element=trees.getElement(path);
       if(staticFields.containsKey(element)) {

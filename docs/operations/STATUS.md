@@ -3614,3 +3614,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - The closed Ruby scalar profile now supports value-producing case expressions with one supported value expression per arm, final else or proven exhaustive Boolean matchers. Tail and assignment examples passed in P and one generated JavaScript check passed. Multi-statement arms, nil values, dynamic/overridden matchers and native target parity remain open.
 
 - Swift compiler-resolved scalar switch expressions now lower single-value arms with bool/integer literal patterns and a final default or proven exhaustive bool cases. Both Boolean inputs passed in P and one generated JavaScript check passed. Guards, custom patterns, multi-statement arms, richer types and native target parity remain unsupported or unverified.
+
+- Javac-resolved Java scalar switch expressions now support literal int/String labels, expression rules and a final default, with selector evaluated once and null String selector throwing before dispatch. Basic P checks covered grouped int labels, String match and null. Block/yield rules, computed constants, other selector types and target parity remain open.

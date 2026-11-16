@@ -178,6 +178,26 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     def expression(x,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         kind=x['kind'];typ=mapping[x['type']]
+        if kind=='switchExpr':
+            selector,selector_type=expression(x['selector'],region,scope,depth+1)
+            if selector_type not in ('i32','text'): fail('UNSUPPORTED_FEATURE','Java switch expression selector')
+            if selector_type=='text': checked=ident();region.append({'op':'length','id':checked,'text':selector})
+            tests=[];blocks=[];default=None
+            for case_index,case in enumerate(x['cases']):
+                values=case['tests'];arm_region=[];arm_value,arm_type=expression(case['value'],arm_region,dict(scope),depth+1)
+                arm_value=coerce(arm_value,arm_type,typ,arm_region);arm_id=ident();blocks.append({'id':arm_id,'params':[],'body':arm_region,'term':{'kind':'yield','value':arm_value}})
+                if not values:
+                    if default is not None or case_index+1!=len(x['cases']): fail('UNSUPPORTED_FEATURE','Java switch expression default order')
+                    default=arm_id
+                else: tests.extend((value,arm_id) for value in values)
+            if default is None: fail('UNSUPPORTED_FEATURE','Java switch expression exhaustiveness')
+            test_ids=[ident() for _ in tests]
+            for index,(test,arm_id) in enumerate(tests):
+                test_region=[];right,rt=expression(test,test_region,scope,depth+1)
+                if rt!=selector_type: fail('UNSUPPORTED_FEATURE','Java switch expression case type')
+                equal=ident();test_region.append({'op':'textEquals' if rt=='text' else 'eq','id':equal,'left':selector,'right':right});other=test_ids[index+1] if index+1<len(tests) else default
+                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':equal,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
+            result=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':descriptor(typ),'entry':test_ids[0] if test_ids else default,'args':[],'blocks':blocks});return result,typ
         if kind=='global':
             result=ident();region.append({'op':'globalLoad','id':result,'name':x['name'],'type':descriptor(typ)});return result,typ
         if kind=='parameter':
