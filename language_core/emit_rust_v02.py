@@ -378,6 +378,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='jsDateNew': t=Type('jsobject');expression='_js_date_new(_heap, '+v(op['value'])+')?'
             elif kind=='jsObjectNew': t=Type('jsobject');expression='_heap.borrow_mut().js_object_new()?'
             elif kind=='jsArgumentsMap': out.append(indent+'_heap.borrow_mut().js_arguments_map('+v(op['object'])+', &'+v(op['key'])+', &'+v(op['cell'])+')?;');continue
+            elif kind=='jsArgumentsIterator': t=Type('dynamic');expression='_heap.borrow_mut().js_arguments_iterator()?'
             elif kind=='jsArrayNew': t=Type('jsobject');expression='_heap.borrow_mut().js_array_new()?'
             elif kind in ('jsObjectGetIteratorSymbol','jsObjectHasIteratorSymbol','jsObjectHasOwnIteratorSymbol','jsObjectDeleteIteratorSymbol'):
                 t=Type('dynamic' if kind=='jsObjectGetIteratorSymbol' else 'bool');method={'jsObjectGetIteratorSymbol':'js_object_get_iterator_symbol','jsObjectHasIteratorSymbol':'js_object_has_iterator_symbol','jsObjectHasOwnIteratorSymbol':'js_object_has_own_iterator_symbol','jsObjectDeleteIteratorSymbol':'js_object_delete_iterator_symbol'}[kind];expression=('_js_object_get_iterator_symbol(_heap, '+v(op['object'])+')?' if kind=='jsObjectGetIteratorSymbol' else '_heap.borrow_mut().'+method+'('+v(op['object'])+')?')
@@ -854,6 +855,16 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     graph_enter=' let previous_graph=heap.borrow_mut().callback_graph.replace('+rust_string(graph_id)+'); let graph_guard=_GraphGuard { heap:heap.clone(),previous:previous_graph };' if global_manifest is not None else ''
     graph_exit=' drop(graph_guard);' if global_manifest is not None else ''
     lines.append('pub fn run('+', '.join(args)+') -> Outcome { '+heap_init+bind+claim+graph_enter+' let result=_execute(&heap'+(' , '+values if values else '')+');'+graph_exit+' let events='+events+'; Outcome { result, events } }')
+    if '"jsArgumentsIterator"' in encoded_program:
+        for index,line in enumerate(lines):
+            if 'struct Heap {' in line:
+                lines[index]=line.replace('struct Heap {','struct Heap { js_arguments_values:Option<Rc<Dynamic>>,',1)
+            if 'fn js_array_new(' in line:
+                old='self.js_object_define_data_descriptor(p,&Some(Rc::new("values".encode_utf16().collect())),method.clone(),true,false,true)?;'
+                if old not in line: fail('UNSUPPORTED_FEATURE','Rust arguments iterator runtime shape')
+                lines[index]=line.replace(old,'self.js_arguments_values=Some(method.clone()); '+old,1)
+        at=next(i for i,line in enumerate(lines) if 'fn js_array_new(' in line)
+        lines.insert(at,' fn js_arguments_iterator(&mut self)->Result<Rc<Dynamic>,String> { if self.js_arguments_values.is_none() { self.js_array_new()?; } self.js_arguments_values.clone().ok_or("INVALID_INPUT".into()) }')
     if '"jsArgumentsMap"' in encoded_program:
         def mapped_patch(prefix,old,new):
             for index,line in enumerate(lines):

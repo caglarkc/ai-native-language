@@ -655,6 +655,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     prologue.extend([{'op':'jsObjectNew','id':obj},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':obj,'prototype':parent_box},{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':length_box,'value':actual_length},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':length_box,'writable':True,'enumerable':False,'configurable':True},{'op':'const','id':index0,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
                     condition=[{'op':'lt','id':test,'left':cursor,'right':actual_length}];body=[{'op':'arrayLoad','id':item,'array':actual_array,'index':cursor},{'op':'dynamicBox','id':key_box,'value':cursor},{'op':'jsToPropertyKeyValue','id':key_value,'value':key_box},{'op':'jsObjectDefinePropertyData','object':obj,'key':key_value,'value':item},{'op':'add','id':next_cursor,'left':cursor,'right':one}]
                     prologue.extend([{'op':'loop','state':[{'id':cursor,'initial':index0,'result':finish}],'condition':condition,'test':test,'body':body,'next':[next_cursor]},{'op':'dynamicBox','id':obj_box,'value':obj}]);local['@argumentsObject']=(obj_box,'dynamic');arrow_mutable['@argumentsObject']=False
+                    iterator_symbol_id,iterator_method=(ident() for _ in range(2));prologue.extend([{'op':'jsSymbolIterator','id':iterator_symbol_id},{'op':'jsArgumentsIterator','id':iterator_method},{'op':'jsObjectUpdatePropertyDataDescriptor','object':obj,'key':iterator_symbol_id,'value':iterator_method,'hasValue':True,'writable':True,'enumerable':False,'configurable':True}])
                     if mapped_arguments:
                         for slot in sorted((name for name in local if name.startswith('@argmap:')),key=lambda name:int(name.split(':')[1])):
                             index=int(slot.split(':')[1]);zero,live,index_key=(ident() for _ in range(3));prologue.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':live,'array':local['@arglive:'+str(index)][0],'index':zero},{'op':'text','id':index_key,'units':list(map(ord,str(index)))},{'op':'if','condition':live,'then':[{'op':'jsArgumentsMap','object':obj,'key':index_key,'cell':local[slot][0]}],'else':[]}])
@@ -1115,7 +1116,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if item is not None and item.get('type')=='SpreadElement':
                             source=item.get('argument',{})
                             if source.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(source))
-                            obj,kind=object_global(*expression(source,region,scope,depth+1),source,region,scope)
+                            if source.get('type')=='Identifier' and source.get('name')=='arguments' and 'arguments' not in scope and '@argumentsObject' in scope:
+                                obj=ident();region.append({'op':'dynamicUnbox','id':obj,'value':scope['@argumentsObject'][0],'type':{'kind':'jsobject'}});kind='jsobject'
+                            else: obj,kind=object_global(*expression(source,region,scope,depth+1),source,region,scope)
                             if kind not in ('jsobject','text','dynamic','bool','i32','bigint','symbol'): fail('UNSUPPORTED_FEATURE','JavaScript array spread iterable type')
                             receiver=dynamic_value(obj,kind,region);method=ident();called=ident();iterator_obj=ident();iterator=ident()
                             if kind!='jsobject':
