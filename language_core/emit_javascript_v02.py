@@ -141,13 +141,19 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
                 scope[op['id']]=Type('dynamic');lines.append(prefix+'let '+v(op['id'])+' = _heap.jsSymbolIterator();')
             elif kind=='jsToPropertyKeyValue':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+'let '+v(op['id'])+' = _heap.jsToPropertyKeyValue('+v(op['value'])+');')
+            elif kind in ('jsObjectGetProperty','jsObjectHasProperty','jsObjectHasOwnProperty','jsObjectDeleteProperty'):
+                scope[op['id']]=Type('dynamic' if kind=='jsObjectGetProperty' else 'bool');method={'jsObjectGetProperty':'jsObjectGetProperty','jsObjectHasProperty':'jsObjectHasProperty','jsObjectHasOwnProperty':'jsObjectHasProperty','jsObjectDeleteProperty':'jsObjectDeleteProperty'}[kind]
+                lines.append(prefix+'let '+v(op['id'])+' = _heap.'+method+'('+v(op['object'])+', '+v(op['key'])+(', true' if kind=='jsObjectHasOwnProperty' else '')+');')
+            elif kind in ('jsObjectSetProperty','jsObjectDefinePropertyData'):
+                lines.append(prefix+'_heap.jsObjectSetProperty('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+(', true' if kind=='jsObjectDefinePropertyData' else '')+');')
             elif kind in ('jsObjectGetSymbol','jsObjectHasSymbol','jsObjectHasOwnSymbol','jsObjectDeleteSymbol'):
                 scope[op['id']]=Type('dynamic' if kind=='jsObjectGetSymbol' else 'bool');method={'jsObjectGetSymbol':'jsObjectGetSymbol','jsObjectHasSymbol':'jsObjectHasSymbol','jsObjectHasOwnSymbol':'jsObjectHasSymbol','jsObjectDeleteSymbol':'jsObjectDeleteSymbol'}[kind]
                 lines.append(prefix+'let '+v(op['id'])+' = _heap.'+method+'('+v(op['object'])+', '+v(op['key'])+(', true' if kind=='jsObjectHasOwnSymbol' else '')+');')
             elif kind in ('jsObjectSetSymbol','jsObjectDefineSymbolData'):
                 lines.append(prefix+'_heap.jsObjectSetSymbol('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+(', true' if kind=='jsObjectDefineSymbolData' else '')+');')
-            elif kind=='jsObjectDefineCallableSymbolAccessor':
-                lines.append(prefix+'_heap.jsObjectDefineCallableSymbolAccessor('+v(op['object'])+', '+v(op['key'])+', '+q(op['mode'])+', '+callback(op['callee'])+', ['+', '.join(v(x) for x in op['captures'])+']);')
+            elif kind in ('jsObjectDefineCallableSymbolAccessor','jsObjectDefineCallablePropertyAccessor'):
+                method='jsObjectDefineCallableSymbolAccessor' if kind=='jsObjectDefineCallableSymbolAccessor' else 'jsObjectDefineCallablePropertyAccessor'
+                lines.append(prefix+'_heap.'+method+'('+v(op['object'])+', '+v(op['key'])+', '+q(op['mode'])+', '+callback(op['callee'])+', ['+', '.join(v(x) for x in op['captures'])+']);')
             elif kind in ('jsCallBuiltin','jsCall'):
                 scope[op['id']]=Type('dynamic');lines.append(prefix+'let '+v(op['id'])+' = _heap.'+('jsCallBuiltin' if kind=='jsCallBuiltin' else 'jsCall')+'('+v(op['function'])+', '+v(op['receiver'])+', ['+', '.join(v(x) for x in op['args'])+']);')
             elif kind=='jsObjectGetPrototype': scope[op['id']]=Type('dynamic');lines.append(prefix+'let '+v(op['id'])+' = _heap.jsObjectGetPrototype('+v(op['object'])+');')
@@ -361,6 +367,8 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
     lines.insert(heap_end,',   jsToPropertyKey(v) { const [k,x]=this.jsValue(v); if(k==="text") return x; let s; if(k==="jsundefined") s="undefined"; else if(k==="jsnull") s="null"; else if(k==="bool") s=x ? "true" : "false"; else if(k==="i32" || k==="bigint") s=String(x); else throw new TypeError("unsupported JavaScript property key conversion"); return Object.freeze(Array.from(s,c=>c.charCodeAt(0))); }')
     heap_end=lines.index('  };',heap_start)
     lines.insert(heap_end,',   jsToPropertyKeyValue(v) { const [kind]=this.jsValue(v); return kind==="jssymbol" ? v : _dynamic('+q(repr(Type('text')))+',this.jsToPropertyKey(v)); }')
+    heap_end=lines.index('  };',heap_start)
+    lines.insert(heap_end,',   jsPropertyKeyParts(key) { const [kind,value]=this.jsValue(key); if(kind!=="text" && kind!=="jssymbol") throw new TypeError("invalid JavaScript property key"); return [kind,value]; }, jsObjectGetProperty(o,key) { const [kind,value]=this.jsPropertyKeyParts(key); return kind==="jssymbol" ? this.jsObjectGetSymbol(o,key) : this.jsObjectGet(o,value); }, jsObjectHasProperty(o,key,own=false) { const [kind,value]=this.jsPropertyKeyParts(key); return kind==="jssymbol" ? this.jsObjectHasSymbol(o,key,own) : this.jsObjectHas(o,value,own); }, jsObjectSetProperty(o,key,value,define=false) { const [kind,raw]=this.jsPropertyKeyParts(key); if(kind==="jssymbol") return this.jsObjectSetSymbol(o,key,value,define); if(define) return this.jsObjectDefineData(o,raw,value); return this.jsObjectSet(o,raw,value); }, jsObjectDeleteProperty(o,key) { const [kind,value]=this.jsPropertyKeyParts(key); return kind==="jssymbol" ? this.jsObjectDeleteSymbol(o,key) : this.jsObjectDelete(o,value); }, jsObjectDefineCallablePropertyAccessor(o,key,mode,fn,captures) { const [kind,value]=this.jsPropertyKeyParts(key); return kind==="jssymbol" ? this.jsObjectDefineCallableSymbolAccessor(o,key,mode,fn,captures) : this.jsObjectDefineCallableAccessor(o,value,mode,fn,captures); }')
     heap_end=lines.index('  };',heap_start)
     lines.insert(heap_end,',   jsObjectDefineData(o,key,value) { const obj=jsObjects.get(o); if(!obj) throw new TypeError("invalid JavaScript object"); const k=key.join(","), old=obj.properties.get(k), fresh=!old; if(fresh && (obj.properties.size+obj.symbolProperties.size+(obj.iteratorSymbol!==null?1:0)>=1000000 || keyUnits+key.length>1000000)) throw new Error("RESOURCE_LIMIT"); _record(["js_property_define",o.id,key]); obj.properties.set(k,{key:[...key],value}); obj.nonEnumerable.delete(k); if(fresh) keyUnits+=key.length; else if(old.accessor) jsAccessorUnits-=jsAccessorSize(old.getter)+jsAccessorSize(old.setter); }')
     heap_end=lines.index('  };',heap_start)

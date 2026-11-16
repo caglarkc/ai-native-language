@@ -122,14 +122,20 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_symbol_iterator()')
             elif kind=='jsToPropertyKeyValue':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_to_property_key_value('+v(op['value'])+')')
+            elif kind in ('jsObjectGetProperty','jsObjectHasProperty','jsObjectHasOwnProperty','jsObjectDeleteProperty'):
+                scope[op['id']]=Type('dynamic' if kind=='jsObjectGetProperty' else 'bool');method={'jsObjectGetProperty':'js_object_get_property','jsObjectHasProperty':'js_object_has_property','jsObjectHasOwnProperty':'js_object_has_property','jsObjectDeleteProperty':'js_object_delete_property'}[kind]
+                lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+v(op['object'])+', '+v(op['key'])+(', own=True' if kind=='jsObjectHasOwnProperty' else '')+')')
+            elif kind in ('jsObjectSetProperty','jsObjectDefinePropertyData'):
+                lines.append(prefix+'_heap.js_object_set_property('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+(', define=True' if kind=='jsObjectDefinePropertyData' else '')+')')
             elif kind in ('jsObjectGetSymbol','jsObjectHasSymbol','jsObjectHasOwnSymbol','jsObjectDeleteSymbol'):
                 scope[op['id']]=Type('dynamic' if kind=='jsObjectGetSymbol' else 'bool');method={'jsObjectGetSymbol':'js_object_get_symbol','jsObjectHasSymbol':'js_object_has_symbol','jsObjectHasOwnSymbol':'js_object_has_symbol','jsObjectDeleteSymbol':'js_object_delete_symbol'}[kind]
                 lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+v(op['object'])+', '+v(op['key'])+(', own=True' if kind=='jsObjectHasOwnSymbol' else '')+')')
             elif kind in ('jsObjectSetSymbol','jsObjectDefineSymbolData'):
                 lines.append(prefix+'_heap.js_object_set_symbol('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+(', define=True' if kind=='jsObjectDefineSymbolData' else '')+')')
-            elif kind=='jsObjectDefineCallableSymbolAccessor':
+            elif kind in ('jsObjectDefineCallableSymbolAccessor','jsObjectDefineCallablePropertyAccessor'):
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
-                lines.append(prefix+'_heap.js_object_define_callable_symbol_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+')')
+                method='js_object_define_callable_symbol_accessor' if kind=='jsObjectDefineCallableSymbolAccessor' else 'js_object_define_callable_property_accessor'
+                lines.append(prefix+'_heap.'+method+'('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+')')
             elif kind in ('jsCallBuiltin','jsCall'):
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.'+('js_call_builtin' if kind=='jsCallBuiltin' else 'js_call')+'('+v(op['function'])+', '+v(op['receiver'])+', ['+', '.join(v(x) for x in op['args'])+'])')
             elif kind=='jsObjectGetPrototype': scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_object_get_prototype('+v(op['object'])+')')

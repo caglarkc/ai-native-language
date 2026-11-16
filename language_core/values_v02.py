@@ -337,6 +337,28 @@ class Heap:
     def js_to_property_key_value(self,value):
         kind,_=self._js_value(value)
         return value if kind=='jssymbol' else DynamicValue(Type('text'),self.js_to_property_key(value))
+    def _js_property_key_value(self,key):
+        kind,value=self._js_value(key)
+        if kind not in ('text','jssymbol'): fail('INVALID_PROGRAM','JavaScript property key value')
+        return kind,value
+    def js_object_get_property(self,ref,key):
+        kind,value=self._js_property_key_value(key)
+        return self.js_object_get_symbol(ref,key) if kind=='jssymbol' else self.js_object_get(ref,value)
+    def js_object_has_property(self,ref,key,*,own=False):
+        kind,value=self._js_property_key_value(key)
+        return self.js_object_has_symbol(ref,key,own=own) if kind=='jssymbol' else self.js_object_has(ref,value,own=own)
+    def js_object_set_property(self,ref,key,value,*,define=False):
+        kind,raw=self._js_property_key_value(key)
+        if kind=='jssymbol': self.js_object_set_symbol(ref,key,value,define=define)
+        elif define: self.js_object_define_data(ref,raw,value)
+        else: self.js_object_set(ref,raw,value)
+    def js_object_delete_property(self,ref,key):
+        kind,value=self._js_property_key_value(key)
+        return self.js_object_delete_symbol(ref,key) if kind=='jssymbol' else self.js_object_delete(ref,value)
+    def js_object_define_callable_property_accessor(self,ref,key,mode,callback,captures):
+        kind,value=self._js_property_key_value(key)
+        if kind=='jssymbol': self.js_object_define_callable_symbol_accessor(ref,key,mode,callback,captures)
+        else: self.js_object_define_callable_accessor(ref,value,mode,callback,captures)
     def js_truthy(self,value):
         kind,v=self._js_value(value)
         if kind in ('jsundefined','jsnull'): return False
