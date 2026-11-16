@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from .codec import CoreError, fail
+from .numeric_lower_v02 import trunc_bigint_divmod
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_shift_constant, bigint_bit_binary, bigint_shift_dynamic, unsigned_i32_f64
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -701,9 +702,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if lt==rt=='bigint': return bigint_bit_binary(region,ident,left,right,{'&':'and','|':'or','^':'xor'}[operator]),'bigint'
                 if lt!='i32' or rt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript bitwise operand')
                 return bit_binary(region,ident,left,right,'i32',{'&':'and','|':'or','^':'xor'}[operator]),'i32'
-            if operator=='+':
+            if operator in ('+','-','*','/','%'):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
-                if lt!='text' or rt!='text': fail('UNSUPPORTED_FEATURE','JavaScript string concatenation')
+                if lt==rt=='bigint':
+                    if operator in ('/','%'): return trunc_bigint_divmod(region,ident,left,right,remainder=operator=='%'),'bigint'
+                    out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,'bigint'
+                if operator!='+' or lt!='text' or rt!='text': fail('UNSUPPORTED_FEATURE','JavaScript arithmetic operands')
                 out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
             if operator in ('===','!==','<','>','<=','>='):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)

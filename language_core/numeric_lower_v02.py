@@ -105,3 +105,17 @@ def signed_i64_bytes(region, ident, number):
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)
     region.extend(temporary);return result
+
+
+def trunc_bigint_divmod(region, ident, left, right, *, remainder=False, zero_error='javascript.RangeError'):
+    """Truncate signed bigint division toward zero with source-specific zero error."""
+    zero,one,is_zero,quotient,rem,ln,rn,same,opposite,rem_zero,nonzero=(ident() for _ in range(11))
+    region.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'const','id':one,'type':{'kind':'bigint'},'value':'1'},
+                   {'op':'eq','id':is_zero,'left':right,'right':zero},{'op':'if','condition':is_zero,'then':[{'op':'throw','type':zero_error}],'else':[]},
+                   {'op':'floorDiv','id':quotient,'left':left,'right':right},{'op':'mod','id':rem,'left':left,'right':right},
+                   {'op':'lt','id':ln,'left':left,'right':zero},{'op':'lt','id':rn,'left':right,'right':zero},{'op':'eq','id':same,'left':ln,'right':rn},{'op':'not','id':opposite,'value':same},
+                   {'op':'eq','id':rem_zero,'left':rem,'right':zero},{'op':'not','id':nonzero,'value':rem_zero}])
+    entry,check,adjust,plain,result,adjusted=(ident() for _ in range(6));base=rem if remainder else quotient
+    operation={'op':'sub' if remainder else 'add','id':adjusted,'left':rem if remainder else quotient,'right':right if remainder else one}
+    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':opposite,'trueTarget':check,'trueArgs':[],'falseTarget':plain,'falseArgs':[]}},{'id':check,'params':[],'body':[],'term':{'kind':'branch','condition':nonzero,'trueTarget':adjust,'trueArgs':[],'falseTarget':plain,'falseArgs':[]}},{'id':adjust,'params':[],'body':[operation],'term':{'kind':'yield','value':adjusted}},{'id':plain,'params':[],'body':[],'term':{'kind':'yield','value':base}}]
+    blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':{'kind':'bigint'},'entry':entry,'args':[],'blocks':blocks});return result
