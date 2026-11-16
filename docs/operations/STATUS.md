@@ -3081,3 +3081,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Dart runtime now shares a callable Function.prototype for backed functions and supports prototype identity, calling and cycle checks. Basic generated Dart identity/call and cycle examples passed; unimplemented intrinsic properties/mutations, other targets and broader verification remain open.
 
 - Swift runtime now shares a callable Function.prototype for backed functions and supports prototype identity, calling and cycle checks. Basic generated Swift identity/call and cycle examples passed; unimplemented intrinsic properties/mutations, other targets and broader verification remain open.
+
+- Kotlin, C#, PHP, Lua, R, Rust and C runtime sources now explicitly reject function-valued prototype-chain cases in isPrototypeOf and legacy prototype setters until their callable prototype model is implemented; this replaces prior silent false/ignored behavior. Only emitter syntax was checked; target execution and comprehensive verification remain deferred.
