@@ -33,10 +33,17 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
     if result.returncode or len(result.stdout)>8*1024*1024: fail('UNSUPPORTED_FEATURE','JavaScript script syntax')
     try: tree=json.loads(result.stdout)
     except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
+    pending_date=[tree];date_used=False
+    while pending_date:
+        item=pending_date.pop()
+        if isinstance(item,dict):
+            if item.get('type')=='Identifier' and item.get('name')=='Date': date_used=True
+            pending_date.extend(item.values())
+        elif isinstance(item,list): pending_date.extend(item)
     functions=[];declarations=[];steps=[];names=set();lexical={};strict=False;directive=True
     def register_var(decl):
         target=decl.get('id',{});name=target.get('name')
-        if target.get('type')!='Identifier' or not isinstance(name,str) or name in ('globalThis','undefined','NaN','Infinity','Object','Symbol','Reflect'):
+        if target.get('type')!='Identifier' or not isinstance(name,str) or name in ('globalThis','undefined','NaN','Infinity','Object','Symbol','Reflect','Date'):
             fail('UNSUPPORTED_FEATURE','JavaScript script global name')
         if name in lexical: fail('CONFLICT','JavaScript script global lexical binding')
         names.add(name)
@@ -90,7 +97,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         declaration_kind=item['kind']
         for decl in item.get('declarations',[]):
             target=decl.get('id',{});name=target.get('name')
-            if target.get('type')!='Identifier' or not isinstance(name,str) or name in ('globalThis','undefined','NaN','Infinity','Object','Symbol','Reflect'):
+            if target.get('type')!='Identifier' or not isinstance(name,str) or name in ('globalThis','undefined','NaN','Infinity','Object','Symbol','Reflect','Date'):
                 fail('UNSUPPORTED_FEATURE','JavaScript script global name')
             if declaration_kind=='var':
                 if name in lexical: fail('CONFLICT','JavaScript script global lexical binding')
@@ -100,7 +107,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 lexical[name]=declaration_kind
             declarations.append((name,decl.get('init'),declaration_kind));steps.append(('declaration',(name,decl.get('init'),declaration_kind)))
     fn_names=[x['id']['name'] for x in functions]
-    if not functions or len(fn_names)!=len(set(fn_names)) or set(fn_names).intersection({'globalThis','undefined','NaN','Infinity','Object','Symbol','Reflect'}) or (names|set(lexical)).intersection(fn_names) or set(signatures)!=set(fn_names) or not set(entries)<=set(fn_names): fail('INVALID_FORMAT','JavaScript script functions and signatures')
+    if not functions or len(fn_names)!=len(set(fn_names)) or set(fn_names).intersection({'globalThis','undefined','NaN','Infinity','Object','Symbol','Reflect','Date'}) or (names|set(lexical)).intersection(fn_names) or set(signatures)!=set(fn_names) or not set(entries)<=set(fn_names): fail('INVALID_FORMAT','JavaScript script functions and signatures')
     # Function-object backing is opt-in while target support is incomplete.
     function_properties=False;pending=list(functions)+[node for kind,step in steps for node in (step if kind=='declaration' else (step,))]
     while pending:
@@ -121,7 +128,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 pending.append(x.get('right'));continue
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name')=='globalThis':
                 prop=x.get('property',{});name=prop.get('name') if not x.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
-                if not isinstance(name,str) or name not in names | set(fn_names) | {'undefined','NaN','Infinity','Object','Symbol'}: fail('UNSUPPORTED_FEATURE','JavaScript script global observation')
+                if not isinstance(name,str) or name not in names | set(fn_names) | {'undefined','NaN','Infinity','Object','Symbol','Date'}: fail('UNSUPPORTED_FEATURE','JavaScript script global observation')
                 pending.extend(value for key,value in x.items() if key!='object');continue
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name') in ('Object','Symbol'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name')=='Reflect':
@@ -134,6 +141,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         elif isinstance(x,list): pending.extend(x)
     bindings={name:{'kind':'dynamic','mutable':True,'scriptProperty':name} for name in names}
     bindings.update({name:{'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptIntrinsic':True} for name in ('Object','Symbol')})
+    if date_used: bindings['Date']={'kind':'dynamic','mutable':True,'scriptProperty':'Date','scriptIntrinsic':True}
     bindings['Reflect']={'kind':'dynamic','mutable':True,'scriptProperty':'Reflect'}
     bindings.update({name:{'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptFunction':True,'scriptInstantiated':True} for name in fn_names})
     bindings.update({name:{'name':'script::lexical::'+name,'kind':'dynamic','mutable':kind=='let','lexicalFlag':'script::lexical-init::'+name} for name,kind in lexical.items()})
@@ -189,7 +197,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                         if callee['name'] in function_nodes: check_static_call(callee['name'])
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='globalThis':
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
-                        if not isinstance(key,str) or key not in names | set(fn_names) | {'undefined','NaN','Infinity','Object','Symbol'}: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
+                        if not isinstance(key,str) or key not in names | set(fn_names) | {'undefined','NaN','Infinity','Object','Symbol','Date'}: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
                         pending.extend(value for key,value in item.items() if key!='object');continue
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name') in ('Object','Symbol'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='Reflect':
@@ -216,7 +224,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         common_signatures[init_name]={'params':[],'returns':'bool'}
         source_tree=init_tree;common_bindings=init_bindings
         function_symbols={}
-        init=import_javascript('',signature=init_signature,entry_name=init_name,_tree=copy.deepcopy(source_tree),global_bindings=common_bindings,_identity_seed=seed,symbol_metadata=function_symbols)
+        init=import_javascript('',signature=init_signature,entry_name=init_name,_tree=copy.deepcopy(source_tree),global_bindings=common_bindings,_identity_seed=seed,symbol_metadata=function_symbols,date_profile='dynamic-realm' if date_used else 'closed')
         used=set()
         def ident():
             while True:
@@ -250,7 +258,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         exports.append({'name':init_name,'sourceManifestHash':hashlib.sha256(canonical(init_manifest)).hexdigest(),'sourceManifest':init_manifest,'program':init});initializers=[{'module':'script','name':init_name}]
     for name in sorted(entries):
         signature=copy.deepcopy(common_signatures[name]);signature['helpers']={k:copy.deepcopy(v) for k,v in common_signatures.items() if k!=name}
-        program=import_javascript('',signature=signature,entry_name=name,_tree=copy.deepcopy(source_tree),global_bindings=common_bindings,_identity_seed=seed)
+        program=import_javascript('',signature=signature,entry_name=name,_tree=copy.deepcopy(source_tree),global_bindings=common_bindings,_identity_seed=seed,date_profile='dynamic-realm' if date_used else 'closed')
         if init_body is not None:
             function=next(x for x in program['instructions'] if x['op']=='function');function['body']=copy.deepcopy(init_body);program['instructions']=copy.deepcopy(wrappers)+program['instructions']
             # Public calls resolve the live global binding, just like source calls.
