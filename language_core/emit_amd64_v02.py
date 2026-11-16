@@ -53,6 +53,10 @@ extern void __gmpz_clear(__mpz_struct *);
 extern void __gmpz_set(__mpz_struct *,const __mpz_struct *);
 extern int __gmpz_set_str(__mpz_struct *,const char *,int);
 extern void __gmpz_set_si(__mpz_struct *,long);
+extern void __gmpz_set_d(__mpz_struct *,double);
+extern unsigned long __gmpz_fdiv_q_ui(__mpz_struct *,const __mpz_struct *,unsigned long);
+extern void __gmpz_mul_ui(__mpz_struct *,const __mpz_struct *,unsigned long);
+extern void __gmpz_sub_ui(__mpz_struct *,const __mpz_struct *,unsigned long);
 extern void __gmpz_mul_2exp(__mpz_struct *,const __mpz_struct *,unsigned long);
 extern void __gmpz_ui_pow_ui(__mpz_struct *,unsigned long,unsigned long);
 extern void __gmpz_add_ui(__mpz_struct *,const __mpz_struct *,unsigned long);
@@ -71,6 +75,10 @@ extern char *__gmpz_get_str(char *,int,const __mpz_struct *);
 #define mpz_set __gmpz_set
 #define mpz_set_str __gmpz_set_str
 #define mpz_set_si __gmpz_set_si
+#define mpz_set_d __gmpz_set_d
+#define mpz_fdiv_q_ui __gmpz_fdiv_q_ui
+#define mpz_mul_ui __gmpz_mul_ui
+#define mpz_sub_ui __gmpz_sub_ui
 #define mpz_mul_2exp __gmpz_mul_2exp
 #define mpz_ui_pow_ui __gmpz_ui_pow_ui
 #define mpz_add_ui __gmpz_add_ui
