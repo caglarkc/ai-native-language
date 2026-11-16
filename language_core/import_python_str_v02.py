@@ -920,7 +920,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 def local_writes(items):
                     return {n.id for stmt in items for n in ast.walk(stmt) if isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id not in global_bindings}
                 body_writes=local_writes(item.body);handler_writes=set().union(*(local_writes(h.body) for h in item.handlers))
-                stateful=bool(body_writes|handler_writes|local_writes(item.finalbody))
+                changed=body_writes|handler_writes|local_writes(item.finalbody);stateful=bool(changed)
                 handlers={};seen=set()
                 for handler in item.handlers:
                     if handler.name is not None or not isinstance(handler.type,ast.Name) or handler.type.id not in exception_names or handler.type.id in seen: fail('UNSUPPORTED_FEATURE','Python CFG exception handler')
@@ -928,7 +928,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     for thrown in sorted(exception_names):
                         key='python.'+thrown
                         if catches(thrown,handler.type.id) and key not in handlers: handlers[key]={'kind':'sequence','items':[cfg_record(x,depth+1) for x in handler.body]}
-                return {'kind':'try','stateful':stateful,'body':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'handlers':handlers,'finally':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.finalbody]}}
+                return {'kind':'try','stateful':stateful,'statefulNames':sorted(changed),'body':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'handlers':handlers,'finally':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.finalbody]}}
             if isinstance(item,ast.If):
                 return {'kind':'if','condition':item.test,'then':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
             if isinstance(item,ast.While):
