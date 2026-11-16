@@ -4340,3 +4340,5 @@ Ruby and Dart Date constructor backings now permit ordinary static descriptor mu
 Kotlin, C# and Swift sources now generate ordinary Date constructor static descriptors and a clock-dependent Date.now placeholder that rejects. Shared source generation succeeded, and Swift passed syntax parsing; target compilation/execution and descriptor semantics remain unverified.
 
 C/C++ Date constructor backing now permits ordinary static descriptor mutation and exposes a clock-dependent Date.now placeholder that rejects. Shared replacement/read examples compiled and ran on C and C++; AMD64 assembly was generated only. Other descriptor transitions and AMD64 execution remain unverified.
+
+PHP, Lua, R and Rust Date constructor sources now generate mutable static descriptors and a Date.now placeholder that rejects until an authorized clock path exists. PHP/Lua/R shared source and Rust individual-entry source generation succeeded; compilation and execution are unverified, and Rust shared callbacks plus error handling still reject the tested graph.
