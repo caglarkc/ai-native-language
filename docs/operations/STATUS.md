@@ -4326,3 +4326,5 @@ Swift shared Date constructor source now includes `Date.UTC`; the generated shar
 PHP and Lua shared Date constructor sources now include `Date.UTC`, converting arguments before bounded arbitrary-precision calendar arithmetic. Shared source generation succeeded for both. Neither runtime is available locally; PHP GMP and Lua bint behavior, syntax and execution remain unverified. Lua requires bint and retains explicit rejection if unavailable.
 
 R shared Date constructor source now includes `Date.UTC`, using GMP calendar arithmetic; source generation succeeded. The R parser, GMP integration and execution are not available locally and remain unverified.
+
+Rust Date constructor source now includes `Date.UTC` with numeric conversion before calendar arithmetic. A single-entry source was generated; the shared-project callback/error guard still rejects the tested source graph, and no Rust compiler is available to validate the new code.
