@@ -1087,7 +1087,7 @@ class Heap:
         self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') not in (None,'Array'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') not in (None,'Array','String'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             value=obj['iterator_symbol']
             if value is not None:
                 self._log(('js_iterator_symbol_get',ref.object_id))
@@ -1103,7 +1103,7 @@ class Heap:
         self._js_object(ref);cursor=ref;found=False
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') not in (None,'Array'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') not in (None,'Array','String'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             if obj['iterator_symbol'] is not None: found=True;break
             cursor=obj['prototype']
         self._log(('js_iterator_symbol_has_inherited',ref.object_id));return found

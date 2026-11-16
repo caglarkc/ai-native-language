@@ -658,7 +658,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             if any(marker in line for marker in ('func (h *Heap) jsGetDepth(', 'func (h *Heap) jsObjectHas(', 'func (h *Heap) jsSetDepth(')):
                 line=line.replace('for x:=o;x!=nil;x=x.prototype {', 'for x:=o;x!=nil;x=x.prototype { h.jsVisibleKey(x,key);',1)
             if any(marker in line for marker in ('func (h *Heap) jsObjectGetIteratorSymbol(', 'func (h *Heap) jsObjectHasIteratorSymbol(')):
-                line=line.replace('for x:=o; x!=nil; x=x.prototype {', 'for x:=o; x!=nil; x=x.prototype { if x.intrinsic!="Array" { h.jsVisible(x) };',1)
+                line=line.replace('for x:=o; x!=nil; x=x.prototype {', 'for x:=o; x!=nil; x=x.prototype { if x.intrinsic!="Array" && x.intrinsic!="String" { h.jsVisible(x) };',1)
             if 'func (h *Heap) jsObjectSetIteratorSymbol(' in line:
                 line=line.replace('for x:=o; x!=nil; x=x.prototype {', 'for x:=o; x!=nil; x=x.prototype { h.jsVisible(x);',1)
             if any(marker in line for marker in ('func (h *Heap) jsSetDepth(', 'func (h *Heap) jsPrepareProperty(')): line=line.replace('h.jsObjectCheck(o);','h.jsObjectCheck(o); h.jsCheckWrapperKey(o,key);',1)

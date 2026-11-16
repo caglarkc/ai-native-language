@@ -503,7 +503,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     for i,line in enumerate(lines):
         if 'def js_set_prototype(' in line: line=line.replace('js_check(o);','js_check(o); raise "UNSUPPORTED_FEATURE: JavaScript intrinsic prototype mutation" if o.intrinsic;',1)
         if any(x in line for x in ('def js_object_get(o,key,', 'def js_object_has(o,key,', 'def js_object_set(o,key,')): line=line.replace('while x;', 'while x; js_visible_key(x,key);',1)
-        if any(x in line for x in ('def js_object_get_iterator_symbol(', 'def js_object_has_iterator_symbol(')): line=line.replace('while x;', 'while x; js_visible(x) unless x.intrinsic=="Array";',1)
+        if any(x in line for x in ('def js_object_get_iterator_symbol(', 'def js_object_has_iterator_symbol(')): line=line.replace('while x;', 'while x; js_visible(x) unless ["Array","String"].include?(x.intrinsic);',1)
         if 'def js_object_set_iterator_symbol(' in line: line=line.replace('while x;', 'while x; js_visible(x);',1)
         if any(x in line for x in ('def js_object_set(o,key,','def js_property_fresh(')): line=line.replace('js_check(o);','js_check(o); js_check_wrapper_key(o,key);',1)
         if 'def js_object_delete(o,key)' in line: line=line.replace('js_check(o); log("js_property_delete",o.id);','js_check(o); raise "UNSUPPORTED_FEATURE: JavaScript intrinsic descriptor" if o.intrinsic; log("js_property_delete",o.id); return false if js_wrapper_fixed(o,key);',1)

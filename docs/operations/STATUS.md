@@ -3260,3 +3260,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust target now emits the modeled primitive String iterator used by array spread. Only source generation was checked; rustc is unavailable, shared callback guards can reject project emission, and borrowing, surrogate handling, mutation and iterator prototype behavior remain unverified.
 
 - The C++ target also compiled and returned true for the A+emoji string spread smoke. AMD64 project emission remains unavailable for this path; wider C++ behavior remains unverified.
+
+- Modeled String prototype iterator lookup now also permits boxed-string receivers across P and generated targets. A direct P boxed-string iterator smoke and the P/Node primitive spread smoke passed; target-specific boxed-string paths, getter mutation and behavior on unmodeled iterator prototypes remain unverified.

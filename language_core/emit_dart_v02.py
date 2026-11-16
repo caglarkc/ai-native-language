@@ -632,7 +632,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         if any(x in line for x in ('Dynamic jsObjectGet(JSObj o,','bool jsObjectHas(JSObj o,','void jsObjectSet(JSObj o,')):
             line=line.replace('for(JSObj? x=o;x!=null;x=x.prototype) {', 'for(JSObj? x=o;x!=null;x=x.prototype) { jsVisibleKey(x,key);',1).replace('for(JSObj? x=o;x!=null;x=own ? null : x.prototype) {', 'for(JSObj? x=o;x!=null;x=own ? null : x.prototype) { jsVisibleKey(x,key);',1)
         if any(x in line for x in ('Dynamic jsObjectGetIteratorSymbol(JSObj o)','bool jsObjectHasIteratorSymbol(JSObj o)')):
-            line=line.replace('for(JSObj? x=o;x!=null;x=x.prototype) {', 'for(JSObj? x=o;x!=null;x=x.prototype) { if(x.intrinsic!="Array") jsVisible(x);',1)
+            line=line.replace('for(JSObj? x=o;x!=null;x=x.prototype) {', 'for(JSObj? x=o;x!=null;x=x.prototype) { if(x.intrinsic!="Array" && x.intrinsic!="String") jsVisible(x);',1)
         if 'void jsObjectSetIteratorSymbol(JSObj o,' in line:
             line=line.replace('for(JSObj? x=o;x!=null;x=x.prototype) {', 'for(JSObj? x=o;x!=null;x=x.prototype) { jsVisible(x);',1)
         if any(x in line for x in ('void jsObjectSet(JSObj o,','jsPropertyFresh(JSObj o,')): line=line.replace('jsCheck(o);','jsCheck(o); jsCheckWrapperKey(o,key);',1)

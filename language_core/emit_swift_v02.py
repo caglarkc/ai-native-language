@@ -677,7 +677,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     for i,line in enumerate(lines):
         if 'func jsSetPrototype(_ o:JSObj,' in line: line=line.replace('try jsCheck(o);','try jsCheck(o); if o.intrinsic != nil { throw VMError.unsupported("JavaScript intrinsic prototype mutation") };',1)
         if any(x in line for x in ('func jsObjectGet(_ o:JSObj,','func jsObjectHas(_ o:JSObj,','func jsObjectSet(_ o:JSObj,')): line=line.replace('while let node=x {','while let node=x { try jsVisibleKey(node,key);',1)
-        if any(x in line for x in ('func jsObjectGetIteratorSymbol(_ o:JSObj)','func jsObjectHasIteratorSymbol(_ o:JSObj)')): line=line.replace('while let node=x {','while let node=x { if node.intrinsic != "Array" { try jsVisible(node) };',1)
+        if any(x in line for x in ('func jsObjectGetIteratorSymbol(_ o:JSObj)','func jsObjectHasIteratorSymbol(_ o:JSObj)')): line=line.replace('while let node=x {','while let node=x { if node.intrinsic != "Array" && node.intrinsic != "String" { try jsVisible(node) };',1)
         if 'func jsObjectSetIteratorSymbol(_ o:JSObj,' in line: line=line.replace('while let node=x {','while let node=x { try jsVisible(node);',1)
         if any(x in line for x in ('func jsObjectSet(_ o:JSObj,','func jsPropertyFresh(_ o:JSObj,')): line=line.replace('try jsCheck(o);','try jsCheck(o); try jsCheckWrapperKey(o,key);',1)
         if 'func jsObjectDelete(_ o:JSObj,' in line: line=line.replace('try jsCheck(o); log("js_property_delete",o.id);','try jsCheck(o); if o.intrinsic != nil { throw VMError.unsupported("JavaScript intrinsic descriptor") }; log("js_property_delete",o.id); if jsWrapperFixed(o,key) { return false };',1)
