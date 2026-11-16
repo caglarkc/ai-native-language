@@ -4254,3 +4254,5 @@ Ruby and Dart now emit the bounded extended Date ISO parser; generated programs 
 The generated JavaScript bounded Date parsers now require the regex match to consume the full input, preventing JavaScript `$` matching before a trailing newline. A focused generated-JS rejection check passed.
 
 Kotlin and C# now generate the bounded extended Date ISO parser. C# generated source passed tree-sitter syntax parsing; Kotlin tree-sitter still reports errors elsewhere in the full generated file but not at the new parser line. Neither compiler/runtime is available locally, so typechecking and execution remain unverified.
+
+C/C++ and AMD64 now generate the bounded extended Date ISO parser through the C lowering. Generated C/C++ compiled and executed one +01:00 offset check; AMD64 assembly was generated but not run. Other input forms and target conformance remain unverified.
