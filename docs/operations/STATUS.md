@@ -3460,3 +3460,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Dart dynamic collection host giriş/sonuç/global/list/array/dictionary yolları `CollectionDynamicHandle` ile sarmalanır; normal host API ham array/dictionary içeriği döndürmez. Temel Dart kontrolünde generic P echo, nested dictionary, foreign heap ve global read/write geçti. ProjectState.heap ve bazı runtime sınıfları hâlen açık olduğundan karşıt host için tam izolasyon/ömür garantisi yoktur.
 
 - Ruby dynamic collection host giriş/sonuç/global/list/array/dictionary yolu proje-kimli opaque tokenlara taşındı. Token kayıtları proje ömrünce güçlü tutulur ve 1.000.000 ile sınırlıdır; WeakMap frozen değer/erken GC davranışı nedeniyle kullanılmaz. Ruby temel kontrolünde generic echo, nested/global erişim ve foreign token reddi geçti. Ruby heap/introspection erişimi nedeniyle karşıt host izolasyonu tam değildir.
+
+- Ruby collection tokenları dondurulup kimlik karşılaştırmalı güçlü sicilde tutulur; token dışı dynamic değerler Hash aramasına sokulmaz. Temel Ruby kontrolünde GC sonrası token ve scalar echo çalıştı; daha geniş ömür doğrulaması açık.
