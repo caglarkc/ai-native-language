@@ -1035,6 +1035,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             region=[]
             for position,item in enumerate(items):
                 k=item.get('type')
+                if k=='EmptyStatement': continue
                 if k=='ThrowStatement':
                     region.append({'op':'throw','type':'javascript.Error'});break
                 if k=='ReturnStatement':
@@ -1226,6 +1227,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         def cfg_record(item,depth=0,handled=False):
             if depth>64: fail('RESOURCE_LIMIT','JavaScript control depth')
             kind=item.get('type')
+            if kind=='EmptyStatement': return {'kind':'sequence','items':[]}
             if kind=='BlockStatement': return {'kind':'sequence','items':[cfg_record(x,depth+1,handled) for x in item['body']]}
             if kind=='VariableDeclaration': return {'kind':'local','source':item}
             if kind=='ExpressionStatement': return {'kind':'local','source':item}
