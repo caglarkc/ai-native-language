@@ -170,10 +170,11 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         if n.Op!=token.NOT || t!="bool" { reject() }; return map[string]any{"kind":"not","type":t,"value":e.expr(n.X,depth+1)}
     case *ast.BinaryExpr:
         if n.Op==token.SHL || n.Op==token.SHR {
-            if t!="i32" && t!="i64" { reject() };info,ok:=e.info.Types[n.Y];if !ok || info.Value==nil { reject() }
-            count,ok:=constant.Uint64Val(info.Value);if !ok { reject() };width:=uint64(32);if t=="i64" { width=64 };if count>width { count=width }
+            if t!="i32" && t!="i64" { reject() };info,ok:=e.info.Types[n.Y];if !ok { reject() }
             left:=e.expr(n.X,depth+1);if left["type"]!=t { reject() };mode:="left";if n.Op==token.SHR { mode="right" }
-            return map[string]any{"kind":"shiftConst","type":t,"value":left,"count":int(count),"mode":mode}
+            if info.Value!=nil { count,ok:=constant.Uint64Val(info.Value);if !ok { reject() };width:=uint64(32);if t=="i64" { width=64 };if count>width { count=width };return map[string]any{"kind":"shiftConst","type":t,"value":left,"count":int(count),"mode":mode} }
+            count:=e.expr(n.Y,depth+1);if count["type"]!="i32" && count["type"]!="i64" { reject() }
+            return map[string]any{"kind":"shiftDynamic","type":t,"value":left,"count":count,"mode":mode,"exception":"go.runtime.Panic"}
         }
         if n.Op==token.EQL || n.Op==token.NEQ {
             isNil:=func(x ast.Expr) bool { id,ok:=x.(*ast.Ident);if !ok { return false };_,ok=e.info.Uses[id].(*types.Nil);return ok }

@@ -2,7 +2,7 @@
 import re
 import secrets
 from .codec import fail
-from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, checked_shift_count
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
@@ -208,6 +208,11 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             value,kind=expression(node['value'],region,scope,depth+1)
             if not kind.startswith('slice:'): fail('INVALID_PROGRAM','Scalar capacity operand')
             out=ident();region.append({'op':'load','id':out,'object':value,'field':'capacity'});return out,'i32'
+        if k=='shiftDynamic':
+            value,kind=expression(node['value'],region,scope,depth+1);count,count_kind=expression(node['count'],region,scope,depth+1);mode=node.get('mode');exception=node.get('exception')
+            if kind!=t or kind not in ('i32','i64') or count_kind not in ('i32','i64') or mode not in ('left','right') or exception not in ('dart.ArgumentError','go.runtime.Panic'): fail('INVALID_PROGRAM','Scalar dynamic shift')
+            count=checked_shift_count(region,ident,count,count_kind,32 if kind=='i32' else 64,exception)
+            return bit_shift(region,ident,value,count,kind,mode),kind
         if k=='shiftConst':
             value,kind=expression(node['value'],region,scope,depth+1);count=node.get('count');mode=node.get('mode')
             if kind!=t or kind not in ('i32','i64') or type(count) is not int or not 0<=count<=(32 if kind=='i32' else 64) or mode not in ('left','right'): fail('INVALID_PROGRAM','Scalar shift contract')
