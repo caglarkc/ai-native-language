@@ -10,7 +10,7 @@ import math
 import re
 from .codec import fail
 from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_KEYS
-from .javascript_array_v02 import array_index
+from .javascript_array_v02 import array_index, length_after_index_definition, plan_length_shrink
 
 class VMThrow(Exception):
     def __init__(self, type_name):
@@ -704,6 +704,53 @@ class Heap:
         return self._js_global_this
     def js_object_new(self):
         identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'symbol_properties':{},'symbol_order':[],'prototype':None,'non_enumerable':set(),'data_descriptors':{},'symbol_descriptors':{},'iterator_symbol':None,'extensible':True};return Ref(self._heap_id,identifier)
+    def _js_array_number(self,length):
+        return DynamicValue(Type('i32'),length) if length < (1<<31) else DynamicValue(Type('f64'),Float64.from_float(float(length)))
+    def js_array_new(self):
+        # The public array operation is withheld until all property paths dispatch
+        # through the exotic descriptor algorithm and the Array prototype exists.
+        ref=self.js_object_new(); obj=self._js_object(ref)
+        self.js_object_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(0),True,False,False)
+        obj['array_exotic']=True
+        return ref
+    def js_array_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable):
+        """Apply the bounded data-descriptor part of ArrayDefineOwnProperty."""
+        obj=self._js_object(ref)
+        if not obj.get('array_exotic'): fail('INVALID_PROGRAM','JavaScript array object')
+        if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript array key')
+        length_key=Text.from_string('length'); length_value=obj['properties'][length_key.units]
+        old_length=length_value.value if length_value.type.kind=='i32' else int(length_value.value.to_float())
+        attrs=obj['data_descriptors'][length_key.units]; index=array_index(key.units)
+        if key.units==length_key.units:
+            kind,raw=self._js_value(value)
+            if kind=='i32': number=raw
+            elif kind=='f64': number=raw.to_float()
+            else: fail('UNSUPPORTED_FEATURE','JavaScript array length conversion')
+            if not math.isfinite(number) or number<0 or number>0xffffffff or int(number)!=number: raise VMThrow('javascript.RangeError')
+            new_length=int(number)
+            # Normal descriptor validation occurs before any truncation.
+            if configurable or enumerable or not attrs[0] and (writable or new_length!=old_length): raise VMThrow('javascript.TypeError')
+            if new_length>=old_length:
+                self.js_object_define_data_descriptor(ref,key,self._js_array_number(new_length),writable,False,False);return
+            if not attrs[0]: raise VMThrow('javascript.TypeError')
+            entries=[]
+            for units in obj['properties']:
+                i=array_index(units)
+                if i is not None:
+                    descriptor=obj['data_descriptors'].get(units)
+                    entries.append((i,units,True if descriptor is None else descriptor[2]))
+            plan=plan_length_shrink(new_length,entries)
+            for units in plan.delete:
+                if not self.js_object_delete(ref,Text(units)): fail('INVALID_PROGRAM','array shrink plan changed')
+            self.js_object_define_data_descriptor(ref,key,self._js_array_number(plan.length),writable,False,False)
+            if not plan.success: raise VMThrow('javascript.TypeError')
+            return
+        if index is None:
+            self.js_object_define_data_descriptor(ref,key,value,writable,enumerable,configurable);return
+        result=length_after_index_definition(old_length,index,attrs[0])
+        if result is None: raise VMThrow('javascript.TypeError')
+        self.js_object_define_data_descriptor(ref,key,value,writable,enumerable,configurable)
+        if result!=old_length: self.js_object_define_data_descriptor(ref,length_key,self._js_array_number(result),attrs[0],False,False)
     def _js_symbol_key(self,key):
         kind,symbol=self._js_value(key)
         if kind!='jssymbol': fail('INVALID_PROGRAM','JavaScript symbol property key')
