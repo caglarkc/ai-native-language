@@ -609,6 +609,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':missing_body,'term':{'kind':'yield','value':missing_value}},{'id':no,'params':[],'body':present,'term':{'kind':'yield','value':value}}]
                 blocks.sort(key=lambda block:block['id']);body.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return result
             return chain_segment(0,current,kind,None,region),'dynamic'
+        if k=='SequenceExpression':
+            parts=node.get('expressions')
+            if not isinstance(parts,list) or not parts or len(parts)>4096: fail('UNSUPPORTED_FEATURE','JavaScript sequence expression')
+            for part in parts: value,kind=expression(part,region,scope,depth+1)
+            return value,kind
         if k=='AssignmentExpression' and node.get('operator')=='=' and node.get('left',{}).get('type')=='Identifier':
             target=node['left'];name=target['name'];binding=scope.get(name)
             if binding is not None and not binding[1].startswith('cell:'):
@@ -2411,6 +2416,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if isinstance(part,list): pending_logical.extend((child,parent) for child in part);continue
             if not isinstance(part,dict): continue
             if part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): continue
+            if part.get('type')=='AssignmentExpression' and part.get('operator')=='=' and parent!='ExpressionStatement':
+                target=part.get('left',{})
+                if target.get('type')=='Identifier' and target.get('name') in let_names: captured_mutables.add(target['name'])
             if part.get('type')=='AssignmentExpression' and part.get('operator') in ('&&=','||=','??='):
                 target=part.get('left',{})
                 if parent!='ExpressionStatement' and target.get('type')=='Identifier' and target.get('name') in let_names: captured_mutables.add(target['name'])
