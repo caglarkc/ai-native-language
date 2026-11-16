@@ -10,7 +10,7 @@ import secrets
 import shutil
 import subprocess
 from .codec import fail
-from .bitwise_lower_v02 import bit_not, bit_binary
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
@@ -655,6 +655,13 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
                 if lt!=rt or lt not in ('i32','i64') or mapping.get(typename)!=lt: fail('UNSUPPORTED_FEATURE','C bitwise operand conversion')
                 return bit_binary(region,ident,left,right,lt,{'&':'and','|':'or','^':'xor'}[n['opcode']]),lt
+            if kind=='BinaryOperator' and n.get('opcode')=='>>' and len(children)==2:
+                left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
+                if lt not in ('i32','i64') or rt not in ('i32','i64') or mapping.get(typename)!=lt: fail('UNSUPPORTED_FEATURE','C shift conversion')
+                zero=ident();width=ident();negative=ident();inside=ident();outside=ident()
+                region.extend([{'op':'const','id':zero,'type':{'kind':rt},'value':'0'},{'op':'const','id':width,'type':{'kind':rt},'value':'32' if lt=='i32' else '64'},{'op':'lt','id':negative,'left':right,'right':zero},{'op':'if','condition':negative,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]},{'op':'lt','id':inside,'left':right,'right':width},{'op':'not','id':outside,'value':inside},{'op':'if','condition':outside,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]}])
+                if rt=='i64': narrowed=ident();region.append({'op':'i64ToI32','id':narrowed,'value':right});right=narrowed
+                return bit_shift(region,ident,left,right,lt,'right'),lt
             if kind=='UnaryOperator' and n.get('opcode')=='!' and len(children)==1:
                 operand,t=expr(children[0],region,depth+1,condition=True)
                 if t!='bool': fail('UNSUPPORTED_FEATURE','C logical negation operand')
