@@ -1669,7 +1669,7 @@ class Heap:
     def _js_check_wrapper_key_mutation(self,obj,key):
         self._js_guard_pending_object_static(obj,key)
         if obj.get('array_exotic') and (key.units==tuple(map(ord,'length')) or array_index(key.units) is not None): fail('UNSUPPORTED_FEATURE','JavaScript array accessor or generic descriptor')
-        if obj.get('intrinsic')=='Date': self._js_check_intrinsic_key(obj,key); return
+        if obj.get('intrinsic') in ('Date','Function'): self._js_check_intrinsic_key(obj,key); return
         if obj.get('intrinsic') is not None or self._js_wrapper_key_is_fixed(obj,key): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic or fixed string wrapper descriptor')
     def _js_check_intrinsic_key(self,obj,key):
         kind=obj.get('intrinsic')
