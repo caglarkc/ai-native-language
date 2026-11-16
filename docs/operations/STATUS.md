@@ -3296,3 +3296,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - P and JavaScript now share an Iterator prototype whose Symbol.iterator returns its receiver; modeled Array and String iterators inherit it. A direct P identity smoke passed and P/Node string spread still returned true. Generated JavaScript identity, mutation/descriptor behavior and other targets remain unverified or explicitly unsupported.
 
 - Java target now emits the shared iterable Iterator prototype for modeled Array and String iterators. An existing string-spread example compiled and returned true; iterator identity, mutation and descriptor behavior remain unverified.
+
+- Go target now emits the shared iterable Iterator prototype for modeled Array and String iterators. An existing string-spread example compiled and returned true; iterator identity, mutation and descriptor behavior remain unverified.
