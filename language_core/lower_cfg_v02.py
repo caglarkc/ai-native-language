@@ -77,7 +77,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                     other=test_blocks[position+1][0] if position+1<len(tests) else case_blocks[default][0] if default is not None else after
                     args=[local[name][0] for name in names]
                     current['term']={'kind':'branch','condition':condition,'trueTarget':case_blocks[index][0]['id'],'trueArgs':args,'falseTarget':other['id'],'falseArgs':args}
-                stack=loop_stack+[((after,names),None,None,None,'switch')]
+                stack=loop_stack+[((after,names),None,None,item.get('label'),'switch')]
                 for index,case in enumerate(cases):
                     current,local=case_blocks[index];target=case_blocks[index+1][0] if index+1<len(cases) else after
                     compile_items([case['body']],current,local,(target,names),stack,depth+1)

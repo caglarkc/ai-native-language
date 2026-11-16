@@ -321,9 +321,39 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if n.Tok!=token.BREAK && n.Tok!=token.CONTINUE { reject() }
         result:=map[string]any{"kind":"continue"};if n.Tok==token.BREAK { result["kind"]="break" };if n.Label!=nil { result["label"]=n.Label.Name };return result
     case *ast.LabeledStmt:
-        switch n.Stmt.(type) { case *ast.ForStmt,*ast.RangeStmt: default: reject() }
+        switch n.Stmt.(type) { case *ast.ForStmt,*ast.RangeStmt,*ast.SwitchStmt: default: reject() }
         result:=e.stmt(n.Stmt,depth+1);items,ok:=result["items"].([]map[string]any);if !ok || len(items)==0 { reject() }
-        loop:=items[len(items)-1];if loop["kind"]!="loop" { reject() };loop["label"]=n.Label.Name;return result
+        loop:=items[len(items)-1];if loop["kind"]!="loop" && loop["kind"]!="switch" { reject() };loop["label"]=n.Label.Name;return result
+    case *ast.SwitchStmt:
+        // Slice/aggregate flow analysis currently models loops and if branches,
+        // not case joins. Reject those values until their bounds can be merged.
+        safe:=true;ast.Inspect(n,func(node ast.Node) bool {
+            expression,ok:=node.(ast.Expr);if !ok { return true };t:=e.info.TypeOf(expression);if t==nil { return true }
+            switch t.Underlying().(type) { case *types.Slice,*types.Array,*types.Map,*types.Pointer,*types.Struct,*types.Interface,*types.Chan: safe=false }
+            return safe
+        });if !safe { reject() }
+        out:=[]map[string]any{};drops:=[]string{}
+        if n.Init!=nil { init:=e.stmt(n.Init,depth+1);out=append(out,init);if init["kind"]=="local" && init["new"]==true { drops=append(drops,init["name"].(string)) } }
+        tagKind:="bool";tag:=map[string]any{"kind":"literal","type":"bool","value":true}
+        if n.Tag!=nil { tagKind=kind(e.info.TypeOf(n.Tag));if tagKind!="bool" && tagKind!="i32" && tagKind!="i64" { reject() };tag=e.expr(n.Tag,0) }
+        e.nextVar++;name:=fmt.Sprintf("@switch_%d",e.nextVar);drops=append(drops,name)
+        out=append(out,map[string]any{"kind":"local","name":name,"type":tagKind,"new":true,"value":tag})
+        cases:=[]map[string]any{}
+        for caseIndex,entry:=range n.Body.List {
+            clause,ok:=entry.(*ast.CaseClause);if !ok { reject() };statements:=clause.Body;falls:=false
+            if len(statements)>0 { if branch,ok:=statements[len(statements)-1].(*ast.BranchStmt);ok && branch.Tok==token.FALLTHROUGH { if branch.Label!=nil { reject() };falls=true;statements=statements[:len(statements)-1] } }
+            if falls && caseIndex+1==len(n.Body.List) { reject() }
+            body:=[]map[string]any{};for _,part:=range statements { body=append(body,e.stmt(part,depth+1)) };if !falls { body=append(body,map[string]any{"kind":"break"}) }
+            wrapped:=map[string]any{"kind":"sequence","items":body}
+            if clause.List==nil { cases=append(cases,map[string]any{"condition":nil,"body":wrapped});continue }
+            for i,test:=range clause.List {
+                value:=e.expr(test,0);if value["type"]!=tagKind { reject() }
+                cond:=map[string]any{"kind":"binary","type":"bool","op":"eq","left":map[string]any{"kind":"variable","type":tagKind,"name":name},"right":value}
+                bodyValue:=wrapped;if i+1<len(clause.List) { bodyValue=map[string]any{"kind":"sequence","items":[]map[string]any{}} }
+                cases=append(cases,map[string]any{"condition":cond,"body":bodyValue})
+            }
+        }
+        out=append(out,map[string]any{"kind":"switch","cases":cases,"dropNames":drops});return map[string]any{"kind":"sequence","items":out}
     case *ast.RangeStmt:
         if n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN { reject() };key,ok:=n.Key.(*ast.Ident);if !ok { reject() }
         var value *ast.Ident;if n.Value!=nil { value,ok=n.Value.(*ast.Ident);if !ok { reject() } }
