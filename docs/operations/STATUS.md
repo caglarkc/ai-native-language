@@ -2615,3 +2615,5 @@ Swift now emits function-identity-aware accessor updates, explicit undefined get
 C/C++ now emit function-identity-aware accessor updates, explicit undefined getter/setter removal, and ordered dynamic descriptor-object conversion. Small C reused-function and dynamic data descriptor examples returned true; C++ compiled and AMD64 assembly was generated but neither was run. Try regions containing the operations explicitly reject; primitive receivers and broad validation remain open.
 
 Kotlin and C# now emit function-identity-aware accessor updates, explicit undefined getter/setter removal, and ordered dynamic descriptor-object conversion. Example source generated, but local compilers were unavailable; parsing and execution remain unverified. Primitive receivers and broad validation remain open.
+
+PHP now emits function-identity-aware accessor updates, explicit undefined getter/setter removal, and ordered dynamic descriptor-object conversion. Example source generated; PHP was unavailable, so parsing and execution remain unverified. Primitive receivers and broad validation remain open.
