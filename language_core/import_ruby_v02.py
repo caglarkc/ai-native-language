@@ -169,8 +169,18 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
                     cleanup=spec[4][1];stateful=bool(writes(spec[1])|writes(cleanup))
                     output.append({'kind':'try','stateful':stateful,'body':cfg_items(spec[1],depth+1),'finally':cfg_items(cleanup,depth+1)});continue
                 if kind=='void_stmt' or not implicit and kind=='var_ref' and item[1][:2]==['@kw','nil']: continue
-                if kind=='while':
-                    output.append({'kind':'loop','condition':item[1],'body':cfg_items(item[2],depth+1)});continue
+                if kind in ('while','until','while_mod','until_mod'):
+                    if implicit and index==len(items)-1: fail('UNSUPPORTED_FEATURE','Ruby implicit loop result')
+                    condition=['unary','!',item[1]] if kind in ('until','until_mod') else item[1]
+                    if kind in ('while_mod','until_mod'):
+                        payload=item[2];post=isinstance(payload,list) and payload and payload[0]=='begin'
+                        if post:
+                            spec=payload[1]
+                            if not isinstance(spec,list) or len(spec)!=5 or spec[0]!='bodystmt' or spec[2] is not None or spec[3] is not None: fail('UNSUPPORTED_FEATURE','Ruby modifier loop rescue')
+                            body=cfg_items(spec[1],depth+1) if spec[4] is None else cfg_items([payload],depth+1)
+                        else: body=cfg_items([payload],depth+1)
+                    else: body=cfg_items(item[2],depth+1);post=False
+                    output.append({'kind':'loop','condition':condition,'body':body,'postTest':post});continue
                 if kind=='if':
                     other=item[3]
                     if other is not None and (not isinstance(other,list) or other[0]!='else'): fail('UNSUPPORTED_FEATURE','Ruby CFG else')
@@ -197,7 +207,7 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
         while pending:
             item=pending.pop()
             if isinstance(item,list):
-                if item and item[0] in ('while','begin'): has_loop=True;break
+                if item and item[0] in ('while','until','while_mod','until_mod','begin'): has_loop=True;break
                 pending.extend(item)
         body=lower_cfg(cfg_items(node[3][1],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf) if has_loop else result_statement(node[3][1],scope,returns)
         functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
