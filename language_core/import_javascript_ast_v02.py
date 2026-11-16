@@ -424,12 +424,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             is_arrow=k=='ArrowFunctionExpression'
             function_name=node.get('id',{}).get('name') if not is_arrow and node.get('id') is not None else None
             if function_name is not None and (not isinstance(function_name,str) or not function_name): fail('INVALID_FORMAT','JavaScript function expression name')
-            raw_parameters=node.get('params',[]);parameters=[];defaults=[]
+            raw_parameters=node.get('params',[]);parameters=[];defaults=[];destructures=[];param_bindings=[]
             for parameter in raw_parameters:
-                if parameter.get('type')=='Identifier': parameters.append(parameter);defaults.append(None)
-                elif parameter.get('type')=='AssignmentPattern' and parameter.get('left',{}).get('type')=='Identifier': parameters.append(parameter['left']);defaults.append(parameter.get('right'))
-                else: fail('UNSUPPORTED_FEATURE','JavaScript function parameter pattern')
-            if node.get('async') or node.get('generator') or len(parameters)>64 or len({p['name'] for p in parameters})!=len(parameters) or any(p['name']=='arguments' for p in parameters): fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
+                default=None;pattern=parameter
+                if parameter.get('type')=='AssignmentPattern': pattern=parameter.get('left',{});default=parameter.get('right')
+                if pattern.get('type')=='Identifier': parameters.append(pattern);defaults.append(default);destructures.append(None);param_bindings.append([pattern['name']]);continue
+                if pattern.get('type')!='ObjectPattern': fail('UNSUPPORTED_FEATURE','JavaScript function parameter pattern')
+                fields=[]
+                for prop in pattern.get('properties',[]):
+                    key=prop.get('key',{});target=prop.get('value',{})
+                    if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('computed') or prop.get('method') or target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript object parameter pattern')
+                    name=key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
+                    if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','JavaScript object parameter key')
+                    fields.append((name,target['name']))
+                placeholder={'type':'Identifier','name':'@parameter:'+ident()};parameters.append(placeholder);defaults.append(default);destructures.append(fields);param_bindings.append([name for _,name in fields])
+            binding_names=[name for group in param_bindings for name in group]
+            if node.get('async') or node.get('generator') or len(parameters)>64 or len(set(binding_names))!=len(binding_names) or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
             for i,default in enumerate(defaults):
                 if default is None: continue
@@ -455,7 +465,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if candidate.get('type')=='Identifier': used_names.add(candidate.get('name'))
                 if candidate.get('type')=='FunctionDeclaration' and id(candidate) not in allowed_functions and not function_strict: fail('UNSUPPORTED_FEATURE','nested function declaration')
                 pending.extend(candidate.values())
-            shadowed={p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
+            shadowed=set(binding_names)|{p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
             if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
             for index,param in enumerate(parameters):
                 pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
@@ -488,14 +498,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             previous_returns,previous_decls,previous_strict,previous_mutable,previous_captures,previous_lexicals=returns,allowed_decls,fn_strict,mutable,captured_mutables,lexical_names
             try:
                 returns='dynamic';mutable=arrow_mutable;captured_mutables=nested_captures
-                for position,(param,default) in enumerate(zip(parameters,defaults)):
-                    if default is None: continue
-                    original,_=local[param['name']];is_missing=ident();prologue.append({'op':'dynamicIs','id':is_missing,'value':original,'type':{'kind':'jsundefined'}})
-                    entry,missing,present,result=(ident() for _ in range(4));default_body=[];default_scope=dict(local)
-                    for later_param in parameters[position:]: default_scope[later_param['name']]=(None,'param:tdz')
-                    value,kind=expression(default,default_body,default_scope,depth+1);value=dynamic_value(value,kind,default_body)
-                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':value}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':original}}]
-                    blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});local[param['name']]=(result,'dynamic')
+                for position,(param,default,fields) in enumerate(zip(parameters,defaults,destructures)):
+                    original,_=local[param['name']]
+                    if default is not None:
+                        is_missing=ident();prologue.append({'op':'dynamicIs','id':is_missing,'value':original,'type':{'kind':'jsundefined'}})
+                        entry,missing,present,result=(ident() for _ in range(4));default_body=[];default_scope=dict(local)
+                        for later_param in parameters[position:]: default_scope[later_param['name']]=(None,'param:tdz')
+                        for group in param_bindings[position:]:
+                            for name in group: default_scope[name]=(None,'param:tdz')
+                        value,kind=expression(default,default_body,default_scope,depth+1);value=dynamic_value(value,kind,default_body)
+                        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':value}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':original}}]
+                        blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});local[param['name']]=(result,'dynamic');original=result
+                    if fields is not None:
+                        if not fields:
+                            checked=ident();prologue.append({'op':'jsToObject','id':checked,'value':original})
+                        for key,name in fields:
+                            raw=key.encode('utf-16-le','surrogatepass');key_id=ident();value=ident();prologue.extend([{'op':'text','id':key_id,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'jsPrimitiveGetReceiver','id':value,'value':original,'key':key_id}]);local[name]=(value,'dynamic')
                 for name in shadowed & nested_captures:
                     value,kind=local[name];length=ident();index=ident();cell=ident();prologue.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':index,'value':value}]);local[name]=(cell,'cell:dynamic')
                 lexical_names=lexical_names|local_lexicals
@@ -1337,6 +1355,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if kind!='dynamic': fail('UNSUPPORTED_FEATURE','JavaScript local call target')
                 arguments=node.get('arguments',[])
                 if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript call arguments')
+                dynamic_literal_ids.update(id(arg) for arg in arguments if arg.get('type') in ('ObjectExpression','ArrayExpression'))
                 receiver=ident();region.append({'op':'jsUndefined','id':receiver});values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
                 result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':receiver,'args':values});return result,'dynamic'
             if name not in signatures: fail('UNRESOLVED_BINDING','JavaScript call target')
@@ -1366,6 +1385,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='NewExpression':
             arguments=node.get('arguments',[])
             if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript constructor arguments')
+            dynamic_literal_ids.update(id(arg) for arg in arguments if arg.get('type') in ('ObjectExpression','ArrayExpression'))
             function,kind=expression(node.get('callee',{}),region,scope,depth+1)
             if kind!='dynamic': fail('UNSUPPORTED_FEATURE','JavaScript constructor target')
             values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
@@ -1373,6 +1393,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='CallExpression' and not node.get('optional'):
             arguments=node.get('arguments',[])
             if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript call arguments')
+            dynamic_literal_ids.update(id(arg) for arg in arguments if arg.get('type') in ('ObjectExpression','ArrayExpression'))
             function,kind=expression(node.get('callee',{}),region,scope,depth+1)
             if kind!='dynamic': fail('UNSUPPORTED_FEATURE','JavaScript callable expression')
             receiver=ident();region.append({'op':'jsUndefined','id':receiver});values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
