@@ -4286,3 +4286,5 @@ C# now generates experimental `jsDateConstructor`/`jsConstruct` and `BootstrapJS
 Swift now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJSGlobalThisWithDate`. Full generated source passed Swift syntax parsing; unavailable BigInt module prevents full typechecking and runtime verification, including user constructors and shared bootstrap.
 
 PHP now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJSGlobalThisWithDate`. Generated source passed tree-sitter syntax parsing; PHP/GMP runtime, user constructors and shared bootstrap remain unverified locally.
+
+Lua now generates experimental `jsDateConstructor`/`jsConstruct` and exposes `bootstrapJSGlobalThisWithDate` for shared projects. Generated source passed tree-sitter syntax parsing; Lua runtime, bint dependency, local-variable limit and shared bootstrap/constructor behavior remain unverified.
