@@ -3400,13 +3400,55 @@ class Heap:
         self.js_object_update_accessor_value_descriptor(backing,self.js_symbol_well_known('species'),getter=DynamicValue(Type('jsfunction'),getter),setter=DynamicValue(Type('jsundefined'),None),enumerable=False,configurable=True)
         return function
 
+    def _js_regexp_compile(self,pattern):
+        units=pattern.units
+        special=(40,41,42,43,46,63,91,92,93,94,123,124,125,36)
+        if not any(unit in special for unit in units): return None
+        if len(units)>256: fail('RESOURCE_LIMIT','JavaScript RegExp pattern limit')
+        parts=[];stack=[];captures=0;quantifiers=0;can_quantify=False;i=0
+        def unsupported(): fail('UNSUPPORTED_FEATURE','JavaScript RegExp pattern syntax')
+        while i<len(units):
+            ch=units[i];i+=1
+            if ch==40:
+                captures+=1
+                if captures>50: fail('RESOURCE_LIMIT','JavaScript RegExp capture limit')
+                stack.append(ch);parts.append('(');can_quantify=False
+            elif ch==41:
+                if not stack: unsupported()
+                stack.pop();parts.append(')');can_quantify=False
+            elif ch in (42,43,63):
+                if not can_quantify: unsupported()
+                quantifiers+=1
+                if quantifiers>1: unsupported()
+                parts.append(chr(ch));can_quantify=False
+            elif ch==46: parts.append('[^\\n\\r\\u2028\\u2029]');can_quantify=True
+            elif ch in (94,36): parts.append('\\A' if ch==94 else '\\Z');can_quantify=False
+            elif ch==91:
+                neg=i<len(units) and units[i]==94
+                if neg: i+=1
+                chars=[]
+                while i<len(units) and units[i]!=93:
+                    first=units[i];i+=1
+                    if first>127 or first in (45,91,92): unsupported()
+                    if i<len(units) and units[i]==45:
+                        i+=1
+                        if i>=len(units) or units[i] in (45,91,92,93) or units[i]>127 or first>units[i]: unsupported()
+                        chars.append('\\x%02x-\\x%02x' % (first,units[i]));i+=1
+                    else: chars.append('\\x%02x' % first)
+                if i>=len(units) or not chars: unsupported()
+                i+=1;parts.append('['+('^' if neg else '')+''.join(chars)+']');can_quantify=True
+            elif ch in (92,93,123,124,125): unsupported()
+            else: parts.append(re.escape(chr(ch)));can_quantify=True
+        if stack: unsupported()
+        return re.compile(''.join(parts))
+
     def js_regexp_create(self,pattern,flags,prototype=None):
         self._check(Type('text'),pattern)
         if not isinstance(flags,str): fail('INVALID_PROGRAM','JavaScript RegExp flags')
         if any(flag not in 'dgimsuvy' for flag in flags) or len(set(flags))!=len(flags) or 'u' in flags and 'v' in flags: raise VMThrow('javascript.SyntaxError')
         if any(flag not in 'gy' for flag in flags): fail('UNSUPPORTED_FEATURE','JavaScript RegExp flags')
-        if any(unit in (40,41,42,43,46,63,91,92,93,94,123,124,125,36) for unit in pattern.units): fail('UNSUPPORTED_FEATURE','JavaScript RegExp pattern syntax')
-        ref=self.js_object_new();obj=self._js_object(ref);obj['regexp_pattern']=pattern;obj['regexp_flags']=''.join(flag for flag in 'gy' if flag in flags)
+        compiled=self._js_regexp_compile(pattern)
+        ref=self.js_object_new();obj=self._js_object(ref);obj['regexp_pattern']=pattern;obj['regexp_compiled']=compiled;obj['regexp_flags']=''.join(flag for flag in 'gy' if flag in flags)
         self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_regexp_prototype() if prototype is None else prototype))
         self.js_object_define_data_descriptor(ref,Text.from_string('lastIndex'),DynamicValue(Type('i32'),0),True,False,False)
         return DynamicValue(Type('jsobject'),ref)
@@ -3475,13 +3517,24 @@ class Heap:
         if 'regexp_pattern' not in obj: raise VMThrow('javascript.TypeError')
         flags=obj['regexp_flags'];key=DynamicValue(Type('text'),Text.from_string('lastIndex'));start=0
         if 'g' in flags or 'y' in flags: start=self._js_argument_length(self.js_object_get_property_receiver(ref,key,receiver))
-        source=''.join(map(chr,text.units));pattern=''.join(map(chr,obj['regexp_pattern'].units))
-        position=-1 if start>len(text.units) else start if 'y' in flags and source.startswith(pattern,start) else -1 if 'y' in flags else source.find(pattern,start)
+        source=''.join(map(chr,text.units));pattern=''.join(map(chr,obj['regexp_pattern'].units));compiled=obj['regexp_compiled'];match=None
+        if compiled is None:
+            position=-1 if start>len(text.units) else start if 'y' in flags and source.startswith(pattern,start) else -1 if 'y' in flags else source.find(pattern,start)
+            end=position+len(pattern)
+        else:
+            if len(text.units)>4096 or len(pattern)*len(text.units)>1000000: fail('RESOURCE_LIMIT','JavaScript RegExp matching limit')
+            match=None if start>len(text.units) else compiled.match(source,start) if 'y' in flags else compiled.search(source,start)
+            position=-1 if match is None else match.start();end=-1 if match is None else match.end()
         if 'g' in flags or 'y' in flags:
-            next_index=0 if position<0 else position+len(obj['regexp_pattern'].units)
+            next_index=0 if position<0 else end
             if not self.js_object_set_property_receiver(ref,key,self._js_array_number(next_index),receiver): raise VMThrow('javascript.TypeError')
         if position<0: return DynamicValue(Type('jsnull'),None)
-        result=self.js_array_new();self.js_object_define_data(result,Text.from_string('0'),DynamicValue(Type('text'),Text(text.units[position:position+len(obj['regexp_pattern'].units)])))
+        result=self.js_array_new();self.js_object_define_data(result,Text.from_string('0'),DynamicValue(Type('text'),Text(text.units[position:end])))
+        if match is not None:
+            for index in range(1,len(match.groups())+1):
+                begin,finish=match.span(index)
+                value=DynamicValue(Type('jsundefined'),None) if begin<0 else DynamicValue(Type('text'),Text(text.units[begin:finish]))
+                self.js_object_define_data(result,Text.from_string(str(index)),value)
         self.js_object_define_data(result,Text.from_string('index'),self._js_array_number(position));self.js_object_define_data(result,Text.from_string('input'),DynamicValue(Type('text'),text));self.js_object_define_data(result,Text.from_string('groups'),DynamicValue(Type('jsundefined'),None))
         return DynamicValue(Type('jsobject'),result)
 

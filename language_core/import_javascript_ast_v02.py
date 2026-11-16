@@ -633,11 +633,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if (k=='AssignmentExpression' and node.get('operator') in ('=','+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^=') and node.get('left',{}).get('type')=='MemberExpression') or (k=='UpdateExpression' and node.get('operator') in ('++','--') and node.get('argument',{}).get('type')=='MemberExpression'):
             target=node['left'] if k=='AssignmentExpression' else node['argument'];base=target.get('object',{});prop=target.get('property',{})
             private_key='@private:'+prop.get('name','') if prop.get('type')=='PrivateIdentifier' else None;super_target=base.get('type')=='Super'
-            if target.get('optional') or super_target and k=='AssignmentExpression' and node['operator']=='=' and target.get('computed') and prop.get('type')!='Literal': fail('UNSUPPORTED_FEATURE','JavaScript property assignment expression reference')
+            if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript property assignment expression reference')
             if super_target:
                 if '@home' not in scope or '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript super update reference')
-                receiver,receiver_kind=scope['@this'];receiver=dynamic_value(receiver,receiver_kind,region);key,key_kind=object_property_key(target,region,scope,depth+1)
-                if key_kind not in ('property','symbol'): key=dynamic_value(key,key_kind,region)
+                receiver,receiver_kind=scope['@this'];receiver=dynamic_value(receiver,receiver_kind,region)
+                if target.get('computed'): key,key_kind=expression(prop,region,scope,depth+1)
+                else: key=js_property_key(target,region,scope,depth+1);key_kind='text'
+                key=dynamic_value(key,key_kind,region)
             else:
                 receiver,receiver_kind=expression(base,region,scope,depth+1);receiver=dynamic_value(receiver,receiver_kind,region)
                 if private_key:
@@ -650,8 +652,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             # update reads the reference first, then performs ToNumeric once.
             if k=='AssignmentExpression' and node['operator']=='=':
                 value,value_kind=expression(node['right'],region,scope,depth+1);result=value;result_kind=value_kind;value=dynamic_value(value,value_kind,region)
+            if not private_key: raw_reference_key=key
             if not private_key and not super_target:
                 obj=ident();converted=ident();region.extend([{'op':'jsPropertyBase','id':obj,'value':receiver},{'op':'jsToPropertyKeyValue','id':converted,'value':key}]);key=converted
+            elif super_target:
+                converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key});key=converted
             if k=='AssignmentExpression' and node['operator']!='=':
                 old=ident()
                 if private_key: region.append({'op':'jsPrivateGet','id':old,'object':receiver,'name':scope[private_key][0]})
@@ -671,6 +676,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 value=dynamic_numeric_arithmetic(numeric,one,'+' if node['operator']=='++' else '-',region);result=value if node.get('prefix') else numeric;result_kind='dynamic'
             if private_key: region.append({'op':'jsPrivateSet','object':receiver,'name':scope[private_key][0],'value':value})
             else:
+                if k=='UpdateExpression' or node.get('operator')!='=':
+                    key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_reference_key})
                 applied=ident();region.append({'op':'jsSuperSet' if super_target else 'jsObjectSetPropertyReceiver','id':applied,'home' if super_target else 'object':scope['@home'][0] if super_target else obj,'receiver':receiver,'key':key,'value':value})
                 if fn_strict or super_target:
                     failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
@@ -715,8 +722,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if super_target:
                     if '@home' not in scope or '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript logical super assignment')
                     receiver,receiver_kind=scope['@this'];receiver=dynamic_value(receiver,receiver_kind,region)
-                    key,key_kind=object_property_key(target,region,scope,depth+1)
-                    if key_kind not in ('property','symbol'): key=dynamic_value(key,key_kind,region)
+                    if target.get('computed'): key,key_kind=expression(prop,region,scope,depth+1)
+                    else: key=js_property_key(target,region,scope,depth+1);key_kind='text'
+                    raw_reference_key=dynamic_value(key,key_kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_reference_key})
                     current=ident();region.append({'op':'jsSuperGet','id':current,'home':scope['@home'][0],'receiver':receiver,'key':key})
                 else:
                     receiver,receiver_kind=expression(base,region,scope,depth+1);receiver=dynamic_value(receiver,receiver_kind,region)
@@ -727,7 +735,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     else:
                         if target.get('computed'): key,key_kind=expression(prop,region,scope,depth+1)
                         else: key=js_property_key(target,region,scope,depth+1);key_kind='text'
-                        obj=ident();region.append({'op':'jsPropertyBase','id':obj,'value':receiver});key=dynamic_value(key,key_kind,region);converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key});key=converted
+                        obj=ident();region.append({'op':'jsPropertyBase','id':obj,'value':receiver});raw_reference_key=dynamic_value(key,key_kind,region);converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':raw_reference_key});key=converted
                         current=ident();region.append({'op':'jsObjectGetPropertyReceiver','id':current,'object':obj,'key':key,'receiver':receiver});object_target=True
                 current_kind='dynamic'
             else: fail('UNSUPPORTED_FEATURE','JavaScript logical assignment target')
@@ -750,6 +758,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 value=dynamic_value(value,value_kind,write);current=current_dynamic;result_kind='dynamic'
                 if private_key is not None: write.append({'op':'jsPrivateSet','object':receiver,'name':scope[private_key][0],'value':value})
                 else:
+                    key=ident();write.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_reference_key})
                     applied=ident();write.append({'op':'jsSuperSet' if super_target else 'jsObjectSetPropertyReceiver','id':applied,'home' if super_target else 'object':scope['@home'][0] if super_target else obj,'receiver':receiver,'key':key,'value':value})
                     if super_target or fn_strict:
                         failed=ident();write.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
@@ -2608,11 +2617,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if private_key not in scope or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript private property assignment')
                             obj,obj_kind=expression(base_node,region,scope,depth+1);obj=dynamic_value(obj,obj_kind,region);value,value_kind=expression(assignment['right'],region,scope,depth+1);value=dynamic_value(value,value_kind,region);region.append({'op':'jsPrivateSet','object':obj,'name':scope[private_key][0],'value':value});continue
                         if base_node.get('type')=='Super':
-                            if '@home' not in scope or '@this' not in scope or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript super property assignment')
-                            key,kind=object_property_key(target,region,scope,depth)
-                            if kind not in ('property','symbol'): key=dynamic_value(key,kind,region)
-                            receiver,receiver_kind=scope['@this'];receiver=dynamic_value(receiver,receiver_kind,region)
-                            value,value_kind=expression(assignment['right'],region,scope,depth+1);value=dynamic_value(value,value_kind,region);applied,failed=(ident() for _ in range(2));region.extend([{'op':'jsSuperSet','id':applied,'home':scope['@home'][0],'receiver':receiver,'key':key,'value':value},{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}]);continue
+                            expression(assignment,region,scope,depth+1);continue
                         if base_node.get('type')=='Identifier' and base_node.get('name')=='arguments' and 'arguments' not in scope and '@argumentsObject' in scope:
                             key,deferred=arguments_property_key(target,region,scope,depth,defer=True);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
                             if deferred: raw_key=key;key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
