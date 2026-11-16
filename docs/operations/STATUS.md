@@ -2509,3 +2509,5 @@ Dart and Swift now also lower the partial text data descriptor operation, preser
 C/C++ now lower partial text data descriptors and preserve omitted attributes on existing properties. Compiled existing-writable-property redefinition examples returned true in both; AMD64 assembly generation succeeded but was not linked or run. C/C++/AMD64 continue to reject these operations inside try; other partial-operation targets remain unsupported or unverified.
 
 Kotlin, C#, PHP, Lua and R now emit partial text data descriptor updates, preserving omitted attributes. Source generation succeeded for an existing-writable-property example; local compilers/runtimes were unavailable, so parsing and execution remain unverified. Rust partial lowering, Symbol/accessor descriptors and broader tests remain open.
+
+Rust now emits partial text data descriptor updates, preserving omitted attributes. Source generation succeeded for an existing-writable-property example; rustc was unavailable, so compilation, borrow checking and execution remain unverified. Try regions containing this operation explicitly reject. Symbol/accessor descriptors and broader tests remain open.
