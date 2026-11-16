@@ -913,6 +913,10 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         for name in ('fn js_object_define_forward_accessor(', 'fn js_object_define_callable_accessor('):
             mapped_patch(name,'obj.properties.insert(key.as_ref().clone(),next);','obj.arguments_map.remove(key.as_ref()); obj.properties.insert(key.as_ref().clone(),next);')
     for i,line in enumerate(lines):
+        if 'fn _js_object_get_receiver(heap:' in line:
+            line=line.replace('->Result<Rc<Dynamic>,String> { let kind=', '->Result<Rc<Dynamic>,String> { _js_reject_missing_object_static(heap,id,key)?; let kind=',1)
+        if 'fn _js_object_get(heap:' in line:
+            line=line.replace('->Result<Rc<Dynamic>,String> { let step=', '->Result<Rc<Dynamic>,String> { _js_reject_missing_object_static(heap,id,key)?; let step=',1)
         if 'fn _js_call_builtin(heap:' in line:
             line=line.replace('let key={ let h=heap.borrow(); h.js_to_property_key_value(args.get(1).unwrap_or(&missing))? };', 'let key=_js_to_property_key_value(heap,args.get(1).unwrap_or(&missing))?;',1)
         if 'fn js_intrinsic_callable(&mut self' in line:
@@ -932,6 +936,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         lines[i]=line
     if any('fn _js_to_primitive(heap:' in line for line in lines):
         lines.append('fn _js_to_property_key_value(heap:&Rc<RefCell<Heap>>,value:&Rc<Dynamic>)->Result<Rc<Dynamic>,String> { let kind={heap.borrow().js_kind(value)?.to_owned()}; let primitive=if kind=="jsobject" || kind=="jsfunction" { _js_to_primitive(heap,value,"string")? } else { value.clone() }; if heap.borrow().js_kind(&primitive)?=="jssymbol" { return Ok(primitive) } let text=_js_primitive_to_string(heap,&primitive)?; Ok(Rc::new(Dynamic{tag:'+rust_string(repr(Type('text')))+',value:Value::Text(text)})) }')
+        lines.append('fn _js_reject_missing_object_static(heap:&Rc<RefCell<Heap>>,id:usize,key:&Option<Rc<Vec<u16>>>)->Result<(),String> { let h=heap.borrow(); let function=match h.js_function_backing_values.get(&id) { Some(value)=>value, None=>return Ok(()) }; if !matches!(&function.value,Value::JSFunction(name) if name=="global.Object") { return Ok(()) } let key=key.as_ref().ok_or("INVALID_INPUT")?; let object=h.js_objects.get(&id).ok_or("INVALID_INPUT")?; if object.properties.contains_key(key.as_ref()) { return Ok(()) } for name in ["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"] { if key.iter().copied().eq(name.encode_utf16()) { return Err("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled".into()) } } Ok(()) }')
     if has_exception:
         at=next(i for i,x in enumerate(lines) if x.startswith('use std::rc::Rc;'))+2
         lines[at:at]=[
