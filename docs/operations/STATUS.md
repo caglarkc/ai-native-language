@@ -2739,3 +2739,5 @@ Java and Go shared-project emitters now expose explicit host global-this configu
 Ruby shared-project generation now exposes explicit host global-this configuration with heap validation and once-only pre-invocation checks. Generated multi-entry source passed Ruby syntax checking; receiver behavior remains unverified. Host global properties, automatic initialization and remaining target realm APIs remain open.
 
 Dart and Swift multi-entry emitters now expose explicit host global-this configuration, heap validation and once-only pre-invocation checks. Generated Swift compiled; Dart static analysis reported warnings but no errors. Receiver execution, host intrinsic completeness, automatic initialization and remaining target realm APIs remain open.
+
+C/C++ multi-entry generation now supports an explicitly configured host global-this through the project handle registry, with project ownership and once-only pre-invocation checks; AMD64 inherits the C lowering. Representative C and C++ sources compiled, but runtime realm behavior and AMD64 execution remain unverified. Host intrinsic contents and automatic initializer setup remain open.
