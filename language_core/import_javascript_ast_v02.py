@@ -826,6 +826,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     out=ident();region.append({'op':{'+':'f64Add','-':'f64Sub','*':'f64Mul','/':'f64DivIEEE','%':'f64RemIEEE'}[operator],'id':out,'left':left,'right':right});return out,'f64'
                 if operator!='+' or lt!='text' or rt!='text': fail('UNSUPPORTED_FEATURE','JavaScript arithmetic operands')
                 out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
+            if operator in ('==','!=') and numeric_coercion=='extended':
+                left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+                left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region);out=ident()
+                region.append({'op':'jsAbstractEqual','id':out,'left':left,'right':right})
+                if operator=='!=':
+                    inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+                return out,'bool'
             if operator in ('===','!==','<','>','<=','>='):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
                 if lt in ('i32','f64') and rt in ('i32','f64') and 'f64' in (lt,rt):

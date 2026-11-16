@@ -311,9 +311,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript numeric coercion operand')
                 new_id(op['id']);scope[op['id']]=Type('f64' if kind=='jsToNumber' else 'text' if kind=='jsPrimitiveToString' else 'dynamic')
-            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
-                record(op,('op','id','left','right') if kind=='jsStrictEqual' else ('op','id','value'))
-                if kind=='jsStrictEqual':
+            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsAbstractEqual','jsToPropertyKey'):
+                record(op,('op','id','left','right') if kind in ('jsStrictEqual','jsAbstractEqual') else ('op','id','value'))
+                if kind in ('jsStrictEqual','jsAbstractEqual'):
                     if resolve(scope,op['left'])!=Type('dynamic') or resolve(scope,op['right'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript equality operands')
                 elif resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript value operand')
                 new_id(op['id']);scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool')
@@ -853,6 +853,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsPrimitiveToString': scope[op['id']]=heap.js_primitive_to_string(scope[op['value']])
                 elif kind=='jsToPropertyKey': scope[op['id']]=heap.js_to_property_key(scope[op['value']])
                 elif kind=='jsStrictEqual': scope[op['id']]=heap.js_strict_equal(scope[op['left']],scope[op['right']])
+                elif kind=='jsAbstractEqual': scope[op['id']]=heap.js_abstract_equal(scope[op['left']],scope[op['right']])
                 elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject'):
                     fn=functions[op['callee']]
                     def make_function(fn,call_depth):

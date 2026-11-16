@@ -475,6 +475,34 @@ class Heap:
         if a in ('jsundefined','jsnull'): return True
         if a=='jsfunction': return x is y if isinstance(x,JSBuiltinPlaceholder) else x==y
         return x==y
+    def js_abstract_equal(self,left,right):
+        """Coercive equality with observable ToPrimitive order and bounded work."""
+        for _ in range(8):
+            a,x=self._js_value(left); b,y=self._js_value(right)
+            if a==b or a in ('i32','f64') and b in ('i32','f64'):
+                return self.js_strict_equal(left,right)
+            if a in ('jsnull','jsundefined') and b in ('jsnull','jsundefined'): return True
+            if a in ('jsnull','jsundefined') or b in ('jsnull','jsundefined'): return False
+            if a=='bool': left=DynamicValue(Type('i32'),1 if x else 0); continue
+            if b=='bool': right=DynamicValue(Type('i32'),1 if y else 0); continue
+            if a in ('i32','f64') and b=='text': right=DynamicValue(Type('f64'),self.js_to_number(right)); continue
+            if b in ('i32','f64') and a=='text': left=DynamicValue(Type('f64'),self.js_to_number(left)); continue
+            if a=='bigint' and b in ('i32','f64'): return x==(y.to_float() if b=='f64' else y)
+            if b=='bigint' and a in ('i32','f64'): return y==(x.to_float() if a=='f64' else x)
+            if (a=='bigint' and b=='text') or (b=='bigint' and a=='text'):
+                raw=y if b=='text' else x; integer=x if a=='bigint' else y
+                text=''.join(map(chr,raw.units)).strip('\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
+                if not text: return integer==0
+                if not re.fullmatch(r'[+-]?[0-9]+|0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+',text): return False
+                if len(text)>4096: fail('RESOURCE_LIMIT','JavaScript BigInt string equality')
+                return integer==int(text,0 if text[:2].lower() in ('0x','0b','0o') else 10)
+            if a in ('jsobject','jsfunction') and b in ('text','i32','f64','bigint','jssymbol'):
+                left=self.js_to_primitive(left,'default'); continue
+            if b in ('jsobject','jsfunction') and a in ('text','i32','f64','bigint','jssymbol'):
+                right=self.js_to_primitive(right,'default'); continue
+            return False
+        fail('RESOURCE_LIMIT','JavaScript equality coercion')
+
     def js_intrinsic_callable(self,name):
         if name not in ('Object', 'Symbol', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+name
