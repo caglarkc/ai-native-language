@@ -8,7 +8,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
+def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -24,7 +24,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dynamic_inputs(instructions)
+    if not _project_dynamic: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Swift address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
@@ -643,7 +643,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     lines.extend(lower(instructions,{},'        ' if has_cfg_jump else '    ',top=True,required=True))
     if has_cfg_jump: lines.extend(['        fatalError("unreachable region end")','    } catch let signal as _ReturnSignal { return signal.value as! Value }'])
     lines.append('}')
-    values=', '.join(v(op['id'])+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)
+    values=', '.join(('_checked_'+v(op['id']) if _project_dynamic and op['type'].kind=='dynamic' else v(op['id']))+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)
     args=['_ '+v(op['id'])+': '+(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'AddressHandle' if op['type'].kind=='address' else 'ArrayHandle')+('?' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array','address') else typename(op['type'])) for op in inputs]
     if global_manifest is not None: args+=['_ projectState:ProjectState']
     if effect_manifest is not None: args+=['_ effectArtifacts:[String:Data]','_ effectAdapters:[String:([Value]) throws -> Value]','_ effectPermissions:Set<String>']
@@ -655,7 +655,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
         if kind in ('text','unicode'):
             if not op['type'].nullable: lines.append('    if '+arg+' == nil { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
             lines.append('    if let value='+arg+' { if value.count>1000000 { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+('; if value.contains(where: { $0<0 || $0>1114111 }) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }' if kind=='unicode' else '')+' }')
-    if global_manifest is not None: lines.append('    if projectState.contract != '+text(contract)+' { return Outcome(result:.failure(.thrown("INVALID_GLOBAL")),events:[]) }; let _state=projectState; let heap=projectState.heap; heap.jsRealmUsed=true; let eventStart=heap.events.count')
+    if global_manifest is not None: lines.append('    if projectState.contract != '+text(contract)+' { return Outcome(result:.failure(.thrown("INVALID_GLOBAL")),events:[]) }; let _state=projectState; let heap=projectState.heap; let eventStart=heap.events.count')
     else: lines.append('    let heap=Heap()')
     for op in inputs:
         if op['type'].kind=='ref':
@@ -670,6 +670,10 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     for op in inputs:
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('    '+('if let '+arg+'='+arg+' { ' if op['type'].nullable else '')+'if '+arg+'.owner !== heap || '+arg+'.value.owner !== heap || '+arg+'.value.kind != '+text(op['type'].element.kind)+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+(' }' if op['type'].nullable else ''))
+    if _project_dynamic:
+        for op in inputs:
+            if op['type'].kind=='dynamic': lines.append('    guard let _checked_'+v(op['id'])+' = try? _jsHostValue(projectState,.dynamic('+v(op['id'])+')) else { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
+    if global_manifest is not None: lines.append('    heap.jsRealmUsed=true')
     if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; let previousEffects=heap.effects; heap.effects=effects; defer { heap.effects=previousEffects }')
     if global_manifest is not None: lines.append('    let previousGraph=heap.callbackGraph; heap.callbackGraph='+text(graph_id)+'; defer { heap.callbackGraph=previousGraph }')
     claim=''

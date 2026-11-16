@@ -26,7 +26,7 @@ def emit_swift_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_swift(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph);match=re.search(r'\nprivate func (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_swift(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True);match=re.search(r'\nprivate func (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Swift emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -35,7 +35,7 @@ def emit_swift_project(collection):
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('public func run(', 'public func '+public+'(')
             if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('public func '+public+'(', 'fileprivate func '+public+'(',1)
             elif guard_lifecycle:
-                marker='let _state=projectState; let heap=projectState.heap; heap.jsRealmUsed=true;'
+                marker='let _state=projectState; let heap=projectState.heap;'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','Swift project lifecycle layout')
                 tail=tail.replace(marker,'if projectState.initializationState != 0 { return Outcome(result:.failure(.thrown("CONFLICT: project initialization unavailable")),events:[]) }; '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public

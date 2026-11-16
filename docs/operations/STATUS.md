@@ -3362,3 +3362,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java, Go ve Ruby ortak proje girişlerinde realm kullanım işareti, host giriş doğrulamasından sonraya taşındı; geçersiz giriş tek başına realm yapılandırmasını kilitlemez. Üç proje üretimi ve Ruby temel çalışması kontrol edildi; daha geniş durum geçişleri doğrulanmadı.
 
 - Dart ortak proje dinamik girişleri var olan host değer ve heap denetiminden geçirilir, realm işareti doğrulama sonrasına alınır. Script nesne kimliği ve foreign heap reddi temel Dart çalışmasında geçti; bağımsız üretimde dinamik girişler açıkça reddedilir ve kapsamlı doğrulama yapılmadı.
+
+- Swift ortak proje dinamik girişleri mevcut JavaScript host doğrulamasına ve heap kimliğine bağlandı; realm etkinleştirmesi giriş denetimini izler. Script nesne kimliği ve foreign heap reddi temel Swift çalışmasında geçti. Diğer dinamik türler ve bağımsız üretim açıkça kısıtlıdır; kapsamlı test yapılmadı.
