@@ -4460,3 +4460,5 @@ C# source now generates Date.prototype parent replacement, modeled enumerable st
 PHP source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source generation succeeded; PHP parsing, execution and Symbol/descriptor behavior remain unverified. Full own-string enumeration remains guarded.
 
 Lua source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source generation succeeded; Lua parsing, execution, local-variable limits and Symbol/descriptor behavior remain unverified. Full own-string enumeration remains guarded.
+
+R source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source generation succeeded; R parsing, execution and Symbol/descriptor behavior remain unverified. Full own-string enumeration remains guarded.
