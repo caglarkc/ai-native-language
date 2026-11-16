@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from .codec import fail
 from .numeric_lower_v02 import signed_i64_to_bigint, bigint_to_signed_width
-from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_bit_binary
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_bit_binary, bigint_shift_dynamic
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .lua_string_v02 import lua_short_string
@@ -1178,6 +1178,16 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if language=='rust' and kind=='call_expression' and field(node,'function')['type']=='field_expression':
             target=field(node,'function');receiver=field(target,'value');method=field(target,'field');name=text(method)
             operations={'wrapping_add':'add','wrapping_sub':'sub','wrapping_mul':'mul'}
+            if name in ('wrapping_shl','wrapping_shr'):
+                arguments=children(field(node,'arguments'))
+                if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','Rust wrapping shift arguments')
+                left,lt=expression(receiver,region,scope,depth+1);right,rt=expression(arguments[0],region,scope,depth+1)
+                if lt not in ('i32','i64','u8','u16','u32','u64') or rt!='u32': fail('UNSUPPORTED_FEATURE','Rust wrapping shift types')
+                width=int(lt[1:]);modulus=ident();reduced=ident();count=ident();region.extend([{'op':'const','id':modulus,'type':{'kind':'bigint'},'value':str(width)},{'op':'mod','id':reduced,'left':right,'right':modulus},{'op':'bigintToIndex','id':count,'value':reduced}]);mode='left' if name=='wrapping_shl' else 'right'
+                if lt.startswith('u'):
+                    wide=ident();region.append({'op':'i32ToBigint','id':wide,'value':count});out=bigint_shift_dynamic(region,ident,left,wide,mode,reverse_negative=False)
+                    return unsigned_normalize(region,out,lt) if mode=='left' else out,lt
+                return bit_shift(region,ident,left,count,lt,mode),lt
             if name not in operations:
                 if receiver['type'] not in ('identifier','self'): fail('UNSUPPORTED_FEATURE','Rust borrowed method receiver')
                 obj,obj_type=expression(receiver,region,scope,depth+1)
