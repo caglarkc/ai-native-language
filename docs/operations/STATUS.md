@@ -4490,3 +4490,5 @@ Swift source now generates Date prototype own string names and modeled deletion/
 C# source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; no C# compiler or runtime verification is claimed, and unmodeled descriptor access remains guarded.
 
 Kotlin source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; compiler/runtime verification remains outstanding and unmodeled descriptor access stays guarded.
+
+Rust source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; rustc, borrow-checking, runtime verification and callback/exception composition remain outstanding. Unmodeled descriptor access remains guarded.
