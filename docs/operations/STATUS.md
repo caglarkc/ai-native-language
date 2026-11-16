@@ -4310,3 +4310,5 @@ R and Rust Date constructor sources now include the bounded `Date.parse` intrins
 Shared Date constructors in P/Python and JavaScript/TypeScript now expose `Date.UTC` with ordered numeric conversion, defaults, the 0–99 year adjustment, integer calendar normalization and TimeClip. A shared source example ran in P and generated JavaScript; the JavaScript check did not compare all corner cases. Remaining targets retain explicit unsupported intrinsic behavior. Constructor local-time, zero-argument clock, mutable intrinsic descriptors and full conformance remain open.
 
 Go shared Date constructors now expose `Date.UTC`, using ordered argument conversion and arbitrary-precision calendar normalization before TimeClip. A generated shared-project example compiled and ran. Edge cases and side-effect conformance remain unverified.
+
+Java shared Date constructors now expose `Date.UTC` with ordered numeric conversion and arbitrary-precision calendar normalization. A generated shared project compiled and produced the expected result for one example; broader semantics remain unverified.
