@@ -59,7 +59,7 @@ def emit_lua_project(collection):
         exports=['newInitializedProject=_sealed_new','closeProject=_sealed_close','unsignedSliceRead=_sealed_read','unsignedSliceWrite=_sealed_write','unsignedSliceReplace=_sealed_replace']
         for key,public in names.items():
             suffix=public.removeprefix('run_');count=len(input_types[key]);target='_entry_'+suffix
-            exports.append(public+'=function(...) local args=table.pack(...); if args.n~='+str(count+1)+' then error("invalid input count") end; args[args.n]=_sealed_state(args[args.n]); local r='+target+'.run(table.unpack(args,1,args.n)); return {kind=r.kind,value='+target+'.publicValue(r.value)} end')
+            exports.append(public+'=function(...) local args=table.pack(...); if args.n~='+str(count+1)+' then error("invalid input count") end; args[args.n]=_sealed_state(args[args.n]); local ok,r=pcall('+target+'.run,table.unpack(args,1,args.n)); if not ok then error("PROJECT_EXECUTION_ERROR",0) end; return {kind=r.kind,value='+target+'.publicValue(r.value)} end')
         return {'source':'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(exports)+'}\n','public':names,'status':'unverified'}
     def lua(value): return 'string.char('+', '.join(str(x) for x in value.encode('utf-8'))+')'
     classes={};class_mro={}
