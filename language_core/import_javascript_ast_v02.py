@@ -947,7 +947,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     dynamic_names.update(arg['name'] for arg in item.get('arguments',[]) if arg.get('type')=='Identifier')
                 if callee.get('type')=='MemberExpression' and base.get('type')=='Identifier' and base.get('name')=='Reflect':
                     dynamic_names.update(arg['name'] for arg in item.get('arguments',[]) if arg.get('type')=='Identifier')
-                    global_literal_ids.update(id(arg) for arg in item.get('arguments',[]) if arg.get('type')=='ObjectExpression')
+                    global_literal_ids.update(id(arg) for arg in item.get('arguments',[]) if arg.get('type') in ('ObjectExpression','ArrayExpression'))
             pending.extend(item.values())
         changed=True
         while changed:
