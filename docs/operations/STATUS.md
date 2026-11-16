@@ -3626,3 +3626,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Python scalar match now supports string literal patterns and Unicode subjects; disjoint built-in scalar kinds compare as nonmatching while bool/int numeric matching remains intact. P matched/mismatched examples and one generated JavaScript result passed. Dynamic subclasses, other pattern types and target parity remain open.
 
 - Python scalar match supports an irrefutable local name capture, including assignment to an existing same-typed local. P checked capture within the arm and an existing local after match; generated JavaScript checked the latter. Newly introduced captures used after match, global/type-changing captures, guarded/compound patterns and target parity remain unsupported or unverified.
+
+- A single unguarded Python name-capture case now makes a newly bound scalar available after match, since the capture is guaranteed whenever subject evaluation completes. Basic P and generated JavaScript checks passed. Conditional/multiple-case capture lifetimes, unbound-local behavior, type changes and target parity remain open.
