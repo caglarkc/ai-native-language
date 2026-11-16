@@ -1335,6 +1335,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     body=[{'op':'jsPropertyBase','id':base,'value':obj},{'op':'jsToPropertyKeyValue','id':converted,'value':key},{'op':'jsObjectHasProperty','id':result,'object':base,'key':converted}]
                     blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':object_test,'trueTarget':valid,'trueArgs':[],'falseTarget':check_function,'falseArgs':[]}},{'id':check_function,'params':[],'body':[],'term':{'kind':'branch','condition':function_test,'trueTarget':valid,'trueArgs':[],'falseTarget':invalid,'falseArgs':[]}},{'id':valid,'params':[],'body':body,'term':{'kind':'yield','value':result}},{'id':invalid,'params':[],'body':[{'op':'throw','type':'javascript.TypeError'}],'term':{'kind':'yield','value':dummy}}]
                     blocks.sort(key=lambda block:block['id']);out=ident();region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+                if ot in ('i32','f64','bigint','bool','text','symbol'):
+                    # Both operands have already been evaluated; the key must
+                    # not be converted when the right operand is primitive.
+                    out=ident();region.extend([{'op':'const','id':out,'type':{'kind':'bool'},'value':False},{'op':'throw','type':'javascript.TypeError'}]);return out,'bool'
                 if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript in operands')
                 if kt=='symbol':
                     out=ident();region.append({'op':'jsObjectHasSymbol','id':out,'object':obj,'key':key});return out,'bool'
