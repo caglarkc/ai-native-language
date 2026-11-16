@@ -2427,3 +2427,5 @@ C/C++ emission now lowers primitive assignment through receiver-aware inherited 
 AMD64 assembly generation also succeeded for the primitive setter example through C lowering; the generated assembly was not linked or executed.
 
 Kotlin source emission now includes receiver-aware text-key accessors, explicit receiver get/set and primitive prototype get/set, with strict receivers and sloppy primitive boxing; sloppy nullish this and Symbol receiver keys remain unsupported. A strict setter program generated Kotlin source, but kotlinc was unavailable and the generated code has not been compiled or run. Callback lifetime and full descriptor behavior remain unverified.
+
+Lua source emission now includes receiver-aware text-key accessors, explicit receiver get/set and primitive prototype get/set, including strict receivers and sloppy primitive boxing. A strict setter example generated source; no Lua interpreter was available, so parsing, execution, callback lifetime and resource parity remain unverified. Nullish sloppy this, Symbol receiver keys and full descriptors remain unsupported.
