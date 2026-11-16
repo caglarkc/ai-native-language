@@ -170,23 +170,25 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
                     output.append({'kind':'try','stateful':stateful,'body':cfg_items(spec[1],depth+1),'finally':cfg_items(cleanup,depth+1)});continue
                 if kind=='void_stmt' or not implicit and kind=='var_ref' and item[1][:2]==['@kw','nil']: continue
                 if kind=='case':
-                    if implicit and index==len(items)-1: fail('UNSUPPORTED_FEATURE','Ruby implicit case result')
                     name='@case_'+ident();subject=item[1]
                     if subject is None: fail('UNSUPPORTED_FEATURE','Ruby subjectless case')
-                    clause=item[2];cases=[]
+                    clause=item[2];cases=[];bool_patterns=set();only_bool=True;has_default=False
                     while clause is not None:
                         if not isinstance(clause,list) or not clause: fail('UNSUPPORTED_FEATURE','Ruby case clause')
                         if clause[0]=='else':
                             if len(clause)!=2: fail('UNSUPPORTED_FEATURE','Ruby case else')
-                            cases.append({'condition':None,'body':{'kind':'sequence','items':[cfg_items(clause[1],depth+1),{'kind':'switchExit'}]}});break
+                            has_default=True;cases.append({'condition':None,'body':{'kind':'sequence','items':[cfg_items(clause[1],depth+1),{'kind':'switchExit'}]}});break
                         if clause[0]!='when' or len(clause)!=4 or not isinstance(clause[1],list) or not clause[1]: fail('UNSUPPORTED_FEATURE','Ruby case when')
                         body={'kind':'sequence','items':[cfg_items(clause[2],depth+1),{'kind':'switchExit'}]}
                         for position,value in enumerate(clause[1]):
                             literal=isinstance(value,list) and (value[0]=='@int' or value[0]=='var_ref' and value[1][:2] in (['@kw','true'],['@kw','false']))
                             if not literal: fail('UNSUPPORTED_FEATURE','Ruby case matcher')
+                            if value[0]=='var_ref': bool_patterns.add(value[1][1])
+                            else: only_bool=False
                             cases.append({'condition':{'synthetic':'rubyCaseEq','name':name,'value':value},'body':body if position+1==len(clause[1]) else {'kind':'sequence','items':[]}})
                         clause=clause[3]
-                    output.extend([{'kind':'local','source':{'synthetic':'rubyCaseInit','name':name,'value':subject}},{'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}]);continue
+                    operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False};exhaustive=not has_default and only_bool and bool_patterns=={'true','false'}
+                    output.extend([{'kind':'local','source':{'synthetic':'rubyCaseInit','name':name,'value':subject,'exhaustive':exhaustive,'operation':operation}},operation]);continue
                 if kind in ('while','until','while_mod','until_mod'):
                     if implicit and index==len(items)-1: fail('UNSUPPORTED_FEATURE','Ruby implicit loop result')
                     condition=['unary','!',item[1]] if kind in ('until','until_mod') else item[1]
@@ -216,6 +218,7 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
             if isinstance(source,dict) and source.get('synthetic')=='rubyCaseInit':
                 region=[];value,t=expression(source['value'],region,local,depth)
                 if t not in ('bool','i32'): fail('UNSUPPORTED_FEATURE','Ruby case subject')
+                if t=='bool' and source['exhaustive']: source['operation']['exhaustiveLast']=len(source['operation']['cases'])-1
                 local[source['name']]=(value,t);return region
             if item['kind']=='return': return result_statement([source],local,returns,depth)
             target=source[1]
