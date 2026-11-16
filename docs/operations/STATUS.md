@@ -2799,3 +2799,5 @@ SharedProject now rejects entry invocation during host realm setup or after a se
 Java and Go emitted projects now block public calls during realm setup and after failed initialization when all initializer entries are internal (including the script profile); direct newProject behavior and projects using public initializer entries retain their existing lifecycle. Java/Go setup, failure and successful script startup smokes passed. Equivalent guards in other targets remain open.
 
 Dart and Swift generated projects now block public calls during realm setup and after failed initialization when all initializer entries are internal; projects with public initializer entries retain the earlier lifecycle. Dart/Swift early-call, failure and successful script startup smokes passed. Other target lifecycle guards remain open.
+
+Ruby and PHP generated projects now block public calls during realm setup and after failed initialization when all initializer entries are internal. Ruby early-call, failure and successful script startup smoke passed; PHP source generation only was checked. Projects with public initializers retain the earlier lifecycle; other targets remain open.

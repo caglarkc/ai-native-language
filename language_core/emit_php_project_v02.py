@@ -16,6 +16,7 @@ def emit_php_project(collection):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
@@ -36,6 +37,10 @@ def emit_php_project(collection):
                 marker='$_heap->jsRealmUsed=true; $eventStart=count($_heap->events);'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','PHP script initializer layout')
                 tail=tail.replace(marker,'$_heap->jsRealmUsed=true; if($_heap->jsScriptInitializerUsed) throw new RuntimeException("CONFLICT: script initializer already invoked"); $_heap->jsScriptInitializerUsed=true; $eventStart=count($_heap->events);',1)
+            elif guard_lifecycle:
+                marker='$_heap=$project->heap; $_heap->jsRealmUsed=true;'
+                if tail.count(marker)!=1: fail('INVALID_PROGRAM','PHP project lifecycle layout')
+                tail=tail.replace(marker,'if($project->initializationState!==0) throw new RuntimeException("CONFLICT: project initialization unavailable"); '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -113,4 +118,5 @@ def emit_php_project(collection):
     if startup: prefix=prefix.replace('function newProject(', 'function _newProject(',1)
     constructor='_newProject' if startup else 'newProject'
     init='\nfunction newInitializedProject($realmSetup=null) { $p='+constructor+'(['+', '.join(values)+']); if($realmSetup!==null) { if(!is_callable($realmSetup)) throw new InvalidArgumentException("invalid realm setup"); $realmSetup($p); }\n'+'\n'.join(startup)+'\n  return $p; }\n'
+    if guard_lifecycle: init=init.replace(' if($realmSetup!==null) {',' $p->initializationState=1; try { if($realmSetup!==null) {',1).replace('  return $p; }','  $p->initializationState=0; return $p; } catch(Throwable $failure) { $p->initializationState=2; throw $failure; } }',1)
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

@@ -15,6 +15,7 @@ def emit_ruby_project(collection):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
+    guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={};shared_header=None
     for module in collection['modules']:
         for entry in module['exports']:
@@ -33,6 +34,10 @@ def emit_ruby_project(collection):
                 marker='@heap.js_mark_realm_used; _event_start=@heap.events.length'
                 if body.count(marker)!=1: fail('INVALID_PROGRAM','Ruby script initializer layout')
                 body=body.replace(marker,'@heap.js_mark_realm_used; @heap.js_claim_script_initializer; _event_start=@heap.events.length',1)
+            elif guard_lifecycle:
+                marker='@project_state=project_state; @heap=project_state.heap; @heap.js_mark_realm_used;'
+                if body.count(marker)!=1: fail('INVALID_PROGRAM','Ruby project lifecycle layout')
+                body=body.replace(marker,'raise "CONFLICT: project initialization unavailable" unless project_state.initialization_state==0; '+marker,1)
             parts.append('class '+public+'\n'+body);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -103,4 +108,5 @@ def emit_ruby_project(collection):
     private='\n'.join(name+'.send(:private,:create_project_state)' for name in names.values()) if startup else ''
     create=first+'.new.send(:create_project_state, {'+', '.join(values)+'})' if startup else first+'.new.create_project_state({'+', '.join(values)+'})'
     factory='\n'+private+'\nmodule ProjectFactory\n'+'\n'.join(api)+'\n  def self.new_initialized_project(&realm_setup)\n    state='+create+'\n    realm_setup.call(state) if realm_setup\n'+'\n'.join(startup)+'\n    state\n  end\nend\n'
+    if guard_lifecycle: factory=factory.replace('    realm_setup.call(state) if realm_setup\n','    state.initialization_state=1\n    begin\n    realm_setup.call(state) if realm_setup\n',1).replace('    state\n  end\nend\n','    state.initialization_state=0; state\n    rescue Exception\n      state.initialization_state=2; raise\n    end\n  end\nend\n',1)
     return {'source':shared_header+'\n'.join(parts)+factory,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
