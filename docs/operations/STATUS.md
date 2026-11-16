@@ -2295,3 +2295,5 @@ P/Python/JS/TS now dispatch already-converted dynamic property keys to string or
 Java and Go now lower dynamic property key dispatch to their existing text and symbol paths, including callable accessors. Small compiled Java and Go inherited-accessor examples returned true. Other targets still reject the generic operations until implemented; primitive receivers, symbol-aware copying and shared symbol ABI remain open.
 
 Ruby and Dart now dispatch dynamic JavaScript property keys through the existing string and symbol implementations, including callable descriptors. A small inherited-symbol-accessor example returned true in both runtimes. Remaining targets still reject the new operations; symbol-aware copying, primitive accessor receivers and shared symbol ABI remain open.
+
+Swift now dispatches dynamic JavaScript property keys to its text and symbol operations, including callable accessors. A compiled inherited-symbol-accessor example returned true. Symbol-aware copying, primitive accessor receivers, shared symbol ABI and remaining targets are still open.
