@@ -4334,3 +4334,5 @@ C/C++ shared Date constructors now expose `Date.UTC` with ordered numeric conver
 P/Python and JavaScript/TypeScript Date constructor backings now model their present own static properties as ordinary mutable descriptors. `Date.now` is present but invoking it explicitly rejects without an authorized clock implementation. A shared JS source replacing `Date.UTC` and reading it back ran in P and JavaScript. This does not yet implement the clock adapter, mutable Date prototype, builtin function metadata, or corresponding descriptor mutation on other targets.
 
 Go and Java Date constructor backings now expose mutable ordinary static descriptors, including a `Date.now` placeholder that rejects when invoked without the clock implementation. Generated shared projects compiled and ran a Date.UTC replacement/read example. Broader descriptor transitions and clock behavior remain unverified.
+
+Ruby and Dart Date constructor backings now permit ordinary static descriptor mutation; `Date.now` is present and explicitly rejects until an authorized clock path exists. A Date.UTC replacement/read shared example ran on both targets. Other descriptor cases remain unverified.
