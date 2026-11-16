@@ -868,6 +868,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             value=dynamic_value(value,t,region);out=ident();region.append({'op':'jsToObject','id':out,'value':value});return out,'jsobject'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and not node.get('optional'):
             name=node['callee']['name']
+            if name not in scope and global_bindings.get(name,{}).get('scriptIntrinsic'):
+                function,_=expression(node['callee'],region,scope,depth+1);receiver=ident();region.append({'op':'jsUndefined','id':receiver})
+                arguments=node.get('arguments',[])
+                if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic call arguments')
+                values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
+                result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':receiver,'args':values});return result,'dynamic'
             if name in scope or name not in signatures: fail('UNRESOLVED_BINDING','JavaScript call target')
             fid,expected,callee_returns=signatures[name]
             binding=global_bindings.get(name,{})

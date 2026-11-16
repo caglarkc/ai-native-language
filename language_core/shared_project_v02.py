@@ -136,8 +136,9 @@ class SharedProject:
     def bootstrap_javascript_global_this(self):
         """Install the globalThis property and bind a host-owned realm object.
 
-        Other standard globals and host-defined bindings must be provided by the
-        caller.  The globalThis data property is writable and configurable.
+        Object and Symbol callables and scalar globals are installed; other
+        standard globals and host-defined bindings remain the caller’s responsibility.
+        The globalThis data property is writable and configurable.
         """
         from .values_v02 import Text
         if self._used or self.heap._js_global_this is not None: fail('CONFLICT','JavaScript realm already used or configured')
@@ -148,6 +149,8 @@ class SharedProject:
         from .values_v02 import Float64
         for name,bits in (('NaN',0x7ff8000000000000),('Infinity',0x7ff0000000000000)):
             self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),DynamicValue(Type('f64'),Float64(bits)),False,False,False)
+        for name in ('Object','Symbol'):
+            self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),self.heap.js_intrinsic_callable(name),True,False,True)
         self.configure_javascript_global_this(value)
         return value
     def new_javascript_symbol(self,description=None):

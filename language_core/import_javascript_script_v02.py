@@ -110,11 +110,13 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 prop=x.get('property',{});name=prop.get('name') if not x.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                 if not isinstance(name,str) or name not in names | set(fn_names) | {'undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript script global observation')
                 pending.extend(value for key,value in x.items() if key!='object');continue
-            if x.get('type')=='Identifier' and x.get('name') in ('Object','Symbol','Reflect'): fail('UNSUPPORTED_FEATURE','JavaScript script mutable intrinsic binding')
+            if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name') in ('Object','Symbol','Reflect'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
+            if x.get('type')=='Identifier' and x.get('name')=='Reflect': fail('UNSUPPORTED_FEATURE','JavaScript script mutable intrinsic binding')
             if x.get('type')=='Identifier' and x.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript script global object escape')
             pending.extend(x.values())
         elif isinstance(x,list): pending.extend(x)
     bindings={name:{'kind':'dynamic','mutable':True,'scriptProperty':name} for name in names}
+    bindings.update({name:{'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptIntrinsic':True} for name in ('Object','Symbol')})
     bindings.update({name:{'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptFunction':True,'scriptInstantiated':True} for name in fn_names})
     bindings.update({name:{'name':'script::lexical::'+name,'kind':'dynamic','mutable':kind=='let','lexicalFlag':'script::lexical-init::'+name} for name,kind in lexical.items()})
     source_tree={'type':'Program','sourceType':'module' if strict else 'script','body':functions}
@@ -163,13 +165,14 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                         fail('UNSUPPORTED_FEATURE','JavaScript script initializer callable')
                     if item.get('type')=='CallExpression':
                         callee=item.get('callee',{})
-                        if item.get('optional') or callee.get('type')!='Identifier' or callee.get('name') not in function_nodes: fail('UNSUPPORTED_FEATURE','JavaScript script initializer call')
-                        check_static_call(callee['name'])
+                        if item.get('optional') or callee.get('type')!='Identifier' or callee.get('name') not in set(function_nodes) | {'Object','Symbol'}: fail('UNSUPPORTED_FEATURE','JavaScript script initializer call')
+                        if callee['name'] in function_nodes: check_static_call(callee['name'])
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='globalThis':
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                         if not isinstance(key,str) or key not in names | set(fn_names) | {'undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
                         pending.extend(value for key,value in item.items() if key!='object');continue
-                    if item.get('type')=='Identifier' and item.get('name') in ('Object','Symbol','Reflect'): fail('UNSUPPORTED_FEATURE','JavaScript script initializer mutable intrinsic binding')
+                    if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name') in ('Object','Symbol','Reflect'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
+                    if item.get('type')=='Identifier' and item.get('name')=='Reflect': fail('UNSUPPORTED_FEATURE','JavaScript script initializer mutable intrinsic binding')
                     if item.get('type')=='Identifier' and item.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript script initializer global object escape')
                     pending.extend(item.values())
                 elif isinstance(item,list): pending.extend(item)
