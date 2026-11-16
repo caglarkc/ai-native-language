@@ -203,22 +203,24 @@ class SharedProject:
 
     def configure_javascript_timezone(self,manifest,artifacts,adapters,permissions):
         """Install explicitly authorized local/UTC civil-time adapters."""
-        if self._used or self.heap._js_timezone_adapter is not None or self.heap._js_timezone_to_local_adapter is not None: fail('CONFLICT','JavaScript timezone already used or configured')
-        if not isinstance(manifest,dict) or set(manifest)!={'format','effects'} or manifest.get('format')!='0.1' or not isinstance(manifest.get('effects'),list) or not 1<=len(manifest['effects'])<=2: fail('INVALID_FORMAT','JavaScript timezone contract')
+        if self._used or self.heap._js_timezone_adapter is not None or self.heap._js_timezone_to_local_adapter is not None or self.heap._js_timezone_name_adapter is not None: fail('CONFLICT','JavaScript timezone already used or configured')
+        if not isinstance(manifest,dict) or set(manifest)!={'format','effects'} or manifest.get('format')!='0.1' or not isinstance(manifest.get('effects'),list) or not 1<=len(manifest['effects'])<=3: fail('INVALID_FORMAT','JavaScript timezone contract')
         names=set()
         for item in manifest['effects']:
-            if not isinstance(item,dict) or set(item)!={'symbol','params','returns','artifactSha256','permission'} or item['symbol'] not in ('timezone.localToUtc','timezone.utcToLocal') or item['symbol'] in names or item['params']!=[{'kind':'i64'}] or item['returns']!={'kind':'i64'}: fail('INCOMPATIBLE_BUNDLE','JavaScript timezone signature')
+            if not isinstance(item,dict) or set(item)!={'symbol','params','returns','artifactSha256','permission'} or item['symbol'] not in ('timezone.localToUtc','timezone.utcToLocal','timezone.nameAt') or item['symbol'] in names or item['params']!=[{'kind':'i64'}] or item['returns']!=({'kind':'text','nullable':False} if item['symbol']=='timezone.nameAt' else {'kind':'i64'}): fail('INCOMPATIBLE_BUNDLE','JavaScript timezone signature')
             names.add(item['symbol'])
             if not isinstance(item['permission'],str) or not item['permission'] or len(item['permission'].encode('utf-8'))>4096 or not isinstance(item['artifactSha256'],str) or len(item['artifactSha256'])!=64 or any(c not in '0123456789abcdef' for c in item['artifactSha256']): fail('INVALID_FORMAT','JavaScript timezone authorization')
         from .effects_v02 import bind_effects
         bound=bind_effects(manifest,artifacts,adapters,permissions)
         self.heap._js_timezone_adapter=bound.get('timezone.localToUtc')
         self.heap._js_timezone_to_local_adapter=bound.get('timezone.utcToLocal')
+        self.heap._js_timezone_name_adapter=bound.get('timezone.nameAt')
 
     def revoke_javascript_timezone(self):
         """Revoke installed local-time adapters for subsequent calls."""
         self.heap._js_timezone_adapter=None
         self.heap._js_timezone_to_local_adapter=None
+        self.heap._js_timezone_name_adapter=None
 
     def revoke_javascript_clock(self):
         """Revoke the installed clock for subsequent realm calls."""

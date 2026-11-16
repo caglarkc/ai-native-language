@@ -293,7 +293,7 @@ class Heap:
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
         self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_date_setters_enabled=False; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
-        self._js_clock_adapter=None;self._js_timezone_adapter=None;self._js_timezone_to_local_adapter=None
+        self._js_clock_adapter=None;self._js_timezone_adapter=None;self._js_timezone_to_local_adapter=None;self._js_timezone_name_adapter=None
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -709,7 +709,11 @@ class Heap:
                 if abs(offset)>=86400000: fail('UNSUPPORTED_FEATURE','Date timezone offset outside supported range')
                 hh,mm=divmod(abs(offset)//60000,60)
                 clock=f"{hour:02d}:{minute:02d}:{second:02d} GMT{'+' if offset>=0 else '-'}{hh:02d}{mm:02d}"
-                return DynamicValue(Type('text'),Text.from_string(clock if method=='toTimeString' else date+' '+clock))
+                result=Text.from_string(clock if method=='toTimeString' else date+' '+clock)
+                if self._js_timezone_name_adapter is not None:
+                    name=self._js_timezone_name_adapter(timestamp)
+                    if name.units: result=result.concat(Text.from_string(' (')).concat(name).concat(Text.from_string(')'))
+                return DynamicValue(Type('text'),result)
             if method=='toUTCString':
                 year,month,day,weekday,hour,minute,second,_=self._js_date_utc_fields(timestamp)
                 y=('-' if year<0 else '')+str(abs(year)).rjust(4,'0')
