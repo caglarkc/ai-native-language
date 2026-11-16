@@ -5007,3 +5007,4 @@ P/Python and JS/TS now expose Object.is using the existing SameValue operation. 
 Go/Java now expose Object.is through their existing SameValue helpers. A narrow NaN/signed-zero example compiled and returned true in both runtimes; object identity, other numeric cases and broad parity remain unverified.
 Ruby/Dart/Swift now expose Object.is via their SameValue helpers. A narrow NaN/signed-zero example returned true in each local runtime; object identity and broader parity remain unverified.
 Kotlin/C#/PHP now generate Object.is through their SameValue helpers. Only source generation was checked; no local compiler/runtime is available and numeric, identity and runtime behavior remain unverified.
+Lua/R now generate Object.is through existing SameValue helpers. Only source generation was checked; local runtimes, signed-zero/NaN, identity and runtime parity remain unverified.
