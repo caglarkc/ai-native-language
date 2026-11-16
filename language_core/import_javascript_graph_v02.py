@@ -286,9 +286,16 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     if _collection:
         # Module lexical bindings have already been renamed; unbound names
         # resolve through the shared realm rather than fixed builtins.
-        for name in ('Object','Symbol'):
+        mentioned=set();pending=[combined]
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                if item.get('type')=='Identifier' and item.get('name') in ('Object','Symbol','Reflect'): mentioned.add(item['name'])
+                pending.extend(item.values())
+            elif isinstance(item,list): pending.extend(item)
+        for name in mentioned & {'Object','Symbol'}:
             global_bindings[name]={'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptIntrinsic':True}
-        global_bindings['Reflect']={'kind':'dynamic','mutable':True,'scriptProperty':'Reflect'}
+        if 'Reflect' in mentioned: global_bindings['Reflect']={'kind':'dynamic','mutable':True,'scriptProperty':'Reflect'}
     sig={'params':main['params'],'returns':main['returns'],'helpers':{name:value for name,value in all_signatures.items() if name!=selected}};metadata={}
     graph_seed=hashlib.sha256(json.dumps({'tree':combined,'signatures':all_signatures,'globals':global_bindings},sort_keys=True,separators=(',',':'),ensure_ascii=True).encode('utf-8')).digest() if _collection else None
     program=import_javascript('',signature=sig,entry_name=selected,program_id=program_id,node=executable,_tree={'body':combined,'sourceType':'module'},symbol_metadata=metadata,global_bindings=global_bindings,_identity_seed=graph_seed)
