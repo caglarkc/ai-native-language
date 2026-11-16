@@ -4228,3 +4228,5 @@ Dart now emits dynamic Date setter bootstrap and dispatch. Generated Dart execut
 Kotlin now generates the experimental dynamic Date setter bootstrap and dispatch. No compiler is available; tree-sitter still reports errors elsewhere in the full generated source, and no parser error was reported at the Date helper lines. Typechecking, runtime and shared-context correctness remain unverified.
 
 C# now generates the experimental dynamic Date setter bootstrap and dispatch. Generated source passed tree-sitter syntax parsing; compilation, callback execution and shared-context behavior remain unverified because no C# compiler/runtime is available.
+
+Swift now generates the experimental dynamic Date setter bootstrap and call dispatch. Generated source passed Swift syntax parsing; the absent BigInt module prevents full typechecking or execution, so callback and shared-context behavior remain unverified.
