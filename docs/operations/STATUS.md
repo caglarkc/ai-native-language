@@ -2503,3 +2503,5 @@ Correction: omitted inline data descriptor fields must preserve existing attribu
 Java now also lowers the partial text data descriptor operation, preserving omitted attributes on existing properties. A compiled existing-writable-property redefinition example returned true. Separate fully specified descriptor examples compiled and returned true in Java, Go and C after the source importer correction; other partial-operation targets remain unsupported or unverified.
 
 Go and Ruby now also lower the partial text data descriptor operation, preserving omitted attributes on existing properties. Small existing-writable-property redefinition examples returned true in both. Other partial-operation targets remain unsupported or unverified.
+
+Dart and Swift now also lower the partial text data descriptor operation, preserving omitted attributes on existing properties. Small existing-writable-property redefinition examples returned true in both. Other partial-operation targets remain unsupported or unverified.
