@@ -3358,3 +3358,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Go 0.2 dinamik public giriş/çıktı `DynamicHandle` üzerinden doğrulanır; proje nesneleri için heap kimliği kontrol edilir, metin girdisi kopyalanır. Tek giriş i32 ve paylaşılan script nesnesi/foreign heap reddi temel Go kontrolünden geçti; diğer dynamic aggregate ABI biçimleri ve kapsamlı doğrulama açık kalır.
 
 - Ruby paylaşılan projede dinamik girişler mevcut proje sözleşmesi ve heap üzerinden doğrulanır; temel script nesne kimliği ve foreign heap reddi kontrolü geçti. Bağımsız Ruby girişlerinde dinamik ABI halen açıkça reddedilir; kapsamlı doğrulama yapılmadı.
+
+- Java, Go ve Ruby ortak proje girişlerinde realm kullanım işareti, host giriş doğrulamasından sonraya taşındı; geçersiz giriş tek başına realm yapılandırmasını kilitlemez. Üç proje üretimi ve Ruby temel çalışması kontrol edildi; daha geniş durum geçişleri doğrulanmadı.

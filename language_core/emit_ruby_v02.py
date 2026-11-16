@@ -485,7 +485,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         if kind in ('text','unicode','bytes'): lines.append('    '+name+' = '+name+'.dup.freeze unless '+name+'.nil?')
     if global_manifest is not None:
         lines.append('    raise ArgumentError unless project_state.respond_to?(:contract) && project_state.contract=='+text(contract)+' && project_state.respond_to?(:heap) && project_state.respond_to?(:read) && project_state.respond_to?(:write)')
-        lines.append('    @project_state=project_state; @heap=project_state.heap; @heap.js_mark_realm_used; _event_start=@heap.events.length')
+        lines.append('    @project_state=project_state; @heap=project_state.heap; _event_start=@heap.events.length')
         for i,op in enumerate(inputs):
             if op['type'].kind=='dynamic':
                 lines.append('    '+args[i]+'=project_state.check('+args[i]+', ["dynamic",false])')
@@ -499,6 +499,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif op['type'].kind=='address':
                 lines.append('    '+args[i]+'=project_state.resolve_address('+args[i]+', '+text(op['type'].element.kind)+')'+(' unless '+args[i]+'.nil?' if op['type'].nullable else ''))
     else: lines.append('    @heap=Heap.new')
+    if global_manifest is not None: lines.append('    @heap.js_mark_realm_used')
     if _owned_aggregate:
         roots=[args[i] for i,op in enumerate(inputs) if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('    @heap.claim_owned(['+', '.join(roots)+'])')

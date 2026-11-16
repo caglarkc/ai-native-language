@@ -45,7 +45,7 @@ def emit_go_project(collection):
             tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('func Run(', 'func '+public+'(')
             if guard_lifecycle and module['name']+'::'+entry['name'] not in internal_entries:
-                marker='_heap:=project.heap; _heap.jsRealmUsed=true;'
+                marker='_heap:=project.heap;'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','Go project lifecycle layout')
                 tail=tail.replace(marker,'if project.initializationState!=0 { panic("CONFLICT: project initialization unavailable") }; '+marker,1)
             source_manifest=entry.get('sourceManifest',{})

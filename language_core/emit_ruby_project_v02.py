@@ -31,11 +31,11 @@ def emit_ruby_project(collection):
             if shared_header is None: shared_header=header
             elif shared_header!=header: fail('INCOMPATIBLE_BUNDLE','Ruby runtime mismatch')
             if module['name']+'::'+entry['name'] in internal_entries:
-                marker='@heap.js_mark_realm_used; _event_start=@heap.events.length'
+                marker='@heap.js_mark_realm_used'
                 if body.count(marker)!=1: fail('INVALID_PROGRAM','Ruby script initializer layout')
-                body=body.replace(marker,'@heap.js_mark_realm_used; @heap.js_claim_script_initializer; _event_start=@heap.events.length',1)
+                body=body.replace(marker,'@heap.js_mark_realm_used; @heap.js_claim_script_initializer',1)
             elif guard_lifecycle:
-                marker='@project_state=project_state; @heap=project_state.heap; @heap.js_mark_realm_used;'
+                marker='@project_state=project_state; @heap=project_state.heap;'
                 if body.count(marker)!=1: fail('INVALID_PROGRAM','Ruby project lifecycle layout')
                 body=body.replace(marker,'raise "CONFLICT: project initialization unavailable" unless project_state.initialization_state==0; '+marker,1)
             parts.append('class '+public+'\n'+body);names[module['name']+'::'+entry['name']]=public

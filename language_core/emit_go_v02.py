@@ -706,7 +706,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             lines.append('\t\t'+arg+' = &'+('Text' if kind=='text' else 'Unicode')+'{'+field+': append([]'+typ+'{}, '+arg+'.'+field+'...)}')
             lines.append('\t}')
     if global_manifest is not None:
-        lines.append('\tif project==nil || project.heap==nil || project.contract!='+go_string(contract)+' { panic("invalid project state") }; _heap:=project.heap; _heap.jsRealmUsed=true; eventStart:=len(_heap.events)')
+        lines.append('\tif project==nil || project.heap==nil || project.contract!='+go_string(contract)+' { panic("invalid project state") }; _heap:=project.heap; eventStart:=len(_heap.events)')
     else: lines.append('\t_heap := &Heap{events:[]any{}}')
     for op in inputs:
         kind=op['type'].kind
@@ -721,6 +721,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         else: condition=arg+'.owner!=_heap || '+arg+'.value==nil || '+arg+'.value.owner!=_heap || '+arg+'.value.kind!='+go_string(op['type'].element.kind)
         if not nullable: lines.append('\tif '+arg+'==nil { panic("invalid '+kind+' handle") }')
         lines.append('\tvar '+arg+'_value '+typename(op['type'])+'; if '+arg+'!=nil { if '+condition+' { panic("invalid '+kind+' handle") }; '+arg+'_value='+arg+'.value }')
+    if global_manifest is not None: lines.append('\t_heap.jsRealmUsed=true')
     if effect_manifest is not None: lines.append('\tpreviousEffects:=_heap.effects; _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions); defer func() { _heap.effects=previousEffects }()')
     if global_manifest is not None: lines.append('\tpreviousGraph:=_heap.callbackGraph; _heap.callbackGraph='+go_string(graph_id)+'; defer func() { _heap.callbackGraph=previousGraph }()')
     lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { payload:=any(thrown.kind); if thrown.payload!=nil { payload=thrown.payload }; result = Result{Kind:"throw", Value:payload, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; if d,ok:=value.(*Dict); ok { if d==nil { value=nil } else { value=&DictionaryHandle{owner:_heap,value:d} } }; if o,ok:=value.(*Obj); ok { if o==nil { value=nil } else { value=&ObjectHandle{owner:_heap,value:o} } }; if a,ok:=value.(*Arr); ok { if a==nil { value=nil } else { value=&ArrayHandle{owner:_heap,value:a} } }; if a,ok:=value.(*Addr); ok { if a==nil { value=nil } else { value=&AddressHandle{owner:_heap,value:a} } }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; return Result{Kind:"return", Value:value, Events:_heap.events}'), '}'])

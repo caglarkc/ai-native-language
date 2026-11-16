@@ -55,7 +55,7 @@ def emit_java_project(collection):
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('public static Result run(', 'public static Result '+public+'(')
             if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('public static Result '+public+'(', 'private static Result '+public+'(',1)
             elif guard_lifecycle:
-                marker='Heap _heap=project.heap; _heap.jsRealmUsed=true;'
+                marker='Heap _heap=project.heap;'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','Java project lifecycle layout')
                 tail=tail.replace(marker,'if(project.initializationState!=0) throw new IllegalStateException("CONFLICT: project initialization unavailable"); '+marker,1)
             source_manifest=entry.get('sourceManifest',{})

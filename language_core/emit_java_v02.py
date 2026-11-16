@@ -718,7 +718,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
             arg=v(op['id']); check=arg+' != null' if op['type'].nullable else 'true'
             if not op['type'].nullable: lines.append('    if ('+arg+' == null) throw new IllegalArgumentException("invalid Unicode input");')
             lines.append('    if ('+check+') { if ('+arg+'.length > 1000000) throw new IllegalArgumentException("invalid Unicode input"); for (int point : '+arg+') if (point < 0 || point > 1114111) throw new IllegalArgumentException("invalid Unicode input"); }')
-    if global_manifest is not None: lines.append('    if (project==null || !project.contract.equals('+java_string(contract)+')) throw new IllegalArgumentException("invalid project state"); Heap _heap=project.heap; _heap.jsRealmUsed=true; int eventStart=_heap.events.size();')
+    if global_manifest is not None: lines.append('    if (project==null || !project.contract.equals('+java_string(contract)+')) throw new IllegalArgumentException("invalid project state"); Heap _heap=project.heap; int eventStart=_heap.events.size();')
     else: lines.append('    Heap _heap = new Heap();')
     for op in inputs:
         if op['type'].kind=='dynamic': lines.append('    Dynamic _checked_'+v(op['id'])+'=_dynamicInput(_heap,'+v(op['id'])+');')
@@ -734,6 +734,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
     for op in inputs:
         if op['type'].kind=='array':
             arg=v(op['id']);condition=arg+'.heap!=_heap || '+arg+'.value.owner!=_heap || !'+arg+'.value.kind.equals('+java_string(op['type'].element.kind)+')';lines.append('    if ('+(arg+'!=null && ('+condition+')' if op['type'].nullable else arg+'==null || '+condition)+') throw new IllegalArgumentException("invalid array handle");')
+    if global_manifest is not None: lines.append('    _heap.jsRealmUsed=true;')
     if effect_manifest is not None: lines.append('    var previousEffects=_heap.effects; var activeEffects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions); _heap.effects=activeEffects;')
     if global_manifest is not None: lines.append('    String previousGraph=_heap.callbackGraph; _heap.callbackGraph='+java_string(graph_id)+';')
     lines.extend([
