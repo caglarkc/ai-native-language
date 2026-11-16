@@ -4642,3 +4642,5 @@ Lua source now generates generic Date.prototype.toJSON conversion and dynamic me
 R source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch. Only source generation was checked; parsing, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
 
 C/C++ generated heaps now implement generic Date.prototype.toJSON using ToObject, number-hint ToPrimitive, non-finite Number null and dynamic toISOString lookup/call. Generated C and C++ heaps compiled and passed valid/invalid Date and overridden-method smokes; AMD64 assembly was generated but not executed. Getter/side-effect cases and source integration remain unverified.
+
+Focused P and generated JS heap smokes checked Date.toJSON getter order: an overridden toISOString getter was invoked once for a valid Date, while a non-finite Date returned null without invoking the getter. Other targets, arbitrary coercion side effects and source getter paths were not covered.
