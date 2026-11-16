@@ -4560,3 +4560,5 @@ Kotlin source now generates an early Date constructor descriptor and retains con
 C# source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; compilation, execution, deletion behavior and remaining target changes are unverified.
 
 Rust source now generates an early Date constructor descriptor and reuses its builtin identity during later realm linkage without deliberately recreating a deleted property. Only source generation was checked; rustc, borrow checking, initialization failure behavior, deletion behavior and execution remain unverified.
+
+PHP source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; PHP parsing, execution, deletion behavior and remaining target changes are unverified.
