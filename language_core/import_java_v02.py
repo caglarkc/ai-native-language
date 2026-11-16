@@ -10,7 +10,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 from .codec import fail
-from .float_lower_v02 import i64_to_f64, f64_to_java_integer
+from .float_lower_v02 import i64_to_f64, f64_to_java_integer, bigint_to_f64
+from .numeric_lower_v02 import signed_i64_to_bigint
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -100,7 +101,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         return False
     names_by_id={value:name for name,value in class_ids.items()}
     def compatible_java(actual,expected):
-        if actual==expected or (actual,expected) in (('i32','i64'),('i32','f64'),('i64','f64'),('i32','f32'),('f32','f64')): return True
+        if actual==expected or (actual,expected) in (('i32','i64'),('i32','f64'),('i64','f64'),('i32','f32'),('i64','f32'),('f32','f64')): return True
         return actual.startswith('ref:') and expected.startswith('ref:') and is_subclass(names_by_id[actual[4:]],names_by_id[expected[4:]])
     records={item['name']:item for item in parsed.get('classes',[])}
     def build_layout(name,active=None):
@@ -124,6 +125,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     def coerce(value,actual,expected,region):
         if actual==expected: return value
         if (actual,expected)==('f32','f64'): return value
+        if (actual,expected)==('i64','f32'):
+            bigint=signed_i64_to_bigint(region,ident,value);return bigint_to_f64(region,ident,bigint,precision=24)
         if (actual,expected)==('i32','f32'):
             converted=ident();result=ident();region.extend([{'op':'i32ToF64','id':converted,'value':value},{'op':'f64RoundF32','id':result,'value':converted}]);return result
         if (actual,expected)==('i64','f64'): return i64_to_f64(region,ident,value)

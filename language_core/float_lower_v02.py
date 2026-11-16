@@ -80,14 +80,15 @@ def unsigned_u64_to_f64(region, ident, value):
     return result
 
 
-def bigint_to_f64(region, ident, value, *, overflow_body=None):
-    """Convert bigint to binary64, raising Python OverflowError on overflow."""
+def bigint_to_f64(region, ident, value, *, overflow_body=None, precision=53):
+    """Round bigint to a binary significand and return its exact f64 value."""
+    if precision not in (24,53): raise ValueError("significand precision")
     zero, one, two, threshold, izero, ione, false, true, negative = (ident() for _ in range(9))
     region.extend([
         {'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},
         {'op':'const','id':one,'type':{'kind':'bigint'},'value':'1'},
         {'op':'const','id':two,'type':{'kind':'bigint'},'value':'2'},
-        {'op':'const','id':threshold,'type':{'kind':'bigint'},'value':'9007199254740992'},
+        {'op':'const','id':threshold,'type':{'kind':'bigint'},'value':str(1 << precision)},
         {'op':'const','id':izero,'type':{'kind':'i32'},'value':'0'},
         {'op':'const','id':ione,'type':{'kind':'i32'},'value':'1'},
         {'op':'const','id':false,'type':{'kind':'bool'},'value':False},

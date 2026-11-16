@@ -2,7 +2,7 @@
 import re
 import secrets
 import hashlib
-from .float_lower_v02 import i64_to_f64, unsigned_u64_to_f64, f64_to_unsigned_checked
+from .float_lower_v02 import i64_to_f64, unsigned_u64_to_f64, f64_to_unsigned_checked, bigint_to_f64
 from .codec import fail
 from .numeric_lower_v02 import signed_i64_to_bigint, bigint_to_signed_width
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, checked_shift_count, bigint_bit_binary, bigint_shift_dynamic, unsigned_shift_count
@@ -96,8 +96,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             value,kind=expression(node['value'],region,scope,depth+1)
             if t not in ('f32','f64'): fail('INVALID_PROGRAM','float cast contract')
             if kind=='f32' and t=='f64' or kind==t: return value,t
-            if t=='f32' and kind in ('i64','u64'): fail('UNSUPPORTED_FEATURE','wide integer to float32 exact rounding')
-            if kind=='i64': value=i64_to_f64(region,ident,value)
+            if t=='f32' and kind in ('i64','u64'):
+                if kind=='i64': value=signed_i64_to_bigint(region,ident,value)
+                value=bigint_to_f64(region,ident,value,precision=24)
+            elif kind=='i64': value=i64_to_f64(region,ident,value)
             elif kind in ('u8','u16','u32','u64'): value=unsigned_u64_to_f64(region,ident,value)
             elif kind=='i32': out=ident();region.append({'op':'i32ToF64','id':out,'value':value});value=out
             elif kind not in ('f32','f64'): fail('UNSUPPORTED_FEATURE','float cast operand')

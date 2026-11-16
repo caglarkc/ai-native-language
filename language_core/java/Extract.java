@@ -127,9 +127,9 @@ class Extract {
     if(!supportedType(t) && !(extended && t.equals("char") && path.getLeaf() instanceof MethodInvocationTree)) throw new IllegalArgumentException("unsupported type");
     return t;
   }
-  static boolean exactOrWiden(TreePath value,String target) { String actual=type(value); return actual.equals(target) || actual.equals("int") && target.equals("long") || extended && (target.equals("double") && Set.of("int","long","float").contains(actual) || target.equals("float") && actual.equals("int")); }
+  static boolean exactOrWiden(TreePath value,String target) { String actual=type(value); return actual.equals(target) || actual.equals("int") && target.equals("long") || extended && (target.equals("double") && Set.of("int","long","float").contains(actual) || target.equals("float") && Set.of("int","long").contains(actual)); }
   static boolean sameOrSubclass(TreePath value,String target) {
-    String actual=type(value);if(actual.equals(target) || actual.equals("int") && target.equals("long") || extended && (target.equals("double") && Set.of("int","long","float").contains(actual) || target.equals("float") && actual.equals("int"))) return true;
+    String actual=type(value);if(actual.equals(target) || actual.equals("int") && target.equals("long") || extended && (target.equals("double") && Set.of("int","long","float").contains(actual) || target.equals("float") && Set.of("int","long").contains(actual))) return true;
     ClassTree targetClass=nestedClasses.get(target);
     return targetClass!=null && nestedClasses.containsKey(actual) && javaTypes.isSubtype(trees.getTypeMirror(value),trees.getTypeMirror(nestedPaths.get(targetClass)));
   }
@@ -169,7 +169,7 @@ class Extract {
     if(depth>64) throw new IllegalArgumentException("expression depth");
     Tree t=path.getLeaf(); String ty=type(path);
     if(t instanceof ParenthesizedTree p) return expression(new TreePath(path,p.getExpression()),depth+1);
-    if(extended && t instanceof TypeCastTree cast && ty.equals("float")) { TreePath operand=new TreePath(path,cast.getExpression());if(Set.of("double","float","int").contains(type(operand))) return "{\"kind\":\"floatConvert\",\"type\":\"float\",\"value\":"+expression(operand,depth+1)+"}"; }
+    if(extended && t instanceof TypeCastTree cast && ty.equals("float")) { TreePath operand=new TreePath(path,cast.getExpression());if(Set.of("double","float","int","long").contains(type(operand))) return "{\"kind\":\"floatConvert\",\"type\":\"float\",\"value\":"+expression(operand,depth+1)+"}"; }
     if(extended && t instanceof TypeCastTree cast && ty.equals("double")) { TreePath operand=new TreePath(path,cast.getExpression());if(type(operand).equals("float")) return "{\"kind\":\"floatConvert\",\"type\":\"double\",\"value\":"+expression(operand,depth+1)+"}"; }
     if(extended && t instanceof TypeCastTree cast && Set.of("int","long").contains(ty)) { TreePath operand=new TreePath(path,cast.getExpression());if(Set.of("double","float").contains(type(operand))) return "{\"kind\":\"floatToInteger\",\"type\":"+q(ty)+",\"value\":"+expression(operand,depth+1)+"}"; }
     if(extended && t instanceof TypeCastTree cast && ty.equals("int")) { TreePath operand=new TreePath(path,cast.getExpression()); if(type(operand).equals("int")) return expression(operand,depth+1); if(type(operand).equals("long")) return "{\"kind\":\"narrow\",\"type\":\"int\",\"value\":"+expression(operand,depth+1)+"}"; throw new IllegalArgumentException("numeric cast"); }
