@@ -2521,3 +2521,5 @@ Java, Go and Ruby now lower the current own-enumerability check used by spread i
 Dart and Swift now lower the current own-enumerability check used by spread in the defineProperty profile. Small non-enumerable text spread examples returned true in Dart and compiled Swift. Symbol data descriptor operation is still unsupported by these targets, and Symbol/accessor attributes and broader tests remain open.
 
 C/C++ now lower the current own-enumerability check used by spread; compiled non-enumerable text examples returned true in both. AMD64 assembly was generated but not linked or executed, and try regions containing the operation explicitly reject. Symbol data descriptor lowering and broader tests remain open.
+
+Kotlin, C#, PHP, Lua, R and Rust now emit the current own-enumerability check used by descriptor-profile spread. Non-enumerable text examples generated source for all six; local compilers/runtimes were unavailable, so parsing, Rust borrow checking and execution remain unverified. Rust try regions containing the operation explicitly reject. Symbol data descriptor lowering and broader tests remain open.
