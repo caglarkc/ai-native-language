@@ -51,14 +51,29 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Lua address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in (('bool','i32','i64','bigint','f64','dynamic') if _unsigned_slice_project else ('bool','i32','i64','f64','dynamic'))) for op in instructions): fail('UNSUPPORTED_FEATURE','Lua array input ABI')
     summary=inventory(program)
-    if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
+    local_estimate=sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']
+    spill=local_estimate>120
+    if spill:
+        # SSA values are table slots; captures, state cells and control-flow
+        # temporaries still consume Lua locals and remain conservatively capped.
+        extra=0;pending=[program]
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                if isinstance(item.get('captures'),list): extra+=len(item['captures'])
+                if item.get('op')=='stateScope': extra+=len(item.get('slots',[]))
+                if item.get('op') in ('virtualCall','jsIteratorGuard','jsIteratorGuardThrow'): extra+=4
+                pending.extend(item.values())
+            elif isinstance(item,list): pending.extend(item)
+        if summary['functions']>80 or extra+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['blocks']>100: fail('RESOURCE_LIMIT','Lua non-value local limit')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     if global_manifest is not None:
         import hashlib
         from .codec import canonical
         graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[op for op in instructions if op['op']=='input']
-    def v(key): return '_v'+key
+    def v(key): return '_vars["'+key+'"]' if spill else '_v'+key
+    def declaration(): return '' if spill else 'local '
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
     def callback_call(fid,args):
         target='_f'+fid if global_manifest is None else '_heap.callback_dispatch['+text(fid)+']'
@@ -90,9 +105,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         for op in region:
             k=op['op']
             if k=='function': continue
-            if k=='input': scope[op['id']]=op['type'];out.append(indent+'local '+v(op['id'])+' = _in'+str(inputs.index(op)));continue
+            if k=='input': scope[op['id']]=op['type'];out.append(indent+declaration()+v(op['id'])+' = _in'+str(inputs.index(op)));continue
             if k=='virtualCall':
-                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];sequence+=1;uid=str(sequence);out.append(indent+'local _class'+uid+' = _heap:object_class('+v(op['receiver'])+')');out.append(indent+'local '+v(op['id']))
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];sequence+=1;uid=str(sequence);out.append(indent+'local _class'+uid+' = _heap:object_class('+v(op['receiver'])+')');out.append(indent+declaration()+v(op['id'])+' = nil' if spill else indent+'local '+v(op['id']))
                 for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
                     args=', '.join(v(x) for x in [op['receiver']]+op['args']);out.append(indent+('if' if i==0 else 'elseif')+' _class'+uid+' == '+text(nominal)+' then '+v(op['id'])+' = _f'+callee+'('+args+')')
                 out.extend([indent+'else error("invalid virtual target")',indent+'end']);scope[op['id']]=t;continue
@@ -311,17 +326,17 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k=='if': out.append(indent+'if '+v(op['condition'])+' then');out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'else');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'end');continue
             elif k=='loop':
                 local=dict(scope)
-                for item in op['state']: local[item['id']]=scope[item['initial']];out.append(indent+'local '+v(item['id'])+' = '+v(item['initial']))
+                for item in op['state']: local[item['id']]=scope[item['initial']];out.append(indent+declaration()+v(item['id'])+' = '+v(item['initial']))
                 out.append(indent+'while true do');out.extend(lower(op['condition'],local,indent+'  '));out.append(indent+'  if not '+v(op['test'])+' then break end');out.extend(lower(op['body'],dict(local),indent+'  '))
                 if op['state']: out.append(indent+'  '+', '.join(v(x['id']) for x in op['state'])+' = '+', '.join(v(x) for x in op['next']))
                 out.append(indent+'end')
-                for item in op['state']: scope[item['result']]=local[item['id']];out.append(indent+'local '+v(item['result'])+' = '+v(item['id']))
+                for item in op['state']: scope[item['result']]=local[item['id']];out.append(indent+declaration()+v(item['result'])+' = '+v(item['id']))
                 continue
             elif k in ('cfg','cfgUnit'):
                 sequence+=1;uid=str(sequence);blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])}
                 params=[p for b in op['blocks'] for p in b['params']]
-                if params: out.append(indent+'local '+', '.join(v(p['id']) for p in params))
-                if k=='cfg': out.append(indent+'local '+v(op['id']))
+                if params and not spill: out.append(indent+'local '+', '.join(v(p['id']) for p in params))
+                if k=='cfg': out.append(indent+declaration()+v(op['id'])+' = nil' if spill else indent+'local '+v(op['id']))
                 def edge(target,args,level):
                     ps=blocks[target]['params'];lines=[]
                     if ps: lines.append(level+', '.join(v(p['id']) for p in ps)+' = '+', '.join(v(x) for x in args))
@@ -363,12 +378,12 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                         test='_matches(_error'+uid+'.payload or _error'+uid+'.kind, '+text(name)+')' if poly else '_error'+uid+'.kind == '+text(name)
                         out.append(indent+'  '+('if' if i==0 else 'elseif')+' '+test+' then');local=dict(scope)
                         if bind is not None:
-                            out.append(indent+'    if not _error'+uid+'.payload then error("exception payload unavailable") end');out.append(indent+'    local '+v(bind)+' = _error'+uid+'.payload');local[bind]=Type('exception')
+                            out.append(indent+'    if not _error'+uid+'.payload then error("exception payload unavailable") end');out.append(indent+'    '+declaration()+v(bind)+' = _error'+uid+'.payload');local[bind]=Type('exception')
                         out.append(indent+'    _ok'+uid+', _error'+uid+' = pcall(function()');out.extend(lower(body,local,indent+'      '));out.append(indent+'    end)')
                     out.extend([indent+'  end',indent+'end'])
                 out.append(indent+'local _final_ok'+uid+', _final_error'+uid+' = pcall(function()');out.extend(lower(op['finally'],dict(scope),indent+'  '));out.append(indent+'end)');out.append(indent+'if not _final_ok'+uid+' then error(_final_error'+uid+',0) end');out.append(indent+'if not _ok'+uid+' then error(_error'+uid+',0) end');continue
             else: fail('UNSUPPORTED_FEATURE','Lua 0.2 operation '+k)
-            scope[op['id']]=t;out.append(indent+'local '+v(op['id'])+' = '+expr)
+            scope[op['id']]=t;out.append(indent+declaration()+v(op['id'])+' = '+expr)
         return out
 
     lines=(['local _jumpTag, _returnTag, _slotTag = {}, {}, {}','local function _return(value) error({tag=_returnTag,value=value},0) end','local function _resolve_slot(value) if type(value)=="table" and value.tag==_slotTag then return value.cell.value end; return value end'] if has_cfg_jump else [])+['if math.maxinteger ~= 9223372036854775807 then error("64-bit Lua integers required") end',
@@ -621,13 +636,18 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         lines.append('  do local roots={}; '+''.join('if '+root+'~=nil then roots[#roots+1]='+root+' end; ' for root in roots)+'_heap:claim_owned(roots) end')
     if functions: lines.append('  local '+', '.join('_f'+x for x in functions))
     for fn in functions.values():
-        lines.append('  _f'+fn['id']+' = function('+', '.join(v(p['id']) for p in fn['params'])+')')
+        lines.append('  _f'+fn['id']+' = function('+', '.join('_arg'+str(i) if spill else v(p['id']) for i,p in enumerate(fn['params']))+')')
+        if spill:
+            lines.append('    local _vars = {}')
+            for i,param in enumerate(fn['params']): lines.append('    '+v(param['id'])+' = _arg'+str(i))
         if has_cfg_jump: lines.append('    local _ok,_value = pcall(function()')
         lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'      ' if has_cfg_jump else '    '))
         if has_cfg_jump: lines.extend(['    end)','    if not _ok then if type(_value)=="table" and _value.tag==_returnTag then return _value.value end; error(_value,0) end','    return nil'])
         else: lines.append('    return nil')
         lines.append('  end')
-    lines.append('  local function _execute()');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    return nil');lines.append('  end')
+    lines.append('  local function _execute()');
+    if spill: lines.append('    local _vars = {}')
+    lines.extend(lower(instructions,{},'    ',top=True));lines.append('    return nil');lines.append('  end')
     if global_manifest is not None:
         dispatch=', '.join('['+text(fid)+']=_f'+fid for fid in functions)
         lines.append('  local previousGraph,previousDispatch=_heap.callback_graph,_heap.callback_dispatch; _heap.callback_graph='+text(graph_id)+'; _heap.callback_dispatch={'+dispatch+'}')
