@@ -17,6 +17,7 @@ from .codec import canonical, fail
 from .import_javascript_ast_v02 import import_javascript
 from .multi_project_v02 import validate_collection
 from .schema_v02 import validate
+from .javascript_intrinsics_v02 import JS_WELL_KNOWN_SYMBOL_NAMES
 
 
 def import_javascript_script_collection(source, *, signatures, entries, node=None):
@@ -134,7 +135,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 if not isinstance(name,str) or name not in names | set(fn_names) | ({'undefined','NaN','Infinity','Object','Symbol','Date'} | set(error_intrinsics)): fail('UNSUPPORTED_FEATURE','JavaScript script global observation')
                 pending.extend(value for key,value in x.items() if key!='object');continue
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name') in ('Object','Symbol'):
-                prop=x.get('property',{});symbol_iterator=x['object']['name']=='Symbol' and not x.get('computed') and prop.get('type')=='Identifier' and prop.get('name')=='iterator'
+                prop=x.get('property',{});symbol_iterator=x['object']['name']=='Symbol' and not x.get('computed') and prop.get('type')=='Identifier' and prop.get('name') in ('iterator',*JS_WELL_KNOWN_SYMBOL_NAMES)
                 if not symbol_iterator: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name')=='Reflect':
                 prop=x.get('property',{});name=prop.get('name') if not x.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None

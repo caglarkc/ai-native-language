@@ -452,32 +452,46 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':value});return key
         fail('UNSUPPORTED_FEATURE','JavaScript arguments object property')
     def prepare_static_block(items,outer_scope):
-        names=[]
-        for item in items:
-            if item.get('type')=='VariableDeclaration' and item.get('kind')=='var':
-                for declaration in item.get('declarations',[]):
+        names=[];pending=list(items)
+        while pending:
+            part=pending.pop()
+            if isinstance(part,list): pending.extend(part);continue
+            if not isinstance(part,dict): continue
+            if part.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): continue
+            if part.get('type')=='VariableDeclaration' and part.get('kind')=='var':
+                for declaration in part.get('declarations',[]):
                     target=declaration.get('id',{})
                     if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript static var pattern')
-                    name=target['name']
-                    if name not in names: names.append(name)
-            else:
-                pending=[item]
-                while pending:
-                    part=pending.pop()
-                    if isinstance(part,dict):
-                        if part.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): continue
-                        if part.get('type')=='VariableDeclaration' and part.get('kind')=='var': fail('UNSUPPORTED_FEATURE','nested JavaScript static var')
-                        pending.extend(part.values())
-                    elif isinstance(part,list): pending.extend(part)
+                    if target['name'] not in names: names.append(target['name'])
+            pending.extend(part.values())
         if any(name in outer_scope or name in signatures for name in names): fail('UNSUPPORTED_FEATURE','JavaScript static var shadow')
+        def rewrite_statement(item,depth=0):
+            if depth>64: fail('RESOURCE_LIMIT','JavaScript static block depth')
+            if not isinstance(item,dict): fail('INVALID_FORMAT','JavaScript static block statement')
+            kind=item.get('type');out=copy.copy(item)
+            if kind=='VariableDeclaration' and item.get('kind')=='var':
+                return [{'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':decl['id'],'right':decl['init']}} for decl in item.get('declarations',[]) if decl.get('init') is not None]
+            def one(node):
+                rewritten=rewrite_statement(node,depth+1)
+                return rewritten[0] if len(rewritten)==1 else {'type':'BlockStatement','body':rewritten}
+            if kind=='BlockStatement': out['body']=[node for child in item.get('body',[]) for node in rewrite_statement(child,depth+1)]
+            elif kind=='IfStatement':
+                out['consequent']=one(item['consequent'])
+                if item.get('alternate') is not None: out['alternate']=one(item['alternate'])
+            elif kind in ('WhileStatement','DoWhileStatement','ForStatement','ForOfStatement','ForInStatement'):
+                if kind in ('ForOfStatement','ForInStatement') and item.get('left',{}).get('type')=='VariableDeclaration' and item['left'].get('kind')=='var': fail('UNSUPPORTED_FEATURE','JavaScript static var iteration binding')
+                if kind=='ForStatement' and isinstance(item.get('init'),dict) and item['init'].get('type')=='VariableDeclaration' and item['init'].get('kind')=='var':
+                    updates=rewrite_statement(item['init'],depth+1)
+                    if len(updates)>1: fail('UNSUPPORTED_FEATURE','JavaScript static var for initializer')
+                    out['init']=updates[0]['expression'] if updates else None
+                out['body']=one(item['body'])
+            elif kind=='TryStatement':
+                out['block']=one(item['block'])
+                if item.get('handler') is not None: out['handler']=dict(item['handler'],body=one(item['handler']['body']))
+                if item.get('finalizer') is not None: out['finalizer']=one(item['finalizer'])
+            return [out]
         prefix=[{'type':'VariableDeclaration','kind':'let','declarations':[{'type':'VariableDeclarator','id':{'type':'Identifier','name':name},'init':None} for name in names]}] if names else []
-        result=[]
-        for item in items:
-            if item.get('type')=='VariableDeclaration' and item.get('kind')=='var':
-                for declaration in item.get('declarations',[]):
-                    if declaration.get('init') is not None: result.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':declaration['id'],'right':declaration['init']}})
-            else: result.append(item)
-        return prefix+result,names
+        return prefix+[node for item in items for node in rewrite_statement(item)],names
     class_field_frames={}
     def emit_private_member(receiver,private_key,spec,region,field_scope):
         token=field_scope[private_key][0]
@@ -2463,6 +2477,32 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     # Evaluate even discarded values: property reads and calls
                     # can invoke accessors or throw.
                     expression(item['expression'],region,scope,depth+1)
+                elif k=='TryStatement':
+                    handler=item.get('handler');finalizer=item.get('finalizer')
+                    if handler is None and finalizer is None: fail('INVALID_FORMAT','JavaScript try statement')
+                    param=handler.get('param') if handler is not None else None
+                    if param is not None and param.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','nested JavaScript catch binding pattern')
+                    catch_name=param.get('name') if param is not None else '@catch:'+ident()
+                    pending=[(item.get('block'),False)]+([(handler.get('body'),True)] if handler else [])+([(finalizer,False)] if finalizer else [])
+                    while pending:
+                        part,in_catch=pending.pop()
+                        if isinstance(part,dict):
+                            kind=part.get('type')
+                            if kind in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'):
+                                if in_catch and param is not None and captures_name(part,catch_name): fail('UNSUPPORTED_FEATURE','nested JavaScript catch closure')
+                                continue
+                            if kind in ('BreakStatement','ContinueStatement'): fail('UNSUPPORTED_FEATURE','nested JavaScript try loop completion')
+                            if kind in ('AssignmentExpression','UpdateExpression'):
+                                target=part.get('left',part.get('argument',{}));name=target.get('name') if isinstance(target,dict) and target.get('type')=='Identifier' else None
+                                if name is not None and name in scope and not scope[name][1].startswith('cell:') and not (in_catch and name==catch_name): fail('UNSUPPORTED_FEATURE','nested JavaScript try local mutation')
+                            pending.extend((value,in_catch) for value in part.values())
+                        elif isinstance(part,list): pending.extend((value,in_catch) for value in part)
+                    body=statements(body_list(item['block']),dict(scope),dict(mutable),depth+1)
+                    cleanup=statements(body_list(finalizer),dict(scope),dict(mutable),depth+1) if finalizer is not None else []
+                    if handler is None: region.append({'op':'try','body':body,'handlers':[],'finally':cleanup})
+                    else:
+                        catch_id=ident();catch_scope=dict(scope);catch_scope[catch_name]=(catch_id,'dynamic');catch_mutable=dict(mutable);catch_mutable[catch_name]=True
+                        caught=statements(body_list(handler['body']),catch_scope,catch_mutable,depth+1);region.append({'op':'jsTry','body':body,'catchId':catch_id,'catch':caught,'finally':cleanup})
                 elif k=='IfStatement':
                     condition,t=expression(item['test'],region,scope)
                     condition=truthy(condition,t,region)
@@ -2530,6 +2570,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
+                    if item.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): continue
                     if item.get('type') in ('WhileStatement','DoWhileStatement','ForStatement','ForOfStatement','TryStatement','ThrowStatement','LabeledStatement','SwitchStatement'): return True
                     pending.extend(item.values())
                 elif isinstance(item,list): pending.extend(item)
