@@ -4052,3 +4052,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - A focused P smoke for `Symbol.toPrimitive` verified that default-hint conversion passes `"default"` and the original receiver. Inherited accessor ordering, callback lifetimes and target implementations were not checked by this smoke.
 
 - C/C++/AMD64 JavaScript numeric coercion now rounds binary/octal/hexadecimal integer text directly to binary64 using guard/sticky bits and ties-to-even, with the existing 4096-unit resource limit; malformed or empty radix forms produce NaN. C/C++ smokes checked two hexadecimal halfway cases around 2^53 and AMD64 assembly generated. Wider radix patterns, overflow, target execution and all cross-platform cases remain unverified.
+
+- A generated C source also executed JavaScript object-to-text plus BigInt concatenation (`"p" + 123n` → `"p123"`). This is one additional ABI/coercion smoke; general BigInt limits, other targets and callback behavior remain unverified.
