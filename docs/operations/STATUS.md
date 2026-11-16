@@ -2561,3 +2561,5 @@ Dart and Swift now generate generic descriptor updates for string and Symbol key
 C/C++ now generate generic descriptor updates for string and Symbol keys while preserving property kind and checking non-configurable changes. Small generated C and C++ examples compiled, and AMD64 assembly was generated but not linked or run. Try regions containing the new operation reject explicitly; accessor descriptors, remaining targets, and broad validation remain open.
 
 Kotlin and C# now generate generic descriptor updates for string and Symbol keys, preserving property kinds and checking non-configurable changes. Example source generated, but local compilers were unavailable and compilation/execution remain unverified. General accessor descriptors and broader validation remain open.
+
+Lua and R now generate generic descriptor updates for string and Symbol keys while preserving property kind and checking non-configurable changes. Example source generated, but local runtimes were unavailable; syntax and execution remain unverified. General accessor descriptors and broader validation remain open.
