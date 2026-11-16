@@ -3398,3 +3398,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Dart bağımsız dinamik girişte sınırlı JS-kind değer doğrulaması ve metin kopyalama eklendi; i32 echo/geçersiz payload reddi temel Dart kontrolünden geçti. Genel dinamik aggregate, i64/Unicode ve kapsamlı doğrulama açık.
 
 - Swift bağımsız girişte bool/i32/f64/text/nullish JS-kind dynamic host fabrikası ve heap doğrulaması eklendi. i32 echo/geçersiz payload reddi temel Swift çalışmasında geçti; bigint, i64/Unicode ve dynamic aggregate sınırları ile kapsamlı doğrulama açık.
+
+- Rust proje kaynak üretimi çağrıya bağlı host sonuç sarmalayıcı adlarını `publicDynamic` eşlemesinde bildirir. Yalnız kaynak üretimi kontrol edildi; derleme ve çalışma doğrulaması açık.

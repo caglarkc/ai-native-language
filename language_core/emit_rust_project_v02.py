@@ -159,4 +159,4 @@ def emit_rust_project(collection):
     if guard_lifecycle:
         init='\nstruct _ProjectInitGuard<\'a>(&\'a std::cell::Cell<u8>); impl Drop for _ProjectInitGuard<\'_> { fn drop(&mut self) { if self.0.get()==1 { self.0.set(2) } } }\n'+init
         init=init.replace('let p=new_project(initial)?; if let Some(f)=setup { f(&p)?; }','let p=new_project(initial)?; p.initialization_state.set(1); let guard=_ProjectInitGuard(&p.initialization_state); if let Some(f)=setup { f(&p)?; }',1).replace('  Ok(p)\n}','  p.initialization_state.set(0); drop(guard); Ok(p)\n}',1)
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+'\n'.join(host_wrappers)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+'\n'.join(host_wrappers)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'publicDynamic':{k:v+'_host' for k,v in names.items() if k not in internal_entries},'status':'unverified'}
