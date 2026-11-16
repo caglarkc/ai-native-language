@@ -46,8 +46,18 @@ func extractGraph() {
             spec,ok:=item.(*ast.ValueSpec);if !ok || len(spec.Names)!=1 || spec.Names[0].Name=="_" || len(spec.Values)>1 { reject() }
             obj:=info.Defs[spec.Names[0]];if obj==nil { reject() }; k:=kind(obj.Type());if strings.HasPrefix(k,"slice:") && !strings.HasPrefix(k,"slice:u") || strings.HasPrefix(k,"struct:") || strings.HasPrefix(k,"ptr:") { reject() }; name:=packages[file]+"::"+spec.Names[0].Name;e.globals[obj]=name
             if strings.HasPrefix(k,"slice:u") {
-                if len(spec.Values)!=0 { id,ok:=spec.Values[0].(*ast.Ident);if !ok { reject() };if _,ok:=info.Uses[id].(*types.Nil);!ok { reject() } }
-                state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":map[string]any{"kind":"goUnsignedSliceNil"}});continue
+                initial:=map[string]any{"kind":"goUnsignedSliceNil"}
+                if len(spec.Values)!=0 {
+                    switch value:=spec.Values[0].(type) {
+                    case *ast.Ident: if _,ok:=info.Uses[value].(*types.Nil);!ok { reject() }
+                    case *ast.CompositeLit:
+                        if len(value.Elts)>1000000 { reject() };values:=[]string{}
+                        for _,item:=range value.Elts { if _,ok:=item.(*ast.KeyValueExpr);ok { reject() };v:=info.Types[item].Value;if v==nil { reject() };n,ok:=constant.Uint64Val(v);if !ok { reject() };values=append(values,fmt.Sprint(n)) }
+                        initial=map[string]any{"kind":"goUnsignedSliceLiteral","values":values}
+                    default: reject()
+                    }
+                }
+                state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":initial});continue
             }
             var initial any
             if len(spec.Values)==0 { if k=="bool" { initial=false } else if k=="bytes" { initial=[]int{} } else { initial="0" } } else {

@@ -77,7 +77,8 @@ def emit_java_project(collection):
         elif kind=='f64': expression='new F64(0x'+format(value.bits,'016x')+'L)'
         elif kind=='bigint': expression='new java.math.BigInteger("'+str(value)+'")'
         elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='dynamicJSNull()' if value.type.kind=='jsnull' else 'dynamicJSUndefined()'
-        elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and value=={'kind':'goUnsignedSliceNil'}: expression='new GoUnsignedSliceNil()'
+        elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and isinstance(value,dict) and value.get('kind') in ('goUnsignedSliceNil','goUnsignedSliceLiteral'):
+            expression='new GoUnsignedSliceNil()' if value['kind']=='goUnsignedSliceNil' else 'new GoUnsignedSliceLiteral(new java.math.BigInteger[]{'+', '.join('new java.math.BigInteger("'+x+'")' for x in value['values'])+'})'
         elif kind=='i32': expression='Integer.MIN_VALUE' if value==-(1<<31) else str(value)
         elif kind=='i64': expression='Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L'
         else: fail('UNSUPPORTED_FEATURE','Java project global initializer')

@@ -25,6 +25,16 @@ def decode_initial_state(state):
         if not isinstance(name,str) or not name or name in initial: fail('INVALID_FORMAT','stored global name')
         if t.kind=='ref' and item.get('constraint','').startswith('unsigned-slice:') and v=={'kind':'goUnsignedSliceNil'}:
             v={'kind':'goUnsignedSliceNil'}
+        elif t.kind=='ref' and item.get('constraint','').startswith('unsigned-slice:') and isinstance(v,dict) and set(v)=={'kind','values'} and v['kind']=='goUnsignedSliceLiteral':
+            values=v['values'];bits=int(item['constraint'][16:])
+            if not isinstance(values,list) or len(values)>1000000: fail('RESOURCE_LIMIT','unsigned slice initializer')
+            decoded=[]
+            for raw in values:
+                if not isinstance(raw,str) or len(raw)>20 or not raw.isascii() or not raw.isdigit() or len(raw)>1 and raw[0]=='0': fail('INVALID_FORMAT','unsigned slice initializer')
+                n=int(raw)
+                if n>=1<<bits: fail('INVALID_FORMAT','unsigned slice initializer')
+                decoded.append(raw)
+            v={'kind':'goUnsignedSliceLiteral','values':decoded}
         elif t.kind=='dynamic' and isinstance(v,dict) and set(v)=={'kind'} and v['kind'] in ('jsnull','jsundefined'):
             from .values_v02 import DynamicValue, Type
             v=DynamicValue(Type(v['kind']),None)
@@ -105,8 +115,10 @@ class SharedProject:
         for name,t in self._types.items():
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
             value=initial_values[name]
-            if self._constraints.get(name,'').startswith('unsigned-slice:') and value=={'kind':'goUnsignedSliceNil'}:
-                data=self.heap.allocate_array(Type('bigint'),0);value=self.heap.allocate(t.nominal,{'data':data,'length':0,'capacity':0,'offset':0,'isNil':True})
+            if self._constraints.get(name,'').startswith('unsigned-slice:') and isinstance(value,dict) and value.get('kind') in ('goUnsignedSliceNil','goUnsignedSliceLiteral'):
+                nil=value['kind']=='goUnsignedSliceNil';items=[] if nil else [int(x) for x in value['values']];data=self.heap.allocate_array(Type('bigint'),len(items))
+                for index,item in enumerate(items): self.heap.array_store(data,index,item)
+                value=self.heap.allocate(t.nominal,{'data':data,'length':len(items),'capacity':len(items),'offset':0,'isNil':nil})
             self._check_global(name,t,value)
             self._values[name]=value
         if javascript_realm_setup is not None:

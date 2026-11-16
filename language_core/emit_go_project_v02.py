@@ -66,7 +66,8 @@ def emit_go_project(collection):
         elif kind=='f64': expression='F64(0x'+format(value.bits,'016x')+')'
         elif kind=='bigint': expression='_bigParse(string([]byte{'+', '.join(str(x) for x in str(value).encode('utf-8'))+'}))'
         elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='Dynamic{tag:'+go_string_placeholder(value.type.kind)+',value:nil}'
-        elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and value=={'kind':'goUnsignedSliceNil'}: expression='goUnsignedSliceNil{}'
+        elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and isinstance(value,dict) and value.get('kind') in ('goUnsignedSliceNil','goUnsignedSliceLiteral'):
+            expression='goUnsignedSliceNil{}' if value['kind']=='goUnsignedSliceNil' else 'goUnsignedSliceLiteral{values:[]*big.Int{'+', '.join('_bigParse('+repr(x).replace("'",'"')+')' for x in value['values'])+'}}'
         elif kind=='i32': expression='int32('+str(value)+')'
         elif kind=='i64': expression='int64(-9223372036854775807-1)' if value==-(1<<63) else 'int64('+str(value)+')'
         else: fail('UNSUPPORTED_FEATURE','Go project global initializer')
