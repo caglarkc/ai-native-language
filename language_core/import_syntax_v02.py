@@ -570,7 +570,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             for arm_index,arm in enumerate(arms):
                 if arm['type']!='match_arm' or any(part.get('field') not in ('pattern','value') for part in arm['children']): fail('UNSUPPORTED_FEATURE','Rust match value arm')
                 pattern=field(arm,'pattern');target=field(arm,'value')
-                if pattern['type']!='match_pattern' or any(part.get('field')=='condition' for part in pattern['children']): fail('UNSUPPORTED_FEATURE','Rust match value guard')
+                if pattern['type']!='match_pattern': fail('UNSUPPORTED_FEATURE','Rust match value pattern')
+                guards=[part['node'] for part in pattern['children'] if part.get('field')=='condition']
+                if len(guards)>1: fail('UNSUPPORTED_FEATURE','Rust match value guard')
+                guard=guards[0] if guards else None;entries=[part['node'] for part in pattern['children'] if part.get('field')!='condition']
+                head=text(pattern) if guard is None else raw[pattern['start']:guard['start']].decode('utf-8')
+                if guard is not None:
+                    match=re.fullmatch(r'(.*?)\s+if\s*',head,re.S)
+                    if match is None: fail('UNSUPPORTED_FEATURE','Rust match value guard form')
+                    head=match.group(1)
                 if target['type']=='block':
                     contents=children(target)
                     if len(contents)!=1 or contents[0]['type']=='expression_statement': fail('UNSUPPORTED_FEATURE','Rust match value block')
@@ -578,25 +586,37 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 arm_region=[];arm_value,t=expression(target,arm_region,dict(scope),depth+1)
                 if t not in ('bool','i32','i64') or result_type is not None and t!=result_type: fail('UNSUPPORTED_FEATURE','Rust match value result type')
                 result_type=t;arm_id=ident();blocks.append({'id':arm_id,'params':[],'body':arm_region,'term':{'kind':'yield','value':arm_value}})
-                entries=children(pattern)
-                if not entries and text(pattern)=='_':
-                    if default is not None or arm_index+1!=len(arms): fail('UNSUPPORTED_FEATURE','Rust match value wildcard')
-                    default=arm_id;continue
+                if not entries and head.strip()=='_':
+                    if guard is None:
+                        if default is not None or arm_index+1!=len(arms): fail('UNSUPPORTED_FEATURE','Rust match value wildcard')
+                        default=arm_id
+                    else: tests.append((None,arm_id,guard,arm_index))
+                    continue
                 if len(entries)!=1: fail('UNSUPPORTED_FEATURE','Rust match value pattern')
                 labels=children(entries[0]) if entries[0]['type']=='or_pattern' else entries
                 if not labels or any(label['type'] not in ('integer_literal','negative_literal','boolean_literal') for label in labels): fail('UNSUPPORTED_FEATURE','Rust match value pattern')
                 pattern_text=r'\s*'+r'\s*\|\s*'.join(re.escape(text(label)) for label in labels)+r'\s*'
-                if not re.fullmatch(pattern_text,text(pattern)): fail('UNSUPPORTED_FEATURE','Rust match value compound pattern')
-                tests.extend((label,arm_id) for label in labels)
-            if default is None and selector_type=='bool' and tests and all(label['type']=='boolean_literal' for label,_ in tests) and {text(label) for label,_ in tests}=={'true','false'}:
+                if not re.fullmatch(pattern_text,head): fail('UNSUPPORTED_FEATURE','Rust match value compound pattern')
+                tests.extend((label,arm_id,guard,arm_index) for label in labels)
+            if default is None and selector_type=='bool' and tests and all(label is not None and label['type']=='boolean_literal' and guard is None for label,_,guard,_ in tests) and {text(label) for label,_,_,_ in tests}=={'true','false'}:
                 default=tests[-1][1];tests=tests[:-1]
             if default is None: fail('UNSUPPORTED_FEATURE','Rust match value exhaustiveness')
             test_ids=[ident() for _ in tests]
-            for index,(label,arm_id) in enumerate(tests):
-                test_region=[];right,t=expression(label,test_region,scope,depth+1)
+            for index,(label,arm_id,guard,arm_index) in enumerate(tests):
+                test_region=[];other=test_ids[index+1] if index+1<len(tests) else default
+                if label is None:
+                    condition,ct=expression(guard,test_region,scope,depth+1)
+                    if ct!='bool': fail('UNSUPPORTED_FEATURE','Rust match value guard type')
+                    blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':condition,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}});continue
+                right,t=expression(label,test_region,scope,depth+1)
                 if t!=selector_type: fail('UNSUPPORTED_FEATURE','Rust match value pattern type')
-                equal=ident();test_region.append({'op':'eq','id':equal,'left':selector,'right':right});other=test_ids[index+1] if index+1<len(tests) else default
-                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':equal,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
+                equal=ident();test_region.append({'op':'eq','id':equal,'left':selector,'right':right});matched=arm_id
+                if guard is not None:
+                    guard_region=[];guard_value,gt=expression(guard,guard_region,scope,depth+1)
+                    if gt!='bool': fail('UNSUPPORTED_FEATURE','Rust match value guard type')
+                    matched=ident();guard_other=next((test_ids[j] for j in range(index+1,len(tests)) if tests[j][3]>arm_index),default)
+                    blocks.append({'id':matched,'params':[],'body':guard_region,'term':{'kind':'branch','condition':guard_value,'trueTarget':arm_id,'trueArgs':[],'falseTarget':guard_other,'falseArgs':[]}})
+                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':equal,'trueTarget':matched,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
             result=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':descriptor(result_type),'entry':test_ids[0] if test_ids else default,'args':[],'blocks':blocks});return result,result_type
         if language=='csharp' and kind=='switch_expression':
             parts=children(node)
