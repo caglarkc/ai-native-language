@@ -2573,3 +2573,5 @@ P and Python now expose the atomic receiver-accessor descriptor operation; the J
 JavaScript/TypeScript emission now lowers the new atomic accessor descriptor operation, including string/Symbol keys, omitted Boolean attributes and non-configurable transition rejection. A generated inline getter example returned true in Node. Other emitters still reject the operation; reused/undefined getter identity, dynamic descriptor objects and comprehensive verification remain open.
 
 Java now emits atomic receiver-accessor descriptors with string/Symbol keys and Boolean attribute/transition checks. A generated inline getter example compiled with the local JDK but was not run. Other targets beyond Python/JS and general observable getter/setter identity remain open.
+
+Go now emits atomic receiver-accessor descriptors with string/Symbol keys and Boolean attribute/transition checks. A generated inline getter example compiled with Go but was not run. Observable getter/setter identity, the other targets and broader verification remain open.
