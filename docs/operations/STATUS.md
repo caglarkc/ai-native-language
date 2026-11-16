@@ -2677,3 +2677,5 @@ Ruby, Dart and Swift now model the non-enumerable Symbol prototype `description`
 Corrected C/C++ text property allocation to initialize every descriptor and accessor field, including the newly added identity fields. Previously the allocator returned uninitialized memory, so later descriptor checks could read indeterminate state. Source correction recorded; broad regression validation remains deferred.
 
 C/C++ now model the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. A boxed `Symbol("x").description` example returned true in C; C++ compiled and AMD64 assembly generated but was not run. Configurable descriptor mutation, symbol-keyed intrinsics, try-region restrictions and broad validation remain open.
+
+Kotlin and C# now emit the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. Example source generated; local compilers were unavailable, so parsing and execution remain unverified. Configurable descriptor mutation, symbol-keyed intrinsics and broad validation remain open.
