@@ -4282,3 +4282,5 @@ Dart now emits experimental `jsDateConstructor`/`jsConstruct` and provides `boot
 Kotlin now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJSGlobalThisWithDate`. No compiler is available; tree-sitter reported pre-existing errors elsewhere in generated source but none at the new constructor line. Typechecking, execution, project bootstrap and shared realm semantics remain unverified.
 
 C# now generates experimental `jsDateConstructor`/`jsConstruct` and `BootstrapJSGlobalThisWithDate`. Generated source passed tree-sitter syntax parsing; no C# compiler or runtime is available, so typechecking, user-constructor and shared bootstrap behavior remain unverified.
+
+Swift now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJSGlobalThisWithDate`. Full generated source passed Swift syntax parsing; unavailable BigInt module prevents full typechecking and runtime verification, including user constructors and shared bootstrap.
