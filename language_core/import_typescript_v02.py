@@ -14,7 +14,7 @@ from .import_javascript_ast_v02 import import_javascript
 
 def import_typescript(source,*,entry_name=None,program_id=None,node=None,number_profile="i32",date_profile="closed",numeric_coercion="closed"):
     if number_profile not in ('i32','f64'): fail('INVALID_FORMAT','TypeScript number profile')
-    if date_profile not in ('closed','locked-utc'): fail('INVALID_FORMAT','TypeScript Date profile')
+    if date_profile not in ('closed','locked-utc','locked-utc-clock'): fail('INVALID_FORMAT','TypeScript Date profile')
     if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','TypeScript numeric coercion profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','TypeScript source')
     try: raw=source.encode('utf-8')
