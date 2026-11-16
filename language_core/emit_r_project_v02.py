@@ -16,7 +16,7 @@ def emit_r_project(collection):
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
-    manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);parts=[];names={};input_types={}
+    manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);parts=[];names={};input_types={};input_specs={}
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -25,7 +25,7 @@ def emit_r_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,ops=materialize(program);input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];parts.append('  .entry_'+suffix+' <- '+emit_r(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice));names[module['name']+'::'+entry['name']]=public
+            _,ops=materialize(program);input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];input_specs[module['name']+'::'+entry['name']]=[op['type'] for op in ops if op['op']=='input'];parts.append('  .entry_'+suffix+' <- '+emit_r(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice));names[module['name']+'::'+entry['name']]=public
     values=[];keys=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];keys.append('rawToChar(as.raw(c('+', '.join(str(x) for x in name.encode('utf-8'))+')))')
@@ -39,7 +39,8 @@ def emit_r_project(collection):
         else: fail('UNSUPPORTED_FEATURE','R project global initializer')
         values.append(expression)
     if unsigned_slice:
-        if collection.get('initializers') or internal_entries or any(k not in ('bool','i32','i64','bigint') for types in input_types.values() for k in types): fail('UNSUPPORTED_FEATURE','R sealed slice project requires scalar inputs and no initializers')
+        slice_nominals={d['type']['nominal'] for d in manifest['globals'] if d.get('constraint','').startswith('unsigned-slice:')}
+        if collection.get('initializers') or internal_entries or any(t.kind not in ('bool','i32','i64','bigint','ref') or t.kind=='ref' and (t.nullable or t.nominal not in slice_nominals) for types in input_specs.values() for t in types): fail('UNSUPPORTED_FEATURE','R sealed slice project requires scalar or unsigned-slice inputs and no initializers')
         stack=[collection['modules']]
         while stack:
             node=stack.pop()
@@ -49,19 +50,22 @@ def emit_r_project(collection):
                 stack.extend(node.values())
             elif isinstance(node,list): stack.extend(node)
         first=next(iter(names.values()));entry='.entry_'+first.removeprefix('run_')
-        api=['  .sealed_records <- list()', '  .sealed_state <- function(token) { for(r in .sealed_records) if(identical(r$token,token)) return(r$state); stop("invalid or closed project") }',
+        api=['  .sealed_records <- list(); .sealed_handles <- list()', '  .sealed_state <- function(token) { for(r in .sealed_records) if(identical(r$token,token)) return(r$state); stop("invalid or closed project") }',
           '  .sealed_new <- function() { p <- '+entry+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+'))); token <- new.env(parent=emptyenv()); .sealed_records[[length(.sealed_records)+1L]] <<- list(token=token,state=p); token }',
-          '  .sealed_close <- function(token) { found <- which(vapply(.sealed_records,function(r) identical(r$token,token),logical(1))); if(length(found)!=1L) stop("invalid or closed project"); .sealed_records <<- .sealed_records[-found]; invisible(NULL) }',
+          '  .sealed_close <- function(token) { found <- which(vapply(.sealed_records,function(r) identical(r$token,token),logical(1))); if(length(found)!=1L) stop("invalid or closed project"); p <- .sealed_records[[found]]$state; .sealed_handles <<- Filter(function(r) !identical(r$state,p),.sealed_handles); .sealed_records <<- .sealed_records[-found]; invisible(NULL) }',
+          '  .sealed_slice_handle <- function(token,name) { p <- .sealed_state(token); o <- p$read_internal(name); if(!is.environment(o) || is.null(o$id) || !identical(p$heap$objects[[as.character(o$id)]],o)) stop("invalid slice global"); if(length(.sealed_handles)>=1000000L) stop("RESOURCE_LIMIT"); h <- new.env(parent=emptyenv()); .sealed_handles[[length(.sealed_handles)+1L]] <<- list(token=h,state=p,object=o); h }',
+          '  .sealed_resolve_handle <- function(p,token,nominal) { for(r in .sealed_handles) if(identical(r$token,token) && identical(r$state,p) && identical(r$object$kind,nominal)) return(list(owner=p$heap,value=r$object)); stop("invalid or foreign slice handle") }',
           '  .sealed_access <- function(token,name,index) { p <- .sealed_state(token); o <- p$read_internal(name); if(!is.environment(o) || !is.numeric(index) || length(index)!=1L || is.na(index) || index<0 || index!=floor(index) || index>=as.numeric(o$fields$length)) stop("invalid slice access"); list(state=p,object=o,index=as.integer(o$fields$offset)+as.integer(index)+1L) }',
           '  .sealed_read <- function(token,name,index) { x <- .sealed_access(token,name,index); as.character(x$object$fields$data$values[[x$index]]) }',
           '  .sealed_write <- function(token,name,index,value) { x <- .sealed_access(token,name,index); if(!is.character(value) || length(value)!=1L || is.na(value) || nchar(value,type="bytes")>20L || !grepl("^[0-9]+$",value)) stop("invalid slice element"); v <- gmp::as.bigz(value); a <- x$object$fields$data; h <- x$state$heap; ranges <- h$unsigned_ranges[[as.character(a$id)]]; for(r in ranges) if(x$index-1L>=r[[1L]] && x$index-1L<r[[2L]] && (v<0 || v>=gmp::as.bigz(2)^r[[3L]])) stop("invalid slice element"); if(length(h$events)>=100000L) stop("RESOURCE_LIMIT"); h$events[[length(h$events)+1L]] <- list("array_store",a$id,x$index-1L); a$values[x$index] <- list(v); invisible(NULL) }',
           '  .sealed_replace <- function(token,name,values,nil_slice=FALSE) { p <- .sealed_state(token); if(!is.character(values) || anyNA(values) || length(values)>1000000L || !is.logical(nil_slice) || length(nil_slice)!=1L || is.na(nil_slice) || nil_slice && length(values)!=0L) stop("invalid slice"); p$write_internal(name,list(kind=if(nil_slice) "goUnsignedSliceNil" else "goUnsignedSliceLiteral",values=values)); invisible(NULL) }',
           '  .sealed_public <- function(value) { if(inherits(value,"bigz") && length(value)==1L) return(as.character(value)); if(is.null(value) || is.logical(value) && length(value)==1L && !is.na(value) || is.numeric(value) && length(value)==1L && !is.na(value) || is.character(value) && length(value)==1L && !is.na(value)) return(value); stop("UNSUPPORTED_FEATURE: sealed return") }']
-        fields=['newInitializedProject=.sealed_new','closeProject=.sealed_close','unsignedSliceRead=.sealed_read','unsignedSliceWrite=.sealed_write','unsignedSliceReplace=.sealed_replace']
+        fields=['newInitializedProject=.sealed_new','closeProject=.sealed_close','unsignedSliceHandle=.sealed_slice_handle','unsignedSliceRead=.sealed_read','unsignedSliceWrite=.sealed_write','unsignedSliceReplace=.sealed_replace']
         for key,public in names.items():
             count=len(input_types[key]);entry='.entry_'+public.removeprefix('run_');local='.sealed_run_'+public.removeprefix('run_')
             converts='; '.join('if(!is.character(args[['+str(i+1)+'L]]) || length(args[['+str(i+1)+'L]])!=1L) stop("invalid numeric input"); args[['+str(i+1)+'L]] <- gmp::as.bigz(args[['+str(i+1)+'L]])' for i,k in enumerate(input_types[key]) if k in ('i32','i64','bigint'))
-            api.append('  '+local+' <- function(...) { args <- list(...); if(length(args)!='+str(count+1)+'L) stop("invalid input count"); args[['+str(count+1)+'L]] <- .sealed_state(args[['+str(count+1)+'L]]); '+converts+(';' if converts else '')+' result <- tryCatch(do.call('+entry+'$run,args),error=function(e) stop("PROJECT_EXECUTION_ERROR")); list(kind=result$kind,value=.sealed_public(result$value)) }')
+            refs='; '.join('args[['+str(i+1)+'L]] <- .sealed_resolve_handle(args[['+str(count+1)+'L]],args[['+str(i+1)+'L]],"'+t.nominal+'")' for i,t in enumerate(input_specs[key]) if t.kind=='ref')
+            api.append('  '+local+' <- function(...) { args <- list(...); if(length(args)!='+str(count+1)+'L) stop("invalid input count"); args[['+str(count+1)+'L]] <- .sealed_state(args[['+str(count+1)+'L]]); '+converts+(';' if converts else '')+refs+(';' if refs else '')+' result <- tryCatch(do.call('+entry+'$run,args),error=function(e) stop("PROJECT_EXECUTION_ERROR")); list(kind=result$kind,value=.sealed_public(result$value)) }')
             fields.append(public+'='+local)
         return {'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':names,'status':'unverified'}
     def r(value): return 'rawToChar(as.raw(c('+', '.join(str(x) for x in value.encode('utf-8'))+')))'
