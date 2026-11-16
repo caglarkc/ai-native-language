@@ -429,7 +429,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if parameter.get('type')=='Identifier': parameters.append(parameter);defaults.append(None)
                 elif parameter.get('type')=='AssignmentPattern' and parameter.get('left',{}).get('type')=='Identifier': parameters.append(parameter['left']);defaults.append(parameter.get('right'))
                 else: fail('UNSUPPORTED_FEATURE','JavaScript function parameter pattern')
-            if node.get('async') or node.get('generator') or len(parameters)>64 or len({p['name'] for p in parameters})!=len(parameters): fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
+            if node.get('async') or node.get('generator') or len(parameters)>64 or len({p['name'] for p in parameters})!=len(parameters) or any(p['name']=='arguments' for p in parameters): fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
             for i,default in enumerate(defaults):
                 if default is None: continue
@@ -453,14 +453,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if not isinstance(candidate,dict): continue
                 if candidate.get('type')=='ThisExpression': uses_this=True
                 if candidate.get('type')=='Identifier': used_names.add(candidate.get('name'))
-                if candidate.get('type')=='FunctionDeclaration' and id(candidate) not in allowed_functions and not function_strict or candidate.get('type')=='Identifier' and candidate.get('name')=='arguments': fail('UNSUPPORTED_FEATURE','nested declaration or arguments binding')
+                if candidate.get('type')=='FunctionDeclaration' and id(candidate) not in allowed_functions and not function_strict: fail('UNSUPPORTED_FEATURE','nested function declaration')
                 pending.extend(candidate.values())
             shadowed={p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
             if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
-            for param in parameters:
+            for index,param in enumerate(parameters):
                 pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
+                if not is_arrow and (function_strict or parameter_length!=len(parameters)): local['@arguments:'+str(index)]=(pid,'dynamic')
             if not is_arrow: local['@this']=(receiver,'dynamic')
-            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name!=function_name and (name!='@this' or is_arrow) and (mutable.get(name) is False or kind.startswith('cell:') or name=='@this')]
+            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name!=function_name and (name!='@this' or is_arrow) and (is_arrow or not name.startswith('@arguments:')) and (mutable.get(name) is False or kind.startswith('cell:') or name=='@this')]
             if any(name in used_names and name not in shadowed and name!=function_name and mutable.get(name) is True and not kind.startswith('cell:') for name,(_,kind) in scope.items()): fail('UNSUPPORTED_FEATURE','mutable JavaScript closure binding requires a cell')
             if len(captured)+(1 if function_name is not None and function_name not in shadowed else 0)>64: fail('RESOURCE_LIMIT','JavaScript function capture limit')
             for name,value,kind in captured:
@@ -470,6 +471,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 length=ident();zero=ident();self_cell=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':self_cell,'element':{'kind':'dynamic'},'length':length}])
                 pid=ident();local[function_name]=(pid,'cell:dynamic');arguments.append({'id':pid,'type':descriptor('cell:dynamic')})
             arrow_mutable={name:True for name in shadowed};arrow_mutable.update({name:kind.startswith('cell:') and kind!='cell:tdz-const' for name,_,kind in captured})
+            if not is_arrow: arrow_mutable.update({name:False for name in local if name.startswith('@arguments:')})
             if self_cell is not None: arrow_mutable[function_name]=False
             local_lets={decl.get('id',{}).get('name') for item in (items or []) if item.get('type')=='VariableDeclaration' and item.get('kind')=='let' for decl in item.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
             local_lexicals={decl.get('id',{}).get('name') for item in (items or []) if item.get('type')=='VariableDeclaration' and item.get('kind') in ('let','const') for decl in item.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
@@ -824,6 +826,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if not node.get('computed') and not node.get('optional') and node.get('object',{}).get('type')=='Identifier' and node['object'].get('name')=='Symbol' and unshadowed_builtin('Symbol',scope) and node.get('property',{}).get('name') in ('toPrimitive','toStringTag'):
                 out=ident();region.append({'op':'jsSymbolWellKnown','id':out,'name':node['property']['name']});return out,'symbol'
             base=node.get('object',{});prop=node.get('property',{})
+            if base.get('type')=='Identifier' and base.get('name')=='arguments' and 'arguments' not in scope:
+                index=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else None
+                key='@arguments:'+str(index)
+                if node.get('optional') or type(index) is not int or index<0 or key not in scope: fail('UNSUPPORTED_FEATURE','JavaScript arguments object profile')
+                return scope[key]
             if not node.get('computed') and not node.get('optional') and base.get('type')=='Identifier' and base.get('name')=='Symbol' and unshadowed_builtin('Symbol',scope) and prop.get('name')=='prototype':
                 out=ident();region.append({'op':'jsPrimitivePrototype','id':out,'category':'Symbol'});return out,'jsobject'
             if node.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional member')
