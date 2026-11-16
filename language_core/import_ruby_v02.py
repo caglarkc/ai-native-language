@@ -180,7 +180,7 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
                         if clause[0]!='when' or len(clause)!=4 or not isinstance(clause[1],list) or not clause[1]: fail('UNSUPPORTED_FEATURE','Ruby case when')
                         body={'kind':'sequence','items':[cfg_items(clause[2],depth+1),{'kind':'switchExit'}]}
                         for position,value in enumerate(clause[1]):
-                            literal=isinstance(value,list) and (value[0]=='@int' or value[0]=='var_ref' and value[1][:2] in (['@kw','true'],['@kw','false']))
+                            literal=isinstance(value,list) and (value[0]=='@int' or value[0]=='unary' and len(value)==3 and value[1]=='-@' and isinstance(value[2],list) and value[2][0]=='@int' or value[0]=='var_ref' and value[1][:2] in (['@kw','true'],['@kw','false']))
                             if subject is not None and not literal: fail('UNSUPPORTED_FEATURE','Ruby case matcher')
                             if literal and value[0]=='var_ref': bool_patterns.add(value[1][1])
                             else: only_bool=False

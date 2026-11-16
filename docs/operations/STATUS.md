@@ -3598,3 +3598,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Supported Kotlin when branches may now use direct assignment, return, break or continue statements as well as blocks. One direct assignment case passed in P; expression-valued branches and target parity remain open.
 
 - Restricted C#, PHP, Kotlin and Rust scalar switch/match patterns now include negative integer literals; C# duplicate numeric labels are compared by value. One negative-literal P example passed for each profile. General constant expressions, native source validation and target parity remain open.
+
+- Closed Ruby scalar case matchers now accept negative integer literals. A Ruby P example and an existing Go negative switch case passed basic checks; general matcher semantics and target parity remain open.
