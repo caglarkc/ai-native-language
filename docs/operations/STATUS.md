@@ -2871,3 +2871,5 @@ Reflect bootstrap now installs all 13 standard method properties in their standa
 Reflect.has and Reflect.deleteProperty now use dynamic realm methods and shared property-key semantics in P and all target generators; the bounded script profile allows these two methods. P/Node has/delete smoke passed; Java/Go/Swift/C project examples compiled and Ruby syntax passed. Other targets and accessors remain unverified, Rust shared callback/throw cases still reject, and the remaining Reflect methods stay explicit unsupported callables.
 
 Reflect.getPrototypeOf now resolves through the live realm method and existing prototype operation in P and all target generators; ignored extra arguments are not converted to keys. P/Node basic prototype smoke passed; Java/Go/Swift/C project sources compiled and Ruby syntax passed. Other target execution, function-object targets and broader Reflect semantics remain open.
+
+Java and Go generated project smokes also executed the Reflect.has/deleteProperty sequence and returned true after explicit realm bootstrap. This checks only that basic path; cross-target conformance and other Reflect methods remain open.
