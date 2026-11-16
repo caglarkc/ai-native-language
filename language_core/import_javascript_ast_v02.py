@@ -1380,8 +1380,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         for index,statement in enumerate(items):
                             if statement.get('type')=='VariableDeclaration':
                                 declarations=statement.get('declarations',[])
-                                if statement.get('kind') not in ('const','let') or len(declarations)!=1 or declarations[0].get('id',{}).get('type')!='Identifier' or declarations[0].get('init') is None and statement.get('kind')!='let': fail('UNSUPPORTED_FEATURE','JavaScript CFG local declaration')
-                                lexical.append((statement,declarations[0]['id'],items[index+1:]))
+                                if statement.get('kind') not in ('const','let') or not declarations: fail('UNSUPPORTED_FEATURE','JavaScript CFG local declaration')
+                                for offset,declaration in enumerate(declarations):
+                                    if declaration.get('id',{}).get('type')!='Identifier' or declaration.get('init') is None and statement.get('kind')!='let': fail('UNSUPPORTED_FEATURE','JavaScript CFG local declaration')
+                                    lexical.append((statement,declaration['id'],declarations[offset+1:]+items[index+1:]))
                     pending.extend(candidate.values())
                 elif isinstance(candidate,list): pending.extend(candidate)
             lexical_work=0
