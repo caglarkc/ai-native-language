@@ -774,7 +774,8 @@ class Heap:
         finally: obj['array_exotic']=True
     def _js_array_length_number(self,value):
         kind,raw=self._js_value(value)
-        if kind=='jsobject':
+        if kind in ('jsobject','jsfunction'):
+            if kind=='jsfunction': raw=self._js_function_own_backing(value)
             exotic=self.js_object_get_symbol(raw,self.js_symbol_well_known('toPrimitive'))
             exotic_kind,_=self._js_value(exotic)
             if exotic_kind not in ('jsundefined','jsnull'):
