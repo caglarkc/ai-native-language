@@ -638,6 +638,14 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if global_manifest is not None: lines.append('  $previousGraph=$_heap->callbackGraph; $_heap->callbackGraph='+text(graph_id)+';')
     lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); '+('$value=$value instanceof Obj ? new ObjectHandle($_heap,$value) : ($value instanceof PDict ? new DictionaryHandle($_heap,$value) : ($value instanceof Arr ? new ArrayHandle($_heap,$value) : ($_heap->addressKnown($value) ? new AddressHandle($_heap,$value) : $value))); ' if global_manifest is not None else '')+'return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>($e->payload ?? $e->kind),"events"=>$_heap->events]; }', ('  finally { '+('$_heap->callbackGraph=$previousGraph; ' if global_manifest is not None else '')+('$_heap->effects=$previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),'}'])
     for i,line in enumerate(lines):
+        if any(marker in line for marker in ('function jsObjectSetReceiver($o,$key,$value,$receiver)', 'function jsObjectDelete($o,$key)', 'function jsObjectDefineDataDescriptor($o,$key,$value')):
+            line=line.replace('$this->jsCheck($o);','$this->jsCheck($o); $this->jsGuardObjectStatic($o,$key);',1)
+        if 'function jsObjectDefineData($o,$key,$value)' in line:
+            line=line.replace('$this->jsRequireReconfigurable($o,$key);', '$this->jsGuardObjectStatic($o,$key); $this->jsRequireReconfigurable($o,$key);',1)
+        if 'function jsObjectSetReceiver($o,$key,$value,$receiver)' in line:
+            line=line.replace('$target=$receiver->value();', '$target=$receiver->value(); $this->jsGuardObjectStatic($target,$key);',1)
+        if 'function jsObjectApplyDescriptor($o,$key,$fields)' in line:
+            line=line.replace('$this->jsCheck($o);', '$this->jsCheck($o); if($this->jsKind($key)==="text") $this->jsGuardObjectStatic($o,$key->value());',1)
         if 'function jsObjectGetReceiver($o,$key,$receiver)' in line or 'function jsObjectGet($o,$key,$depth=0)' in line or 'function jsObjectHas($o,$key,$own)' in line:
             guard='$owner=$this->jsFunctionBackingValues[spl_object_id($o)] ?? null; $builtin=$owner[1]->value() ?? null; $objectKey=$this->jsKey($key); if($builtin instanceof JSBuiltin && $builtin->name==="global.Object" && !array_key_exists($objectKey,$o->properties)) foreach(["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"] as $method) if($key===array_map("ord",str_split($method))) throw new RuntimeException("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); '
             line=line.replace('$this->jsCheck($o);','$this->jsCheck($o); '+guard,1)
@@ -659,5 +667,9 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             setup='if($name==="global.Object.defineProperty") { $result=$this->jsCallBuiltin($this->jsIntrinsicCallable("Reflect.defineProperty"),new Dynamic('+text(repr(Type('jsundefined')))+',null),$args); if($result->value()!==true) throw new VMThrow("javascript.TypeError"); return $args[0]; } '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'function jsObjectHas($o,$key,$own)' in line:
+            lines.insert(i,'  function jsGuardObjectStatic($o,$key) { $owner=$this->jsFunctionBackingValues[spl_object_id($o)] ?? null; $builtin=$owner[1]->value() ?? null; if($builtin instanceof JSBuiltin && $builtin->name==="global.Object" && !array_key_exists($this->jsKey($key),$o->properties)) foreach(["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"] as $method) if($key===array_map("ord",str_split($method))) throw new RuntimeException("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); }')
+            break
     if global_manifest is not None: lines=[line.replace('$_heap->events]', 'array_slice($_heap->events,$eventStart)]') for line in lines]
     return '\n'.join(lines)+'\n'

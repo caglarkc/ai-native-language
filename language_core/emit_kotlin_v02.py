@@ -709,6 +709,14 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None: lines.append('    val previousGraph=heap.callbackGraph; heap.callbackGraph='+text(graph_id))
     lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Dynamic) DynamicHandle(value) else if(value is Obj) ObjectHandle(heap,value) else if(value is Dict) DictionaryHandle(heap,value) else if(value is Arr) ArrayHandle(heap,value) else if(value is Addr) AddressHandle(heap,value) else value' if global_manifest is not None else 'if(value is Dynamic) DynamicHandle(value) else value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }', ('    finally { '+('heap.callbackGraph=previousGraph; ' if global_manifest is not None else '')+('heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),'  }','}'])
     for i,line in enumerate(lines):
+        if any(marker in line for marker in ('fun jsObjectSetReceiver(o:JSObj,key:String', 'fun jsObjectDelete(o:JSObj,key:String', 'fun jsObjectDefineDataDescriptor(o:JSObj,key:String')):
+            line=line.replace('jsCheck(o);','jsCheck(o); jsGuardObjectStatic(o,key);',1)
+        if 'fun jsObjectDefineData(o:JSObj,key:String' in line:
+            line=line.replace('jsRequireReconfigurable(o,key);','jsGuardObjectStatic(o,key); jsRequireReconfigurable(o,key);',1)
+        if 'fun jsObjectSetReceiver(o:JSObj,key:String' in line:
+            line=line.replace('val target=receiver.value as JSObj;', 'val target=receiver.value as JSObj; jsGuardObjectStatic(target,key);',1)
+        if 'fun jsObjectApplyDescriptor(o:JSObj,key:Dynamic' in line:
+            line=line.replace('jsCheck(o);','jsCheck(o); if(jsKind(key)=="text") jsGuardObjectStatic(o,key.value as String);',1)
         if 'fun jsObjectGetReceiver(o:JSObj,key:String,receiver:Dynamic)' in line or 'fun jsObjectGet(o:JSObj,key:String,depth:Int=0)' in line or 'fun jsObjectHas(o:JSObj,key:String,own:Boolean)' in line:
             guard='val staticOwner=jsFunctionBackingValues[o]?.value as? JSBuiltin; if(staticOwner?.name=="global.Object" && !o.properties.containsKey(key) && key in setOf("assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values")) error("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); '
             line=line.replace('jsCheck(o);','jsCheck(o); '+guard,1)
@@ -730,5 +738,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             setup='if(name=="global.Object.defineProperty") { val result=jsCallBuiltin(jsIntrinsicCallable("Reflect.defineProperty"),Dynamic('+text(repr(Type('jsundefined')))+',null),args); if(result.value!=true) throw VMThrow("javascript.TypeError"); return args[0] }; '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'fun jsObjectHas(o:JSObj,key:String,own:Boolean)' in line:
+            lines.insert(i,'    fun jsGuardObjectStatic(o:JSObj,key:String) { val owner=jsFunctionBackingValues[o]?.value as? JSBuiltin; if(owner?.name=="global.Object" && !o.properties.containsKey(key) && key in setOf("assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values")) error("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled") }')
+            break
     if global_manifest is not None: lines=[line.replace('heap.events.toList()', 'heap.events.drop(eventStart)') for line in lines]
     return '\n'.join(lines)+'\n'
