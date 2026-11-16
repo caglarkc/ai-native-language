@@ -496,6 +496,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if not node.get('computed') and not node.get('optional') and node.get('object',{}).get('type')=='Identifier' and node['object'].get('name')=='Symbol' and unshadowed_builtin('Symbol',scope) and node.get('property',{}).get('name') in ('toPrimitive','toStringTag'):
                 out=ident();region.append({'op':'jsSymbolWellKnown','id':out,'name':node['property']['name']});return out,'symbol'
             base=node.get('object',{});prop=node.get('property',{})
+            if not node.get('computed') and not node.get('optional') and base.get('type')=='Identifier' and base.get('name')=='Symbol' and unshadowed_builtin('Symbol',scope) and prop.get('name')=='prototype':
+                out=ident();region.append({'op':'jsPrimitivePrototype','id':out,'category':'Symbol'});return out,'jsobject'
             if node.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional member')
             if not node.get('computed') and base.get('type')=='Identifier' and base.get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name')=='prototype':
                 result=ident();region.append({'op':'jsObjectDefaultPrototype','id':result});return result,'jsobject'

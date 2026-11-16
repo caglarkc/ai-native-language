@@ -368,7 +368,7 @@ class Heap:
         if kind=='text':
             self._js_check_intrinsic_key(obj,raw);result=raw.units in obj['properties'] and raw.units not in obj['non_enumerable']
         else:
-            if obj.get('intrinsic') is not None and raw not in obj['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            self._js_check_intrinsic_symbol(obj,raw)
             value=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
             attrs=obj['symbol_descriptors'].get(raw)
             result=value is not None and (attrs is None or attrs[1])
@@ -516,7 +516,7 @@ class Heap:
             return self.js_object_get_iterator_symbol(ref)
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None and symbol not in obj['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            self._js_check_intrinsic_symbol(obj,symbol)
             value=obj['symbol_properties'].get(symbol)
             if value is not None:
                 self._log(('js_symbol_get',ref.object_id,symbol.symbol_id))
@@ -535,7 +535,7 @@ class Heap:
         if symbol==self._js_symbol_iterator: return self.js_object_has_own_iterator_symbol(ref) if own else self.js_object_has_iterator_symbol(ref)
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None and symbol not in obj['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            self._js_check_intrinsic_symbol(obj,symbol)
             if symbol in obj['symbol_properties']: found=True;break
             cursor=None if own else obj['prototype']
         self._log(('js_symbol_has',ref.object_id,symbol.symbol_id,own));return found
@@ -543,12 +543,12 @@ class Heap:
         symbol=self._js_symbol_key(key)
         if symbol==self._js_symbol_iterator:
             return self.js_object_define_iterator_symbol(ref,value) if define else self.js_object_set_iterator_symbol(ref,value)
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._check(Type('dynamic'),value);cursor=ref
+        obj=self._js_object(ref);self._js_check_symbol_mutation(obj,symbol);self._check(Type('dynamic'),value);cursor=ref
         if define: self._js_require_symbol_reconfigurable(obj,symbol)
         if not define:
             while cursor is not None:
                 candidate=self._js_object(cursor)
-                if candidate.get('intrinsic') is not None and symbol not in candidate['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+                self._js_check_intrinsic_symbol(candidate,symbol)
                 descriptor=candidate['symbol_properties'].get(symbol)
                 if isinstance(descriptor,JSForwardAccessor):
                     self._log(('js_symbol_set',ref.object_id,symbol.symbol_id))
@@ -572,7 +572,7 @@ class Heap:
     def js_object_delete_symbol(self,ref,key):
         symbol=self._js_symbol_key(key)
         if symbol==self._js_symbol_iterator: return self.js_object_delete_iterator_symbol(ref)
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._log(('js_symbol_delete',ref.object_id,symbol.symbol_id))
+        obj=self._js_object(ref);self._js_check_symbol_mutation(obj,symbol);self._log(('js_symbol_delete',ref.object_id,symbol.symbol_id))
         attrs=obj['symbol_descriptors'].get(symbol)
         if attrs is not None and not attrs[2]: return False
         obj['symbol_descriptors'].pop(symbol,None);old=obj['symbol_properties'].pop(symbol,None)
@@ -583,7 +583,7 @@ class Heap:
     def js_object_define_callable_symbol_accessor(self,ref,key,mode,callback,captures):
         symbol=self._js_symbol_key(key)
         if symbol==self._js_symbol_iterator: return self.js_object_define_callable_iterator_accessor(ref,mode,callback,captures)
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._js_require_symbol_reconfigurable(obj,symbol)
+        obj=self._js_object(ref);self._js_check_symbol_mutation(obj,symbol);self._js_require_symbol_reconfigurable(obj,symbol)
         if mode not in ('get','set') or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript symbol accessor')
         old=obj['symbol_properties'].get(symbol);fresh=old is None
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
@@ -655,6 +655,13 @@ class Heap:
             for i,key in enumerate(keys): obj['properties'][key]=DynamicValue(Type('text'),Text((raw.units[i],)))
             self._dict_key_units+=6+sum(map(len,keys))
         return ref
+    def _js_check_intrinsic_symbol(self,obj,symbol):
+        if obj.get('intrinsic') is not None:
+            known=obj.get('intrinsic')=='Symbol' and any(item.value==symbol for item in self._js_well_known_symbols.values())
+            if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+    def _js_check_symbol_mutation(self,obj,symbol):
+        if obj.get('boxed') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper symbol mutation')
+        self._js_check_intrinsic_symbol(obj,symbol)
     def _js_reject_wrapper_mutation(self,obj):
         if obj.get('boxed') is not None or obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper mutation or descriptor')
     def _js_wrapper_key_is_fixed(self,obj,key):
@@ -1018,7 +1025,7 @@ class Heap:
             if isinstance(old,(JSBuiltinPlaceholder,JSProtoAccessor)): fail('UNSUPPORTED_FEATURE','intrinsic descriptor update')
             attrs=(False,False,False) if old is None else obj['data_descriptors'].get(k,(True,k not in obj['non_enumerable'],True))
         else:
-            self._js_reject_wrapper_mutation(obj);iterator=raw==self._js_symbol_iterator
+            self._js_check_symbol_mutation(obj,raw);iterator=raw==self._js_symbol_iterator
             old=obj['iterator_symbol'] if iterator else obj['symbol_properties'].get(raw)
             attrs=(False,False,False) if old is None else obj['symbol_descriptors'].get(raw,(True,True,True))
         fresh=old is None;prior=old if isinstance(old,JSForwardAccessor) else JSForwardAccessor()
@@ -1062,7 +1069,7 @@ class Heap:
             if e: obj['non_enumerable'].discard(k)
             else: obj['non_enumerable'].add(k)
             return
-        self._js_reject_wrapper_mutation(obj);iterator=raw==self._js_symbol_iterator
+        self._js_check_symbol_mutation(obj,raw);iterator=raw==self._js_symbol_iterator
         old=obj['iterator_symbol'] if iterator else obj['symbol_properties'].get(raw)
         if old is None:
             return self.js_object_update_property_data_descriptor(ref,key,DynamicValue(Type('jsundefined'),None),True,False,False if enumerable is None else enumerable,False if configurable is None else configurable)
@@ -1073,7 +1080,7 @@ class Heap:
         kind,raw=self._js_property_key_value(key)
         if kind=='text': return self.js_object_update_data_descriptor(ref,raw,value,has_value,writable,enumerable,configurable)
         if type(has_value) is not bool or not has_value and writable is None or any(x is not None and type(x) is not bool for x in (writable,enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript partial data descriptor')
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._check(Type('dynamic'),value);iterator=raw==self._js_symbol_iterator
+        obj=self._js_object(ref);self._js_check_symbol_mutation(obj,raw);self._check(Type('dynamic'),value);iterator=raw==self._js_symbol_iterator
         old=obj['iterator_symbol'] if iterator else obj['symbol_properties'].get(raw);fresh=old is None
         attrs=(False,False,False) if fresh else obj['symbol_descriptors'].get(raw,(True,True,True))
         current=old if isinstance(old,DynamicValue) else DynamicValue(Type('jsundefined'),None)
@@ -1099,7 +1106,7 @@ class Heap:
         self._js_value(receiver);self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None and raw not in obj['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            self._js_check_intrinsic_symbol(obj,raw)
             value=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
             if value is not None:
                 self._log(('js_symbol_get',ref.object_id,raw.symbol_id))
@@ -1122,7 +1129,7 @@ class Heap:
         self._check(Type('dynamic'),value);self._js_value(receiver);self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None and raw not in obj['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            self._js_check_intrinsic_symbol(obj,raw)
             descriptor=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
             if isinstance(descriptor,JSForwardAccessor):
                 self._log(('js_symbol_set',ref.object_id,raw.symbol_id));setter=descriptor.setter
