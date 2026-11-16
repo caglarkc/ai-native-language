@@ -3298,3 +3298,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java target now emits the shared iterable Iterator prototype for modeled Array and String iterators. An existing string-spread example compiled and returned true; iterator identity, mutation and descriptor behavior remain unverified.
 
 - Go target now emits the shared iterable Iterator prototype for modeled Array and String iterators. An existing string-spread example compiled and returned true; iterator identity, mutation and descriptor behavior remain unverified.
+
+- Ruby and Dart targets now emit the shared iterable Iterator prototype for modeled Array and String iterators. Existing string-spread examples returned true; direct iterator identity, mutation and descriptor behavior remain unverified.
