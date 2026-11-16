@@ -30,7 +30,9 @@ def emit_rust_project(collection):
             if isinstance(node.get('op'),str): operations.add(node['op'])
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)
-    if operations.intersection({'jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionOwnUpdateAccessor','jsIteratorNewUser','jsIteratorFromObject','jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsCall'}) and operations.intersection({'try','throw','throwValue','effectCall','jsIteratorGuard','jsIteratorGuardThrow','cfgJump','exceptionNew','exceptionMessage','exceptionIs'}): fail('UNSUPPORTED_FEATURE','Rust shared callbacks require distinguishable runtime errors')
+    callback_creators={'jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionOwnUpdateAccessor','jsIteratorNewUser','jsIteratorFromObject','jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsObjectDefineReceiverAccessor','jsObjectDefineCallablePropertyAccessor','jsObjectDefineReceiverPropertyAccessor','jsObjectDefineCallableSymbolAccessor','jsObjectDefineReceiverSymbolAccessor'}
+    error_flow={'try','throw','throwValue','effectCall','jsIteratorGuard','jsIteratorGuardThrow','cfgJump','exceptionNew','exceptionMessage','exceptionIs'}
+    if operations.intersection(callback_creators) and operations.intersection(error_flow) or 'jsCall' in operations and operations.intersection(error_flow-{'throw'}): fail('UNSUPPORTED_FEATURE','Rust shared callbacks require distinguishable runtime errors')
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
