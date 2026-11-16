@@ -753,7 +753,7 @@ class Heap:
     def js_array_iterator_new(self,receiver,mode='values'):
         kind,ref=self._js_value(receiver)
         if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
-        if kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript array iterator primitive receiver')
+        if kind!='jsobject': ref=self.js_to_object(receiver)
         if mode not in ('values','keys','entries'): fail('INVALID_PROGRAM','JavaScript array iterator mode')
         iterator=self.js_object_new();obj=self._js_object(iterator);obj['array_iterator_target']=ref;obj['array_iterator_index']=0;obj['array_iterator_done']=False;obj['array_iterator_mode']=mode
         self.js_object_set_prototype(iterator,DynamicValue(Type('jsobject'),self.js_array_iterator_prototype()))
