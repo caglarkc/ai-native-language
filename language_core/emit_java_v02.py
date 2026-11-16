@@ -795,6 +795,18 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
                   ('    finally { '+('_heap.callbackGraph=previousGraph; ' if global_manifest is not None else '')+('_heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),
                   '  }', '}'])
     for i,line in enumerate(lines):
+        if 'Dynamic jsIntrinsicCallable(String name)' in line:
+            line=line.replace('!name.equals("Object") && !name.equals("Symbol")', '!name.equals("Object") && !name.equals("Symbol") && !name.equals("Object.defineProperty")')
+        if 'JSObj jsFunctionOwnBacking(Dynamic fn)' in line:
+            line=line.replace('case "global.Date.parse" -> "parse";', 'case "global.Object" -> "Object"; case "global.Object.defineProperty" -> "defineProperty"; case "global.Date.parse" -> "parse";')
+            line=line.replace('case "global.Date.parse" -> 1;', 'case "global.Object" -> 1; case "global.Object.defineProperty" -> 3; case "global.Date.parse" -> 1;')
+            marker='if(builtin.name().equals("ThrowTypeError")) backing.nonExtensible=true;'
+            setup='if(builtin.name().equals("global.Object")) { jsObjectDefineDataDescriptor(backing,"prototype",new Dynamic('+java_string(repr(Type('jsobject')))+',jsObjectDefaultPrototype()),false,false,false); jsObjectDefineDataDescriptor(backing,"defineProperty",jsIntrinsicCallable("Object.defineProperty"),true,false,true); } '
+            line=line.replace(marker,setup+marker,1)
+        if 'Dynamic jsCallBuiltin(' in line:
+            marker='if(name.equals("global.Reflect.apply"))'
+            setup='if(name.equals("global.Object.defineProperty")) { Dynamic result=jsCallBuiltin(jsIntrinsicCallable("Reflect.defineProperty"),new Dynamic('+java_string(repr(Type('jsundefined')))+',null),args); if(!Boolean.TRUE.equals(result.value)) throw new PThrow("javascript.TypeError"); return args[0]; } '
+            line=line.replace(marker,setup+marker,1)
         if 'class JSObj {' in line: pass
         if 'jsSetPrototype(JSObj o,Dynamic v)' in line: line=line.replace('jsObjectCheck(o);', 'jsObjectCheck(o); if(o.intrinsic!=null && !"Date".equals(o.intrinsic)) throw new IllegalStateException("UNSUPPORTED_FEATURE: JavaScript intrinsic prototype mutation");',1)
         if 'jsObjectGet(JSObj o,String key,int depth)' in line or 'jsObjectSet(JSObj o,String key,Dynamic value,int depth)' in line: line=line.replace('if(x.properties.containsKey(key))', 'if(jsVisibleKey(x,key) && x.properties.containsKey(key))',1)

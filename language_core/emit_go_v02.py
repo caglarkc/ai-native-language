@@ -805,6 +805,19 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     if effect_manifest is not None: lines.append('\tpreviousEffects:=_heap.effects; _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions); defer func() { _heap.effects=previousEffects }()')
     if global_manifest is not None: lines.append('\tpreviousGraph:=_heap.callbackGraph; _heap.callbackGraph='+go_string(graph_id)+'; defer func() { _heap.callbackGraph=previousGraph }()')
     lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { payload:=any(thrown.kind); if thrown.payload!=nil { payload=thrown.payload }; result = Result{Kind:"throw", Value:payload, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; if d,ok:=value.(*Dict); ok { if d==nil { value=nil } else { value=&DictionaryHandle{owner:_heap,value:d} } }; if o,ok:=value.(*Obj); ok { if o==nil { value=nil } else { value=&ObjectHandle{owner:_heap,value:o} } }; if a,ok:=value.(*Arr); ok { if a==nil { value=nil } else { value=&ArrayHandle{owner:_heap,value:a} } }; if a,ok:=value.(*Addr); ok { if a==nil { value=nil } else { value=&AddressHandle{owner:_heap,value:a} } }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; return Result{Kind:"return", Value:value, Events:_heap.events}'), '}'])
+    for i,line in enumerate(lines):
+        if 'jsIntrinsicCallable(name string)' in line:
+            line=line.replace('name!="Object" && name!="Symbol"', 'name!="Object" && name!="Symbol" && name!="Object.defineProperty"')
+        if 'jsFunctionOwnBacking(fn Dynamic)' in line:
+            line=line.replace('case "global.Date.parse": label="parse"', 'case "global.Object": label="Object"; arity=1; case "global.Object.defineProperty": label="defineProperty"; arity=3; case "global.Date.parse": label="parse"')
+            marker='if f.name=="ThrowTypeError" { b.nonExtensible=true }'
+            setup='if f.name=="global.Object" { h.jsObjectDefineDataDescriptor(b,&Text{Units:[]uint16{112,114,111,116,111,116,121,112,101}},Dynamic{tag:'+go_string(repr(Type('jsobject')))+',value:h.jsObjectDefaultPrototype()},false,false,false); h.jsObjectDefineDataDescriptor(b,&Text{Units:[]uint16{100,101,102,105,110,101,80,114,111,112,101,114,116,121}},h.jsIntrinsicCallable("Object.defineProperty"),true,false,true) }; '
+            line=line.replace(marker,setup+marker,1)
+        if 'func (h *Heap) jsCallBuiltin(' in line:
+            marker='if name=="global.Reflect.apply"'
+            setup='if name=="global.Object.defineProperty" { result:=h.jsCallBuiltin(h.jsIntrinsicCallable("Reflect.defineProperty"),Dynamic{tag:'+go_string(repr(Type('jsundefined')))+',value:nil},args); if result.value!=true { panic(vmThrow{kind:"javascript.TypeError"}) }; return args[0] }; '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     if global_manifest is not None:
         lines=[line.replace('Events:_heap.events}', 'Events:append([]any{},_heap.events[eventStart:]...)}') for line in lines]
     return '\n'.join(lines)+'\n'
