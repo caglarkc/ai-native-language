@@ -3069,3 +3069,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C runtime Reflect.getOwnPropertyDescriptor now emits modeled data and identity-backed accessor reflection; legacy/intrinsic accessor identity rejects. A C project with data/getter identity ran, C++ source compiled and AMD64 source was generated; broader verification remains deferred.
 
 - Rust Reflect.getOwnPropertyDescriptor runtime source now models data and identity-backed accessors, rejecting legacy/intrinsic identities. Shared callback/throw guard and absent Rust compiler prevent execution; compilation and broader verification remain deferred.
+
+- P/JS now bootstrap a shared callable Function.prototype identity for backed functions, connect it to prototype get/set and recognize backed functions in isPrototypeOf. Unimplemented Function.prototype properties/mutations remain explicit unsupported. P/Node shared-identity, callability and prototype-cycle smokes passed; other targets and comprehensive verification remain open.
