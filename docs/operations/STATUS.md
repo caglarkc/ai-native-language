@@ -4464,3 +4464,5 @@ Lua source now generates Date.prototype parent replacement, modeled enumerable s
 R source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source generation succeeded; R parsing, execution and Symbol/descriptor behavior remain unverified. Full own-string enumeration remains guarded.
 
 Rust source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. A shared Reflect source generated. Rust compilation, borrow checking, execution and Symbol/descriptor behavior remain unverified; callback plus structured exception composition and full own-string enumeration remain guarded.
+
+Rust Date constructor source generation now uses a field initializer for the Date.parse function tag. This repairs a concrete generated Rust syntax error; Rust compilation and execution remain unverified because rustc is unavailable. Shared callback and structured exception combinations remain explicitly rejected: the runtime and project host/initializer error ABIs are not yet uniformly connected.
