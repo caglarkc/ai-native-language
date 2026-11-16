@@ -136,7 +136,7 @@ class SharedProject:
     def bootstrap_javascript_global_this(self):
         """Install the globalThis property and bind a host-owned realm object.
 
-        Object and Symbol callables and scalar globals are installed; other
+        Object and Symbol callables, partial Reflect and scalar globals are installed; other
         standard globals and host-defined bindings remain the caller’s responsibility.
         The globalThis data property is writable and configurable.
         """
@@ -151,6 +151,11 @@ class SharedProject:
             self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),DynamicValue(Type('f64'),Float64(bits)),False,False,False)
         for name in ('Object','Symbol'):
             self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),self.heap.js_intrinsic_callable(name),True,False,True)
+        reflect=self.new_javascript_object()
+        for name in ('get','set'):
+            self.heap.js_object_define_data_descriptor(reflect.value,Text.from_string(name),self.heap.js_intrinsic_callable('Reflect.'+name),True,False,True)
+        self.heap.js_object_update_property_data_descriptor(reflect.value,self.heap.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('Reflect')),True,False,False,True)
+        self.heap.js_object_define_data_descriptor(value.value,Text.from_string('Reflect'),reflect,True,False,True)
         self.configure_javascript_global_this(value)
         return value
     def new_javascript_symbol(self,description=None):

@@ -922,6 +922,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 callee=item.get('callee',{});base=callee.get('object',{});prop=callee.get('property',{})
                 if callee.get('type')=='MemberExpression' and base.get('type')=='Identifier' and base.get('name')=='Object' and prop.get('name') in ('create','getPrototypeOf','setPrototypeOf','hasOwn','assign','keys'):
                     dynamic_names.update(arg['name'] for arg in item.get('arguments',[]) if arg.get('type')=='Identifier')
+                if callee.get('type')=='MemberExpression' and base.get('type')=='Identifier' and base.get('name')=='Reflect':
+                    dynamic_names.update(arg['name'] for arg in item.get('arguments',[]) if arg.get('type')=='Identifier')
             pending.extend(item.values())
         changed=True
         while changed:
