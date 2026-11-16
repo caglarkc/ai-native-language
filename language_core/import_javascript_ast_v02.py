@@ -346,14 +346,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if prop.get('method'):
                         method=prop.get('value',{});parameters=method.get('params',[]);items=method.get('body',{}).get('body',[])
                         if prop['kind']!='init' or method.get('type')!='FunctionExpression' or method.get('async') or method.get('generator') or len(parameters)>64 or any(p.get('type')!='Identifier' for p in parameters) or len({p['name'] for p in parameters})!=len(parameters): fail('UNSUPPORTED_FEATURE','JavaScript object method body')
-                        pending=[items]
+                        pending=[items];uses_this=False
                         while pending:
                             candidate=pending.pop()
                             if isinstance(candidate,list): pending.extend(candidate);continue
                             if not isinstance(candidate,dict): continue
+                            if candidate.get('type')=='ThisExpression': uses_this=True
                             if candidate.get('type') in ('ThrowStatement','FunctionDeclaration','ArrowFunctionExpression') or candidate.get('type')=='Property' and (candidate.get('method') or candidate.get('kind') in ('get','set')): fail('UNSUPPORTED_FEATURE','nested JavaScript method construct')
                             pending.extend(candidate.values())
-                        receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];shadowed={p['name'] for p in parameters}
+                        dynamic_receiver=has_define_property and uses_this
+                        method_strict=fn_strict or bool(items and items[0].get('directive')=='use strict')
+                        if items and items[0].get('directive')=='use strict': items=items[1:]
+                        receiver_kind='dynamic' if dynamic_receiver else 'jsobject'
+                        receiver=ident();fid=ident();local={'@this':(receiver,receiver_kind)};arguments=[{'id':receiver,'type':descriptor(receiver_kind)}];shadowed={p['name'] for p in parameters}
                         for param in parameters:
                             pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
                         captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
@@ -373,7 +378,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if not method_terminates(body):
                             undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
                         definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
-                        function=ident();region.append({'op':'jsFunctionNew','id':function,'callee':fid,'arity':len(parameters),'captures':[value for _,value,_ in captured]});region.append({'op':'jsObjectDefineIteratorSymbol' if has_symbol_accessor else 'jsObjectSetIteratorSymbol','object':obj,'value':function} if symbol else {'op':'jsObjectDefineSymbolData' if arbitrary_symbol else 'jsObjectDefinePropertyData' if dynamic_property else 'jsObjectDefineData','object':obj,'key':key,'value':function})
+                        function=ident();function_op={'op':'jsFunctionNewReceiver' if dynamic_receiver else 'jsFunctionNew','id':function,'callee':fid,'arity':len(parameters),'captures':[value for _,value,_ in captured]};
+                        if dynamic_receiver: function_op['thisMode']='strict' if method_strict else 'sloppy'
+                        region.append(function_op);region.append({'op':'jsObjectDefineIteratorSymbol' if has_symbol_accessor else 'jsObjectSetIteratorSymbol','object':obj,'value':function} if symbol else {'op':'jsObjectDefineSymbolData' if arbitrary_symbol else 'jsObjectDefinePropertyData' if dynamic_property else 'jsObjectDefineData','object':obj,'key':key,'value':function})
                     elif prop['kind'] in ('get','set'):
                         try:
                             if symbol or arbitrary_symbol or dynamic_property or has_reflect_receiver: fail('UNSUPPORTED_FEATURE','dynamic accessor requires callable lowering')
