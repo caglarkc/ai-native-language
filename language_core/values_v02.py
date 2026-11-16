@@ -225,6 +225,40 @@ class Address:
     handle_id: str
 
 
+def js_number_to_string(value):
+    """ECMAScript shortest binary64 decimal representation, including signed zero."""
+    if not isinstance(value,Float64): fail('INVALID_PROGRAM','JavaScript Number value')
+    number=value.to_float()
+    if math.isnan(number): return 'NaN'
+    if math.isinf(number): return '-Infinity' if number<0 else 'Infinity'
+    if number==0: return '0'
+    negative=number<0;number=abs(number);numerator,denominator=number.as_integer_ratio()
+    exponent=len(str(numerator))-len(str(denominator))
+    if exponent>=0:
+        if numerator<denominator*10**exponent: exponent-=1
+    elif numerator*10**(-exponent)<denominator: exponent-=1
+    expected=Float64.from_float(number).bits
+    for precision in range(1,18):
+        scale=exponent-precision+1
+        if scale>=0: n,d=numerator,denominator*10**scale
+        else: n,d=numerator*10**(-scale),denominator
+        digits,remainder=divmod(n,d)
+        if remainder*2>d or remainder*2==d and digits%2: digits+=1
+        try: candidate=float(str(digits)+'e'+str(scale))
+        except OverflowError: continue
+        if Float64.from_float(candidate).bits!=expected: continue
+        while digits%10==0:
+            digits//=10;scale+=1
+        text=str(digits);point=len(text)+scale
+        if 0<point<=21:
+            result=text+'0'*(point-len(text)) if point>=len(text) else text[:point]+'.'+text[point:]
+        elif -6<point<=0:
+            result='0.'+'0'*(-point)+text
+        else:
+            power=point-1;result=text[0]+('.'+text[1:] if len(text)>1 else '')+'e'+('+' if power>=0 else '')+str(power)
+        return ('-' if negative else '')+result
+    fail('INVALID_PROGRAM','binary64 decimal formatting')
+
 def f64_ieee_div(a,b):
     """Binary64 division with non-trapping zero behavior and canonical NaN."""
     import math
@@ -922,13 +956,7 @@ class Heap:
         elif kind=='jsnull': result='null'
         elif kind=='bool': result='true' if raw else 'false'
         elif kind in ('i32','bigint'): result=str(raw)
-        elif kind=='f64':
-            n=raw.to_float()
-            if math.isnan(n): result='NaN'
-            elif math.isinf(n): result='-Infinity' if n<0 else 'Infinity'
-            elif n==0: result='0'
-            elif n.is_integer() and abs(n)<=1000000000000000: result=str(int(n))
-            else: fail('UNSUPPORTED_FEATURE','JavaScript Number string formatting')
+        elif kind=='f64': result=js_number_to_string(raw)
         else: fail('INVALID_PROGRAM','JavaScript primitive string operand')
         return Text.from_string(result)
 

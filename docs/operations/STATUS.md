@@ -4058,3 +4058,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - A focused P smoke for default ToPrimitive verified an inherited `valueOf` getter runs before the returned method and both receive the original object. Cross-target accessor behavior, abrupt completion and callback lifetime remain unverified.
 
 - R remainder generation now treats every R missing/NaN representation as canonical NaN before arithmetic, including binary64 payloads represented as R `NA`. R parsing and execution remain unavailable, so this handling is unverified at runtime.
+
+- P/Python JavaScript Number-to-string now computes shortest round-tripping binary64 decimal digits from the exact rational value, with ECMAScript fixed/scientific formatting boundaries, canonical NaN/infinities and signed-zero handling. A small comparison with Node covered decimal fractions, boundary exponents, large integers, the smallest subnormal and the largest finite value. Other target Number formatters retain explicit bounded rejections; full conformance, uncommon ties and performance remain unverified.
