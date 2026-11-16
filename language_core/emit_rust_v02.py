@@ -913,6 +913,14 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         for name in ('fn js_object_define_forward_accessor(', 'fn js_object_define_callable_accessor('):
             mapped_patch(name,'obj.properties.insert(key.as_ref().clone(),next);','obj.arguments_map.remove(key.as_ref()); obj.properties.insert(key.as_ref().clone(),next);')
     for i,line in enumerate(lines):
+        if 'fn js_object_has(&mut self,id:usize,key:' in line:
+            line=line.replace('let key=key.as_ref().ok_or("INVALID_INPUT")?;', 'let key=key.as_ref().ok_or("INVALID_INPUT")?; self.js_guard_object_static(id,key.as_ref())?;',1)
+        if 'fn js_object_own_string_keys(&mut self,id:usize)' in line:
+            guard='for name in ["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"] { self.js_guard_object_static(id,&name.encode_utf16().collect::<Vec<u16>>())?; } '
+            line=line.replace('->Result<usize,String> {', '->Result<usize,String> { '+guard,1)
+        if 'fn _js_object_own_property_descriptor(heap:' in line:
+            guard='if let Value::Text(Some(text))=&key.value { heap.borrow().js_guard_object_static(id,text.as_ref())?; } '
+            line=line.replace('->Result<Rc<Dynamic>,String> {', '->Result<Rc<Dynamic>,String> { '+guard,1)
         if 'fn _js_object_get_receiver(heap:' in line:
             line=line.replace('->Result<Rc<Dynamic>,String> { let kind=', '->Result<Rc<Dynamic>,String> { _js_reject_missing_object_static(heap,id,key)?; let kind=',1)
         if 'fn _js_object_get(heap:' in line:
@@ -934,6 +942,10 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             setup='if name=="global.Object.defineProperty" { let method={heap.borrow_mut().js_intrinsic_callable("Reflect.defineProperty")?}; let missing=Rc::new(Dynamic{tag:'+rust_string(repr(Type('jsundefined')))+',value:Value::JSUndefined}); let result=_js_call_builtin(heap,&method,&missing,args.clone())?; if !matches!(&result.value,Value::Bool(true)) { return Err("javascript.TypeError".into()) } return Ok(args[0].clone()); } '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'fn js_object_has(&mut self,id:usize,key:' in line:
+            lines.insert(i,' fn js_guard_object_static(&self,id:usize,key:&Vec<u16>)->Result<(),String> { let function=match self.js_function_backing_values.get(&id) { Some(value)=>value, None=>return Ok(()) }; if !matches!(&function.value,Value::JSFunction(name) if name=="global.Object") { return Ok(()) } let object=self.js_objects.get(&id).ok_or("INVALID_INPUT")?; if object.properties.contains_key(key) { return Ok(()) } for name in ["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"] { if key.iter().copied().eq(name.encode_utf16()) { return Err("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled".into()) } } Ok(()) }')
+            break
     if any('fn _js_to_primitive(heap:' in line for line in lines):
         lines.append('fn _js_to_property_key_value(heap:&Rc<RefCell<Heap>>,value:&Rc<Dynamic>)->Result<Rc<Dynamic>,String> { let kind={heap.borrow().js_kind(value)?.to_owned()}; let primitive=if kind=="jsobject" || kind=="jsfunction" { _js_to_primitive(heap,value,"string")? } else { value.clone() }; if heap.borrow().js_kind(&primitive)?=="jssymbol" { return Ok(primitive) } let text=_js_primitive_to_string(heap,&primitive)?; Ok(Rc::new(Dynamic{tag:'+rust_string(repr(Type('text')))+',value:Value::Text(text)})) }')
         lines.append('fn _js_reject_missing_object_static(heap:&Rc<RefCell<Heap>>,id:usize,key:&Option<Rc<Vec<u16>>>)->Result<(),String> { let h=heap.borrow(); let function=match h.js_function_backing_values.get(&id) { Some(value)=>value, None=>return Ok(()) }; if !matches!(&function.value,Value::JSFunction(name) if name=="global.Object") { return Ok(()) } let key=key.as_ref().ok_or("INVALID_INPUT")?; let object=h.js_objects.get(&id).ok_or("INVALID_INPUT")?; if object.properties.contains_key(key.as_ref()) { return Ok(()) } for name in ["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"] { if key.iter().copied().eq(name.encode_utf16()) { return Err("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled".into()) } } Ok(()) }')
