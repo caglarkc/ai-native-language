@@ -127,6 +127,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
                 callback='local({ '+('; '.join(bindings)+'; ' if bindings else '')+'function(.receiver,.args) { '+check+call+' } })'
                 t=Type('dynamic');expr='.js_function_new('+str(op['arity'])+'L, '+callback+', '+str(len(names))+'L'+(', '+text(op['thisMode']) if k=='jsFunctionNewReceiver' else '')+')'
             elif k=='jsSymbolNew': t=Type('dynamic');expr='.js_symbol_new('+v(op['description'])+')'
+            elif k=='jsGlobalObject': t=Type('jsobject');expr='(.js_realm_global_this())$value'
             elif k=='jsPrimitivePrototype': t=Type('jsobject');expr='.js_primitive_prototype('+text(op['category'])+')'
             elif k=='jsSymbolWellKnown': t=Type('dynamic');expr='.js_symbol_well_known('+text(op['name'])+')'
             elif k=='jsSymbolIterator': t=Type('dynamic');expr='.js_symbol_iterator()'

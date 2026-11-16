@@ -272,6 +272,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='Identifier':
             if node['name'] not in scope and node['name'] in global_bindings:
                 binding=global_bindings[node['name']];out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':{'kind':binding['kind']}});return out,binding['kind']
+            if node['name']=='globalThis' and node['name'] not in scope and unshadowed_builtin('globalThis',scope):
+                obj=ident();key=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':list(map(ord,'globalThis'))},{'op':'jsObjectGet','id':out,'object':obj,'key':key}]);return out,'dynamic'
             if node['name']=='undefined' and node['name'] not in scope and unshadowed_builtin('undefined',scope):
                 out=ident();region.append({'op':'jsUndefined','id':out});return out,'dynamic'
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','JavaScript variable')

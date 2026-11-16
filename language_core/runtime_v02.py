@@ -286,6 +286,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','description'))
                 if resolve(scope,op['description'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript symbol description')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsGlobalObject':
+                record(op,('op','id'))
+                new_id(op['id']);scope[op['id']]=Type('jsobject')
             elif kind=='jsPrimitivePrototype':
                 record(op,('op','id','category'))
                 if op['category']!='Symbol': fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype category')
@@ -799,6 +802,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectSetIteratorSymbol': heap.js_object_set_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsObjectDefineIteratorSymbol': heap.js_object_define_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsSymbolNew': scope[op['id']]=heap.js_symbol_new(scope[op['description']])
+                elif kind=='jsGlobalObject': scope[op['id']]=heap.js_global_this().value
                 elif kind=='jsPrimitivePrototype': scope[op['id']]=heap._js_primitive_prototype(op['category'])
                 elif kind=='jsSymbolWellKnown': scope[op['id']]=heap.js_symbol_well_known(op['name'])
                 elif kind=='jsSymbolIterator': scope[op['id']]=heap.js_symbol_iterator()

@@ -225,6 +225,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 else: call='_f'+op['callee']+'('+args+')'
                 t=Type('dynamic');expression='_heap.'+('jsFunctionNewReceiver' if kind=='jsFunctionNewReceiver' else 'jsFunctionNew')+'('+str(op['arity'])+', ('+('Dynamic' if kind=='jsFunctionNewReceiver' else 'JSObj')+' _receiver,List<Dynamic> _args) => '+call+', '+str(len(names))+(', '+text(op['thisMode']) if kind=='jsFunctionNewReceiver' else '')+')'
             elif kind=='jsSymbolNew': t=Type('dynamic');expression='_heap.jsSymbolNew('+v(op['description'])+')'
+            elif kind=='jsGlobalObject': t=Type('jsobject');expression='_heap.jsRealmGlobalThis().value as JSObj'
             elif kind=='jsPrimitivePrototype': t=Type('jsobject');expression='_heap.jsPrimitivePrototype('+text(op['category'])+')'
             elif kind=='jsSymbolWellKnown': t=Type('dynamic');expression='_heap.jsSymbolWellKnown('+text(op['name'])+')'
             elif kind=='jsSymbolIterator': t=Type('dynamic');expression='_heap.jsSymbolIterator()'

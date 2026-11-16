@@ -137,6 +137,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 args=', '.join(['_receiver']+['_args['+str(i+1)+']' for i in range(op['arity'])]+names)
                 t=Type('dynamic');expr='_heap:js_function_new('+str(op['arity'])+', function(_receiver,_args) '+check+'return _f'+op['callee']+'('+args+') end, '+str(len(names))+(', '+text(op['thisMode']) if k=='jsFunctionNewReceiver' else '')+')'
             elif k=='jsSymbolNew': t=Type('dynamic');expr='_heap:js_symbol_new('+v(op['description'])+')'
+            elif k=='jsGlobalObject': t=Type('jsobject');expr='_heap:js_realm_global_this().value'
             elif k=='jsPrimitivePrototype': t=Type('jsobject');expr='_heap:js_primitive_prototype('+text(op['category'])+')'
             elif k=='jsSymbolWellKnown': t=Type('dynamic');expr='_heap:js_symbol_well_known('+text(op['name'])+')'
             elif k=='jsSymbolIterator': t=Type('dynamic');expr='_heap:js_symbol_iterator()'

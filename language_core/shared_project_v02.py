@@ -126,6 +126,18 @@ class SharedProject:
         obj=self.heap.js_object_new()
         self.heap.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),prototype))
         return DynamicValue(Type('jsobject'),obj)
+    def bootstrap_javascript_global_this(self):
+        """Install the globalThis property and bind a host-owned realm object.
+
+        Other standard globals and host-defined bindings must be provided by the
+        caller.  The globalThis data property is writable and configurable.
+        """
+        from .values_v02 import Text
+        if self._used or self.heap._js_global_this is not None: fail('CONFLICT','JavaScript realm already used or configured')
+        value=self.new_javascript_object()
+        self.heap.js_object_define_data_descriptor(value.value,Text.from_string('globalThis'),value,True,False,True)
+        self.configure_javascript_global_this(value)
+        return value
     def new_javascript_symbol(self,description=None):
         """Create an opaque Symbol in this project's heap."""
         from .values_v02 import DynamicValue, Text

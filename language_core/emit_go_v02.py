@@ -259,6 +259,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
                 args=', '.join(['_heap','_receiver']+['_args['+str(i)+']' for i in range(op['arity'])]+names)
                 t=Type('dynamic');expression='_heap.'+('jsFunctionNewReceiver' if kind=='jsFunctionNewReceiver' else 'jsFunctionNew')+'('+str(op['arity'])+', func(_receiver '+('Dynamic' if kind=='jsFunctionNewReceiver' else '*JSObj')+',_args []Dynamic) Dynamic { '+check+'return _f'+op['callee']+'('+args+') }, '+str(len(names))+(', '+go_string(op['thisMode']) if kind=='jsFunctionNewReceiver' else '')+')'
             elif kind=='jsSymbolNew': t=Type('dynamic');expression='_heap.jsSymbolNew('+v(op['description'])+')'
+            elif kind=='jsGlobalObject': t=Type('jsobject');expression='_heap.jsRealmGlobalThis().value.(*JSObj)'
             elif kind=='jsPrimitivePrototype': t=Type('jsobject');expression='_heap.jsPrimitivePrototype('+go_string(op['category'])+')'
             elif kind=='jsSymbolWellKnown': t=Type('dynamic');expression='_heap.jsSymbolWellKnown('+go_string(op['name'])+')'
             elif kind=='jsSymbolIterator': t=Type('dynamic');expression='_heap.jsSymbolIterator()'

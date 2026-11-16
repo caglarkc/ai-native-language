@@ -106,6 +106,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind in ('jsFunctionNew','jsFunctionNewReceiver'):
                 t=Type('dynamic');expr='@heap.js_function_new('+str(op['arity'])+', '+callback(op['callee'])+', ['+', '.join(v(x) for x in op['captures'])+']'+(', '+text(op['thisMode']) if kind=='jsFunctionNewReceiver' else '')+')'
             elif kind=='jsSymbolNew': t=Type('dynamic');expr='@heap.js_symbol_new('+v(op['description'])+')'
+            elif kind=='jsGlobalObject': t=Type('jsobject');expr='@heap.js_realm_global_this.value'
             elif kind=='jsPrimitivePrototype': t=Type('jsobject');expr='@heap.js_primitive_prototype('+text(op['category'])+')'
             elif kind=='jsSymbolWellKnown': t=Type('dynamic');expr='@heap.js_symbol_well_known('+text(op['name'])+')'
             elif kind=='jsSymbolIterator': t=Type('dynamic');expr='@heap.js_symbol_iterator'

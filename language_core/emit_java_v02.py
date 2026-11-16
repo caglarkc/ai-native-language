@@ -290,6 +290,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
                 callback='(_receiver,_args) -> _f'+op['callee']+'('+args+')' if global_manifest is None else '(_receiver,_args) -> { _heap.requireCallbackGraph('+java_string(graph_id)+'); return _f'+op['callee']+'('+args+'); }'
                 t=Type('dynamic');typ='Dynamic';expression='_heap.'+('jsFunctionNewReceiver' if kind=='jsFunctionNewReceiver' else 'jsFunctionNew')+'('+str(op['arity'])+', '+callback+', '+str(len(names))+(', '+java_string(op['thisMode']) if kind=='jsFunctionNewReceiver' else '')+')'
             elif kind=='jsSymbolNew': t=Type('dynamic');typ='Dynamic';expression='_heap.jsSymbolNew('+v(op['description'])+')'
+            elif kind=='jsGlobalObject': t=Type('jsobject');typ='JSObj';expression='(JSObj)_heap.jsRealmGlobalThis().value'
             elif kind=='jsPrimitivePrototype': t=Type('jsobject');typ='JSObj';expression='_heap.jsPrimitivePrototype('+java_string(op['category'])+')'
             elif kind=='jsSymbolWellKnown': t=Type('dynamic');typ='Dynamic';expression='_heap.jsSymbolWellKnown('+java_string(op['name'])+')'
             elif kind=='jsSymbolIterator': t=Type('dynamic');typ='Dynamic';expression='_heap.jsSymbolIterator()'

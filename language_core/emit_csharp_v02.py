@@ -249,6 +249,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 args=', '.join(['_heap','_receiver']+['_args['+str(i)+']' for i in range(op['arity'])]+names)
                 t=Type('dynamic');expression='_heap.'+('JSFunctionNewReceiver' if kind=='jsFunctionNewReceiver' else 'JSFunctionNew')+'('+str(op['arity'])+', (_receiver,_args) => { '+check+'return _f'+op['callee']+'('+args+'); }, '+str(len(names))+(', '+string_literal(op['thisMode']) if kind=='jsFunctionNewReceiver' else '')+')'
             elif kind=='jsSymbolNew': t=Type('dynamic');expression='_heap.JSSymbolNew('+v(op['description'])+')'
+            elif kind=='jsGlobalObject': t=Type('jsobject');expression='(JSObj)_heap.JSRealmGlobalThis().Value'
             elif kind=='jsPrimitivePrototype': t=Type('jsobject');expression='_heap.JSPrimitivePrototype('+string_literal(op['category'])+')'
             elif kind=='jsSymbolWellKnown': t=Type('dynamic');expression='_heap.JSSymbolWellKnown('+string_literal(op['name'])+')'
             elif kind=='jsSymbolIterator': t=Type('dynamic');expression='_heap.JSSymbolIterator()'

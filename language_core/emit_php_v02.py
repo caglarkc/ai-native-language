@@ -102,6 +102,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 callback='function($_receiver,$_args) use ('+', '.join(used)+') { '+callback_check+'return _f'+op['callee']+'('+args+'); }'
                 t=Type('dynamic');expr='$_heap->jsFunctionNew('+str(op['arity'])+', '+callback+', '+str(len(captures))+(', '+text(op['thisMode']) if k=='jsFunctionNewReceiver' else '')+')'
             elif k=='jsSymbolNew': t=Type('dynamic');expr='$_heap->jsSymbolNew('+v(op['description'])+')'
+            elif k=='jsGlobalObject': t=Type('jsobject');expr='$_heap->jsRealmGlobalThis()->value()'
             elif k=='jsPrimitivePrototype': t=Type('jsobject');expr='$_heap->jsPrimitivePrototype('+text(op['category'])+')'
             elif k=='jsSymbolWellKnown': t=Type('dynamic');expr='$_heap->jsSymbolWellKnown('+text(op['name'])+')'
             elif k=='jsSymbolIterator': t=Type('dynamic');expr='$_heap->jsSymbolIterator()'

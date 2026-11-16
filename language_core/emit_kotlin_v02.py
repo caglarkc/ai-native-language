@@ -236,6 +236,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 args=', '.join(['_heap','_receiver']+['_args['+str(i)+']' for i in range(op['arity'])]+names)
                 t=Type('dynamic');expression='_heap.'+('jsFunctionNewReceiver' if kind=='jsFunctionNewReceiver' else 'jsFunctionNew')+'('+str(op['arity'])+', { _receiver:'+('Dynamic' if kind=='jsFunctionNewReceiver' else 'JSObj')+', _args:List<Dynamic> -> '+check+'_f'+op['callee']+'('+args+') }, '+str(len(names))+(', '+text(op['thisMode']) if kind=='jsFunctionNewReceiver' else '')+')'
             elif kind=='jsSymbolNew': t=Type('dynamic');expression='_heap.jsSymbolNew('+v(op['description'])+')'
+            elif kind=='jsGlobalObject': t=Type('jsobject');expression='_heap.jsRealmGlobalThis().value as JSObj'
             elif kind=='jsPrimitivePrototype': t=Type('jsobject');expression='_heap.jsPrimitivePrototype('+text(op['category'])+')'
             elif kind=='jsSymbolWellKnown': t=Type('dynamic');expression='_heap.jsSymbolWellKnown('+text(op['name'])+')'
             elif kind=='jsSymbolIterator': t=Type('dynamic');expression='_heap.jsSymbolIterator()'
