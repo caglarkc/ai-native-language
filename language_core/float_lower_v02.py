@@ -262,3 +262,27 @@ def f64_to_unsigned_checked(region, ident, value, bits, *, invalid_body):
     invalid=ident();region.extend([{'op':'not','id':invalid,'value':valid},{'op':'if','condition':invalid,'then':invalid_body,'else':[]}])
     result,_,_=f64_to_bigint_finite(region,ident,value)
     return result
+
+
+def f64_to_java_integer(region, ident, value, kind):
+    """Java narrowing: NaN -> 0, saturate infinities/range, else truncate."""
+    if kind not in ('i32','i64'): raise ValueError('Java integer kind')
+    width=32 if kind=='i32' else 64
+    import struct
+    fmax,fmin,high,low,self_eq,nan,zero,maximum,minimum=(ident() for _ in range(9))
+    region.extend([
+        {'op':'f64','id':fmax,'bits':struct.pack('>d',float(1 << (width-1))).hex()},
+        {'op':'f64','id':fmin,'bits':struct.pack('>d',-float(1 << (width-1))).hex()},
+        {'op':'f64Ge','id':high,'left':value,'right':fmax},
+        {'op':'f64Le','id':low,'left':value,'right':fmin},
+        {'op':'f64Eq','id':self_eq,'left':value,'right':value},
+        {'op':'not','id':nan,'value':self_eq},
+        {'op':'const','id':zero,'type':{'kind':kind},'value':'0'},
+        {'op':'const','id':maximum,'type':{'kind':kind},'value':str((1 << (width-1))-1)},
+        {'op':'const','id':minimum,'type':{'kind':kind},'value':str(-(1 << (width-1)))},
+    ])
+    finite=[];lower=f64_to_i32_checked if kind=='i32' else f64_to_i64_checked
+    truncated=lower(finite,ident,value,invalid_body=[{'op':'throw','type':'java.InvalidFloatConversion'}])
+    non_high=[];non_high_value=_choose(non_high,ident,low,minimum,truncated,kind,no_body=finite)
+    non_nan=[];non_nan_value=_choose(non_nan,ident,high,maximum,non_high_value,kind,no_body=non_high)
+    return _choose(region,ident,nan,zero,non_nan_value,kind,no_body=non_nan)

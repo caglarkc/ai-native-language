@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from .codec import fail
-from .float_lower_v02 import i64_to_f64
+from .float_lower_v02 import i64_to_f64, f64_to_java_integer
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -269,6 +269,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             value,t=expression(x['value'],region,scope,depth+1)
             if t!=typ: fail('INVALID_PROGRAM','Java bitwise type')
             return bit_not(region,ident,value,t),t
+        if kind=='floatToInteger':
+            value,t=expression(x['value'],region,scope,depth+1)
+            if t!='f64' or typ not in ('i32','i64'): fail('INVALID_PROGRAM','Java floating narrowing')
+            return f64_to_java_integer(region,ident,value,typ),typ
         if kind=='floatUnary':
             value,t=expression(x['value'],region,scope,depth+1)
             if t!='f64' or typ!='f64': fail('INVALID_PROGRAM','Java floating unary')
