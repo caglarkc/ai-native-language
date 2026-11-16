@@ -1048,6 +1048,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
                 lines.insert(i,declarations)
                 break
     for i,line in enumerate(lines):
+        if 'static JSObj *_js_to_object(Context *c,Dynamic *v) {' in line:
+            line=line.replace('p->non_enumerable=true; p->value=', 'p->non_enumerable=true; p->descriptor=true; p->writable=false; p->configurable=false; p->value=',1)
+            line=line.replace('p=_js_property(c,o,&kt); p->value=', 'p=_js_property(c,o,&kt); p->descriptor=true; p->writable=false; p->configurable=false; p->value=',1)
         if 'static bool _js_object_set_receiver(Context *c,JSObj *o,const Text *key,Dynamic *value,Dynamic *receiver) {' in line:
             line=line.replace('if(!_js_check(c,o) || !key || !value) return false;', 'if(!_js_check(c,o) || !key || !value || !_js_guard_object_static(c,o,key)) return false;',1)
             line=line.replace('JSObj *target=receiver->value.data.j;', 'JSObj *target=receiver->value.data.j; if(!_js_guard_object_static(c,target,key)) return false;',1)
@@ -1085,7 +1088,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             line=line.replace(marker,setup+marker,1)
         if 'static Dynamic *_js_call_builtin(Context *c,Dynamic *fn' in line:
             marker='if(strcmp(name,"global.Reflect.apply")==0)'
-            setup='if(strcmp(name,"global.Object.defineProperty")==0) { Dynamic *method=_js_intrinsic_callable(c,"Reflect.defineProperty"); Dynamic *missing=_dynamic_box(c,'+c_string(repr(Type('jsundefined')))+',_zero()); if(c->error) return NULL; Dynamic *result=_js_call_builtin(c,method,missing,args,count); if(c->error) return NULL; if(!result->value.data.b) { c->error="javascript.TypeError"; return NULL; } return arg; } if(strcmp(name,"global.Object.getOwnPropertyDescriptor")==0) { int kind=_js_kind(c,arg); if(c->error) return NULL; if(kind==1 || kind==2) { c->error="javascript.TypeError";return NULL; } if(kind!=3 && kind!=8) { c->error="UNSUPPORTED_FEATURE: Object.getOwnPropertyDescriptor primitive target";return NULL; } Dynamic *method=_js_intrinsic_callable(c,"Reflect.getOwnPropertyDescriptor"); Dynamic *missing=_dynamic_box(c,'+c_string(repr(Type('jsundefined')))+',_zero()); if(c->error) return NULL; return _js_call_builtin(c,method,missing,args,count); } '
+            setup='if(strcmp(name,"global.Object.defineProperty")==0) { Dynamic *method=_js_intrinsic_callable(c,"Reflect.defineProperty"); Dynamic *missing=_dynamic_box(c,'+c_string(repr(Type('jsundefined')))+',_zero()); if(c->error) return NULL; Dynamic *result=_js_call_builtin(c,method,missing,args,count); if(c->error) return NULL; if(!result->value.data.b) { c->error="javascript.TypeError"; return NULL; } return arg; } if(strcmp(name,"global.Object.getOwnPropertyDescriptor")==0) { int kind=_js_kind(c,arg); if(c->error) return NULL; if(kind==1 || kind==2) { c->error="javascript.TypeError";return NULL; } Dynamic **passed=args; if(kind!=3 && kind!=8) { JSObj *boxed=_js_to_object(c,arg); if(c->error) return NULL; if(count>SIZE_MAX/sizeof(Dynamic*)) { c->error="RESOURCE_LIMIT"; return NULL; } passed=(Dynamic**)_alloc(c,count*sizeof(Dynamic*)); if(c->error) return NULL; memcpy(passed,args,count*sizeof(Dynamic*)); passed[0]=_dynamic_box(c,'+c_string(repr(Type('jsobject')))+',_value_j(boxed)); } Dynamic *method=_js_intrinsic_callable(c,"Reflect.getOwnPropertyDescriptor"); Dynamic *missing=_dynamic_box(c,'+c_string(repr(Type('jsundefined')))+',_zero()); if(c->error) return NULL; return _js_call_builtin(c,method,missing,passed,count); } '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
     for i,line in enumerate(lines):
