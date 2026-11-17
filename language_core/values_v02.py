@@ -12,7 +12,7 @@ from collections import deque
 import threading
 import math
 import re
-from .codec import fail
+from .codec import CoreError, fail
 from .javascript_date_v02 import locked_date_iso_millis, extended_date_iso_millis, utc_set_timestamp, utc_components_timestamp, UTC_SETTERS
 from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_KEYS
 from .javascript_array_v02 import array_index, length_after_index_definition, plan_length_shrink
@@ -2936,7 +2936,14 @@ class Heap:
         return self._js_date_prototype
     def js_date_parse_extended(self, value):
         if not isinstance(value,Text): fail('INVALID_PROGRAM','Date ISO text')
-        return Float64.from_float(float(extended_date_iso_millis(''.join(map(chr,value.units)),local_to_utc=self._js_timezone_adapter)))
+        text=''.join(map(chr,value.units))
+        try: return Float64.from_float(float(extended_date_iso_millis(text,local_to_utc=self._js_timezone_adapter)))
+        except CoreError as error:
+            # Only UTC/explicit-offset forms avoid invoking a host timezone
+            # adapter. Preserve all host errors and unsupported text forms.
+            if error.code=='UNSUPPORTED_FEATURE' and str(error)=='Date ISO TimeClip' and ('T' not in text or text.endswith('Z') or re.search(r'[+-][0-9]{2}:[0-9]{2}$',text)):
+                return Float64(0x7ff8000000000000)
+            raise
     def js_date_parse_iso(self, value):
         if not isinstance(value,Text): fail('INVALID_PROGRAM','Date ISO text')
         return Float64.from_float(float(locked_date_iso_millis(''.join(map(chr,value.units)))))
