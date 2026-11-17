@@ -2187,6 +2187,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                                     else: supported=False
                                                                 elif class_part.get('type') in ('ArrowFunctionExpression','FunctionExpression') and group_index in (0,1):
                                                                     class_part['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(class_part));continue
+                                                                elif class_part.get('type') in ('AssignmentExpression','UpdateExpression') and group_index in (0,1): pass
                                                                 elif class_part.get('type') in ('AssignmentExpression','UpdateExpression','ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): supported=False;break
                                                                 pending_eager.extend(class_part.values())
                                                         if (suspend_heritage or suspend_computed) and len(computed)>64: supported=False
@@ -2327,7 +2328,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             if kind in ('AwaitExpression','YieldExpression'):
                                                 if not safe_update_value(node.get('argument'),level+1): return False
                                                 node['_lexicalSuspendedOperand']=True;node['_lexicalRecursiveSuspension']=True;return True
-                                            if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%','**','===','!==','<','<=','>','>='):
+                                            if kind=='UnaryExpression' and node.get('operator') in ('!','+','-','~','typeof','void'): children=(node.get('argument'),)
+                                            elif kind=='SequenceExpression':
+                                                children=tuple(node.get('expressions',[]))
+                                                if not children or len(children)>64: return False
+                                            elif kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%','**','===','!==','<','<=','>','>='):
                                                 children=(node.get('left'),node.get('right'))
                                             elif kind=='LogicalExpression' and node.get('operator') in ('&&','||','??'):
                                                 children=(node.get('left'),node.get('right'))
@@ -3115,6 +3120,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 if mode=='heritage': synthetic['superClass']=identifier
                                                 else: synthetic['body']['body'][element_index]['key']=identifier
                                                 prefix.extend(class_step(index+1,inner,value_active+((key,'dynamic'),)));return prefix
+                                            source=copy.deepcopy(source)
+                                            def mark_tdz_paths(part):
+                                                if isinstance(part,list): return any([mark_tdz_paths(child) for child in part])
+                                                if not isinstance(part,dict) or part.get('_lexicalInitializerClosure') or part.get('_lexicalInitializerClass'): return False
+                                                kind=part.get('type')
+                                                if kind=='Identifier': return part.get('name') in uninitialized and part.get('name') not in eager_bindings
+                                                children=[part.get('object')] if kind=='MemberExpression' and not part.get('computed') else [part.get('value')] if kind=='Property' and not part.get('computed') and not part.get('shorthand') else list(part.values());found=any([mark_tdz_paths(child) for child in children])
+                                                if found and kind in ('UnaryExpression','SequenceExpression','BinaryExpression','LogicalExpression','ConditionalExpression','CallExpression','MemberExpression','AwaitExpression','YieldExpression','AssignmentExpression','UpdateExpression','ArrayExpression','ObjectExpression','ChainExpression'): part['_lexicalRecursiveSuspension']=True
+                                                return found
+                                            mark_tdz_paths(source)
                                             return evaluate(source,scope,active,after_source,level+1,chain_exit,eager_tdz,eager_bindings)
                                         class_prefix.extend(class_step(0,eager_scope,eager_active));return class_prefix
                                     if kind=='ChainExpression': return evaluate(current['expression'],sc,extras,continuation,level+1,continuation,class_tdz,class_bindings)
@@ -3203,7 +3218,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             apply=evaluate(current['right'],dict(scope),active,write,level+1,chain_exit,class_tdz,class_bindings);skip=continuation(old,dict(scope),active);yes,no=(apply,skip) if operator in ('&&=','??=') else (skip,apply);ops.append({'op':'if','condition':condition,'then':yes,'else':no});return ops
                                         target=current['left'] if kind=='AssignmentExpression' else current['argument']
                                         if target.get('type')=='Identifier':
-                                            name=target['name'];key=name if name in loop_names else lexical_alias.get(name,name);binding=sc.get(key)
+                                            name=target['name']
+                                            if name in class_bindings:
+                                                if kind=='AssignmentExpression' and current.get('operator')=='=': return evaluate(current['right'],sc,extras,lambda value,scope,active:lexical_tdz(scope),level+1,chain_exit,class_tdz,class_bindings)
+                                                return lexical_tdz(sc)
+                                            key=name if name in loop_names else lexical_alias.get(name,name);binding=sc.get(key)
                                             if binding is None or binding[1] not in ('cell:dynamic','cell:tdz-let') or key not in loop_names and key not in lexical_alias.values() and not body_mutable.get(key,False): fail('UNSUPPORTED_FEATURE','JavaScript lexical mutation binding')
                                             if kind=='AssignmentExpression':
                                                 def write_identifier(value,scope,active):
@@ -3307,6 +3326,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         def after_callee(function,scope,active):
                                             undefined=ident();ops=[{'op':'jsUndefined','id':undefined}];ops.extend(arguments(function,undefined,scope,active));return ops
                                         return evaluate(callee,sc,extras,after_callee,level+1,chain_exit,class_tdz,class_bindings)
+                                    if kind=='UnaryExpression':
+                                        def after_unary(value,scope,active):
+                                            key='@async-lexical-unary:'+ident();local=dict(scope);local[key]=(value,'dynamic');operation={'type':'UnaryExpression','operator':current['operator'],'prefix':True,'argument':{'type':'Identifier','name':key}};ops=[];result=lexical_dynamic(operation,local,ops,None);ops.extend(continuation(result,scope,active));return ops
+                                        return evaluate(current['argument'],sc,extras,after_unary,level+1,chain_exit,class_tdz,class_bindings)
+                                    if kind=='SequenceExpression':
+                                        sequence=current['expressions']
+                                        def sequence_step(index,scope,active):
+                                            if index==len(sequence)-1: return evaluate(sequence[index],scope,active,continuation,level+1,chain_exit,class_tdz,class_bindings)
+                                            return evaluate(sequence[index],scope,active,lambda value,inner,carried:sequence_step(index+1,inner,carried),level+1,chain_exit,class_tdz,class_bindings)
+                                        return sequence_step(0,sc,extras)
                                     if kind=='BinaryExpression':
                                         def after_left(left,scope,active):
                                             key='@async-lexical-expression:'+ident();local=dict(scope);local[key]=(left,'dynamic');captured=active+((key,'dynamic'),)
