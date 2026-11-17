@@ -2157,9 +2157,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if part.get('type')=='ForStatement' and isinstance(part.get('init'),dict) and part['init'].get('type')=='VariableDeclaration':
                                             declaration=part['init'].get('declarations',[]);inner=part.get('body',{});steps=inner.get('body',[]) if inner.get('type')=='BlockStatement' else [inner]
                                             for decl in declaration:
-                                                initializer=decl.get('init');candidate=initializer.get('callee') if isinstance(initializer,dict) and initializer.get('type')=='CallExpression' else initializer
-                                                if isinstance(candidate,dict) and candidate.get('type') in ('ArrowFunctionExpression','FunctionExpression') and not candidate.get('generator'):
-                                                    candidate['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(candidate))
+                                                initializer=decl.get('init');pending=[initializer]
+                                                while pending:
+                                                    candidate=pending.pop()
+                                                    if isinstance(candidate,list): pending.extend(candidate);continue
+                                                    if not isinstance(candidate,dict): continue
+                                                    if candidate.get('type') in ('ArrowFunctionExpression','FunctionExpression'):
+                                                        candidate['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(candidate));continue
+                                                    if candidate.get('type') in ('FunctionDeclaration','ClassDeclaration','ClassExpression'): continue
+                                                    pending.extend(candidate.values())
                                             if declaration and all(decl.get('id',{}).get('type')=='Identifier' for decl in declaration) and steps:
                                                 loop_names={decl['id']['name'] for decl in declaration};search=list(steps)
                                                 def closure_number(node):
@@ -2275,6 +2281,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 part=pending.pop()
                                                 if isinstance(part,list): pending.extend(part);continue
                                                 if not isinstance(part,dict): continue
+                                                if part.get('_lexicalInitializerClosure'): continue
                                                 if part.get('type') in ('AwaitExpression','YieldExpression','AssignmentExpression','UpdateExpression','FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): return False
                                                 pending.extend(part.values())
                                             return True
@@ -2386,9 +2393,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if lexical['kind']=='let' and (not update_parts and not dynamic_lexical or any(not isinstance(part,dict) or not (part.get('type')=='UpdateExpression' and part.get('operator') in ('++','--') and part.get('argument',{}).get('name') in loop_names or part.get('type')=='AssignmentExpression' and part.get('operator')=='=' and part.get('left',{}).get('name') in loop_names and (safe_update_value(part.get('right')) if dynamic_lexical else numeric_expr(part.get('right')))) for part in update_parts)): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical update')
                                         if lexical['kind']=='const' and update_parts: fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await const update')
                                         def initializer_has_closure(initializer):
-                                            if not isinstance(initializer,dict): return False
-                                            if initializer.get('_lexicalInitializerClosure'): return True
-                                            return initializer.get('type')=='CallExpression' and isinstance(initializer.get('callee'),dict) and initializer['callee'].get('_lexicalInitializerClosure',False)
+                                            pending=[initializer]
+                                            while pending:
+                                                part=pending.pop()
+                                                if isinstance(part,list): pending.extend(part);continue
+                                                if not isinstance(part,dict): continue
+                                                if part.get('_lexicalInitializerClosure'): return True
+                                                pending.extend(part.values())
+                                            return False
                                         item['_asyncForAwaitLexical']={'names':loop_names,'kind':lexical['kind'],'dynamic':dynamic_lexical,'initializerClosure':any(initializer_has_closure(decl.get('init')) for decl in decls)}
                                     elif item_kind=='ForStatement' and item.get('init') is not None and (item['init'].get('type')!='AssignmentExpression' or item['init'].get('operator')!='=' or item['init'].get('left',{}).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for initializer')
                                     update=item.get('update') if item_kind=='ForStatement' else None
@@ -3020,6 +3032,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             part=pending.pop()
                                             if isinstance(part,list): pending.extend(part);continue
                                             if not isinstance(part,dict): continue
+                                            if part.get('_lexicalInitializerClosure'): continue
                                             if part.get('type')=='Identifier' and part.get('name') in uninitialized: tdz=True;break
                                             if part.get('type')=='MemberExpression' and not part.get('computed'): pending.append(part.get('object'));continue
                                             if part.get('type')=='Property' and not part.get('computed') and not part.get('shorthand'): pending.append(part.get('value'));continue
@@ -4202,7 +4215,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     value,value_kind=expression(argument,region,active_scope,depth+1);value=dynamic_value(value,value_kind,region)
                                 if target is not None and target[0]=='assign' and not binding[1].startswith('cell:') and binding[1]!='dynamic': active_scope[name]=(dynamic_value(binding[0],binding[1],region),'dynamic')
                                 entries=sorted(active_scope.items())
-                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name not in default_live_param_names for name,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator live scope')
+                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name not in default_live_param_names and not node.get('_lexicalInitializerClosure') for name,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator live scope')
                                 continuation,resumed,resume_kind=(ident() for _ in range(3));params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':resume_kind,'type':{'kind':'i32'}}];captures=[];next_scope={}
                                 for name,(old,scope_kind) in entries:
                                     param=ident();params.append({'id':param,'type':descriptor(scope_kind)});captures.append(old);next_scope[name]=(param,scope_kind)
