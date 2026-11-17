@@ -2157,9 +2157,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if part.get('type')=='ForStatement' and isinstance(part.get('init'),dict) and part['init'].get('type')=='VariableDeclaration':
                                             declaration=part['init'].get('declarations',[]);inner=part.get('body',{});steps=inner.get('body',[]) if inner.get('type')=='BlockStatement' else [inner]
                                             for decl in declaration:
-                                                initializer=decl.get('init')
-                                                if isinstance(initializer,dict) and initializer.get('type')=='ArrowFunctionExpression' and not initializer.get('async') and not initializer.get('generator') and not initializer.get('params'):
-                                                    initializer['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(initializer))
+                                                initializer=decl.get('init');candidate=initializer.get('callee') if isinstance(initializer,dict) and initializer.get('type')=='CallExpression' else initializer
+                                                if isinstance(candidate,dict) and candidate.get('type') in ('ArrowFunctionExpression','FunctionExpression') and not candidate.get('generator'):
+                                                    candidate['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(candidate))
                                             if declaration and all(decl.get('id',{}).get('type')=='Identifier' for decl in declaration) and steps:
                                                 loop_names={decl['id']['name'] for decl in declaration};search=list(steps)
                                                 def closure_number(node):
@@ -2385,7 +2385,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         update_parts=update.get('expressions',[]) if isinstance(update,dict) and update.get('type')=='SequenceExpression' else [update] if update is not None else []
                                         if lexical['kind']=='let' and (not update_parts and not dynamic_lexical or any(not isinstance(part,dict) or not (part.get('type')=='UpdateExpression' and part.get('operator') in ('++','--') and part.get('argument',{}).get('name') in loop_names or part.get('type')=='AssignmentExpression' and part.get('operator')=='=' and part.get('left',{}).get('name') in loop_names and (safe_update_value(part.get('right')) if dynamic_lexical else numeric_expr(part.get('right')))) for part in update_parts)): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical update')
                                         if lexical['kind']=='const' and update_parts: fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await const update')
-                                        item['_asyncForAwaitLexical']={'names':loop_names,'kind':lexical['kind'],'dynamic':dynamic_lexical,'initializerClosure':any(decl.get('init',{}).get('_lexicalInitializerClosure') for decl in decls)}
+                                        def initializer_has_closure(initializer):
+                                            if not isinstance(initializer,dict): return False
+                                            if initializer.get('_lexicalInitializerClosure'): return True
+                                            return initializer.get('type')=='CallExpression' and isinstance(initializer.get('callee'),dict) and initializer['callee'].get('_lexicalInitializerClosure',False)
+                                        item['_asyncForAwaitLexical']={'names':loop_names,'kind':lexical['kind'],'dynamic':dynamic_lexical,'initializerClosure':any(initializer_has_closure(decl.get('init')) for decl in decls)}
                                     elif item_kind=='ForStatement' and item.get('init') is not None and (item['init'].get('type')!='AssignmentExpression' or item['init'].get('operator')!='=' or item['init'].get('left',{}).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for initializer')
                                     update=item.get('update') if item_kind=='ForStatement' else None
                                     if lexical is None and update is not None and not (update.get('type')=='UpdateExpression' and update.get('operator') in ('++','--') and update.get('argument',{}).get('type')=='Identifier' or update.get('type')=='AssignmentExpression' and update.get('operator')=='=' and update.get('left',{}).get('type')=='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for update')
