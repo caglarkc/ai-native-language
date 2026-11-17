@@ -2264,6 +2264,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     if labelled.get('type') not in ('WhileStatement','ForStatement') or local_labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical nested label')
                                                     labelled['_asyncLexicalLabels']=labels;inspect_lexical_steps([labelled],level,catch_names,tuple(labels))
                                                 elif kind in ('WhileStatement','ForStatement'):
+                                                    if kind=='ForStatement' and isinstance(step.get('init'),dict) and step['init'].get('type')=='VariableDeclaration':
+                                                        if local_labels or catch_names: fail('UNSUPPORTED_FEATURE','JavaScript async generator nested lexical context')
+                                                        inspect_async_generator([step],True,True,False,in_for_await,for_await_name,for_await_labels);yield_count[0]+=1;continue
                                                     if kind=='ForStatement':
                                                         for part in (step.get('init'),step.get('update')):
                                                             if part is None: continue
@@ -2913,6 +2916,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     while labelled.get('type')=='LabeledStatement': labelled=labelled['body']
                                     if labelled.get('_asyncLexicalLabels') is None: fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical label')
                                     return lexical_while(labelled,items[1:],mapped,context)
+                                if kind=='ForStatement' and item.get('_asyncForAwaitLexical') is not None:
+                                    if context is not None and context.get('aliases'): fail('UNSUPPORTED_FEATURE','JavaScript async generator nested lexical catch context')
+                                    keys=list(mapped);nested_bridge={'names':keys};extras=() if context is None else context['extras']
+                                    if len(keys)>64: fail('RESOURCE_LIMIT','JavaScript async generator nested lexical captures')
+                                    for transfer_kind in ('normal','return','throw'):
+                                        callback=ident();params=[];inner={}
+                                        for key in keys:
+                                            param=ident();binding_kind=mapped[key][1];params.append({'id':param,'type':descriptor(binding_kind)});inner[key]=(param,binding_kind)
+                                        value=None
+                                        if transfer_kind!='normal': value=ident();params.append({'id':value,'type':{'kind':'dynamic'}})
+                                        callback_body=lexical_steps(items[1:],inner,context) if transfer_kind=='normal' else lexical_route(context,transfer_kind,inner,value)
+                                        definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});nested_bridge[transfer_kind]=callback
+                                    return body_lexical_for(item,[],dict(mapped),nested_bridge,lexical_alias)
                                 if kind in ('WhileStatement','ForStatement'): return lexical_while(item,items[1:],mapped,context)
                                 if kind=='TryStatement': return lexical_try(item,items[1:],mapped,context)
                                 if kind in ('BreakStatement','ContinueStatement'):
