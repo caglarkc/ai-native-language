@@ -1003,8 +1003,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         pending.extend(part.values())
                     elif isinstance(part,list): pending.extend(part)
             old_private={}
-            for computed_name,key_node in computed_keys:
-                value,kind=expression(key_node,region,class_scope,depth+1);value=dynamic_value(value,kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':value});class_scope[computed_name]=(key,'dynamic');old_private[computed_name]=mutable.get(computed_name);mutable[computed_name]=False
             for private_key in sorted(private_names):
                 prepared_private=node.get('_preparedPrivate',{}).get(private_key)
                 if prepared_private is not None:
@@ -1013,6 +1011,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     token=binding[0]
                 else: token=ident();region.append({'op':'jsPrivateName','id':token})
                 class_scope[private_key]=(token,'jsprivate');old_private[private_key]=mutable.get(private_key);mutable[private_key]=False
+            for computed_name,key_node in computed_keys:
+                value,kind=expression(key_node,region,class_scope,depth+1);value=dynamic_value(value,kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':value});class_scope[computed_name]=(key,'dynamic');old_private[computed_name]=mutable.get(computed_name);mutable[computed_name]=False
             private_specs={}
             for private_key,entry in private_methods.items():
                 spec={'_privateKind':entry['kind']}
