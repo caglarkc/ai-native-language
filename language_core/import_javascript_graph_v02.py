@@ -75,6 +75,12 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 except (OverflowError,ValueError): fail('UNSUPPORTED_FEATURE','JavaScript initializer number')
                 if not math.isfinite(value): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite initializer')
                 return value
+        if kind=='UnaryExpression' and node.get('operator') in ('+','-'):
+            operand=static_value(node['argument'],path,depth+1)
+            if type(operand) not in (int,float): fail('UNSUPPORTED_FEATURE','JavaScript initializer numeric operand')
+            value=float(operand);value=value if node['operator']=='+' else -value
+            if number_profile=='i32' and value.is_integer() and -(1<<31)<=value<(1<<31) and (value!=0 or math.copysign(1,value)>0): return int(value)
+            return value
         if kind=='UnaryExpression' and node.get('operator')=='!':
             value=static_value(node['argument'],path,depth+1)
             if type(value) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
