@@ -2936,12 +2936,18 @@ class Heap:
         return self._js_date_prototype
     def js_date_parse_extended(self, value):
         if not isinstance(value,Text): fail('INVALID_PROGRAM','Date ISO text')
-        text=''.join(map(chr,value.units))
-        try: return Float64.from_float(float(extended_date_iso_millis(text,local_to_utc=self._js_timezone_adapter)))
+        text=''.join(map(chr,value.units));adapter=self._js_timezone_adapter
+        class AdapterError(Exception):
+            def __init__(self,error): self.error=error
+        def checked_adapter(timestamp):
+            try: return adapter(timestamp)
+            except Exception as error: raise AdapterError(error) from error
+        try: return Float64.from_float(float(extended_date_iso_millis(text,local_to_utc=checked_adapter if adapter is not None else None)))
+        except AdapterError as error: raise error.error
         except CoreError as error:
-            # Only UTC/explicit-offset forms avoid invoking a host timezone
-            # adapter. Preserve all host errors and unsupported text forms.
-            if error.code=='UNSUPPORTED_FEATURE' and str(error)=='Date ISO TimeClip' and ('T' not in text or text.endswith('Z') or re.search(r'[+-][0-9]{2}:[0-9]{2}$',text)):
+            # These failures are only emitted after the deterministic ISO
+            # grammar matched; all unknown formats and host failures stay out.
+            if error.code=='UNSUPPORTED_FEATURE' and str(error) in ('Date ISO range','Date ISO offset','Date ISO TimeClip'):
                 return Float64(0x7ff8000000000000)
             raise
     def js_date_parse_iso(self, value):
