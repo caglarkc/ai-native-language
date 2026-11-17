@@ -2108,7 +2108,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if declaration.get('id',{}).get('type')=='Identifier': target=('declaration',statement);candidate=declaration.get('init')
                         if isinstance(candidate,dict) and candidate.get('type')=='YieldExpression': return candidate,target
                         return None,None
-                    def inspect_generator(statements,in_branch=False):
+                    generator_loop_names=set()
+                    def inspect_generator(statements,in_branch=False,in_loop=False):
                         for statement in statements:
                             kind=statement.get('type');candidate,target=generator_yield_form(statement)
                             if candidate is not None:
@@ -2117,9 +2118,28 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 accepted_yields.add(id(candidate))
                             elif kind=='IfStatement':
                                 for arm in (statement.get('consequent'),statement.get('alternate')):
-                                    if arm is not None: inspect_generator(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True)
+                                    if arm is not None: inspect_generator(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True,in_loop)
+                            elif kind in ('WhileStatement','ForStatement'):
+                                if in_loop: fail('UNSUPPORTED_FEATURE','nested JavaScript generator loop')
+                                if kind=='ForStatement':
+                                    init=statement.get('init');update=statement.get('update')
+                                    if init is not None and (init.get('type')!='AssignmentExpression' or init.get('left',{}).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript generator for initializer')
+                                    if update is not None and (update.get('type') not in ('AssignmentExpression','UpdateExpression') or (update.get('left') if update.get('type')=='AssignmentExpression' else update.get('argument',{})).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript generator for update')
+                                pending_loop=[statement.get('body'),statement.get('update')]
+                                while pending_loop:
+                                    part=pending_loop.pop()
+                                    if isinstance(part,list): pending_loop.extend(part);continue
+                                    if not isinstance(part,dict): continue
+                                    if part.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): continue
+                                    target=part.get('left') if part.get('type')=='AssignmentExpression' else part.get('argument') if part.get('type')=='UpdateExpression' else None
+                                    if isinstance(target,dict) and target.get('type')=='Identifier': generator_loop_names.add(target['name'])
+                                    pending_loop.extend(part.values())
+                                loop_body=statement.get('body',{});inspect_generator(loop_body.get('body',[]) if loop_body.get('type')=='BlockStatement' else [loop_body],True,True)
+                            elif kind in ('BreakStatement','ContinueStatement'):
+                                if not in_loop or statement.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript generator loop transfer')
                             elif kind not in ('VariableDeclaration','ExpressionStatement','ReturnStatement','ThrowStatement','EmptyStatement') or in_branch and kind=='VariableDeclaration': fail('UNSUPPORTED_FEATURE','JavaScript generator control flow')
                     inspect_generator(gen_items)
+                    captured_mutables.update(generator_loop_names)
                     pending=[gen_items]
                     while pending:
                         part=pending.pop()
@@ -2131,16 +2151,43 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if len(accepted_yields)>64: fail('RESOURCE_LIMIT','JavaScript generator yield count')
                     allowed_decls={id(item) for item in gen_items if item.get('type')=='VariableDeclaration'}
                     generator_expansion=[0]
-                    def lower_generator_sequence(sequence,active_scope,active_mutable):
+                    def generator_loop_transfer(scope_now,mutable_now,context,again):
+                        region=[]
+                        if again and context['update'] is not None: region.extend(statements([{'type':'ExpressionStatement','expression':context['update']}],scope_now,mutable_now,depth+1))
+                        args=[]
+                        for name,expected in zip(context['names'],context['kinds']):
+                            binding=scope_now.get(name)
+                            if binding is None or binding[1]!=expected: fail('UNSUPPORTED_FEATURE','JavaScript generator loop state type')
+                            args.append(binding[0])
+                        region.append({'op':'jsGeneratorContinue','callee':context['check'] if again else context['exit'],'args':args});return region
+                    def lower_generator_sequence(sequence,active_scope,active_mutable,loop_context=None):
                         generator_expansion[0]+=1
                         if generator_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript generator control expansion')
                         region=[]
                         for index,statement in enumerate(sequence):
                             kind=statement.get('type');candidate,target=generator_yield_form(statement)
+                            if kind in ('BreakStatement','ContinueStatement'):
+                                if loop_context is None: fail('UNSUPPORTED_FEATURE','JavaScript generator loop transfer')
+                                region.extend(generator_loop_transfer(active_scope,active_mutable,loop_context,kind=='ContinueStatement'));return region
+                            if kind in ('WhileStatement','ForStatement'):
+                                if loop_context is not None: fail('UNSUPPORTED_FEATURE','nested JavaScript generator loop')
+                                if kind=='ForStatement' and statement.get('init') is not None: region.extend(statements([{'type':'ExpressionStatement','expression':statement['init']}],active_scope,active_mutable,depth+1))
+                                entries=sorted(active_scope.items())
+                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator loop live scope')
+                                names=[name for name,_ in entries];kinds=[binding[1] for _,binding in entries];initial=[binding[0] for _,binding in entries];check_id,exit_id=(ident() for _ in range(2))
+                                def loop_params():
+                                    params=[];inner={}
+                                    for name,scope_kind in zip(names,kinds):
+                                        param=ident();params.append({'id':param,'type':descriptor(scope_kind)});inner[name]=(param,scope_kind)
+                                    return params,inner
+                                exit_params,exit_scope=loop_params();exit_body=lower_generator_sequence(sequence[index+1:],exit_scope,dict(active_mutable));definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
+                                check_params,check_scope=loop_params();check_body=[];condition_node=statement.get('test') or {'type':'Literal','value':True};condition,condition_kind=expression(condition_node,check_body,check_scope,depth+1);condition=truthy(condition,condition_kind,check_body)
+                                context={'names':names,'kinds':kinds,'check':check_id,'exit':exit_id,'update':statement.get('update') if kind=='ForStatement' else None};loop_body=statement.get('body',{});loop_items=loop_body.get('body',[]) if loop_body.get('type')=='BlockStatement' else [loop_body]
+                                yes=lower_generator_sequence(loop_items,dict(check_scope),dict(active_mutable),context);no=generator_loop_transfer(dict(check_scope),dict(active_mutable),context,False);check_body.append({'op':'if','condition':condition,'then':yes,'else':no});definitions.append({'op':'function','id':check_id,'params':check_params,'returns':{'kind':'dynamic'},'body':check_body});region.append({'op':'jsGeneratorContinue','callee':check_id,'args':initial});return region
                             if kind=='IfStatement':
                                 value,value_kind=expression(statement['test'],region,active_scope,depth+1);condition=truthy(value,value_kind,region);tail=sequence[index+1:]
                                 def arm(value): return [] if value is None else value.get('body',[]) if value.get('type')=='BlockStatement' else [value]
-                                yes=lower_generator_sequence(arm(statement.get('consequent'))+tail,dict(active_scope),dict(active_mutable));no=lower_generator_sequence(arm(statement.get('alternate'))+tail,dict(active_scope),dict(active_mutable));region.append({'op':'if','condition':condition,'then':yes,'else':no});return region
+                                yes=lower_generator_sequence(arm(statement.get('consequent'))+tail,dict(active_scope),dict(active_mutable),loop_context);no=lower_generator_sequence(arm(statement.get('alternate'))+tail,dict(active_scope),dict(active_mutable),loop_context);region.append({'op':'if','condition':condition,'then':yes,'else':no});return region
                             if candidate is not None:
                                 if target is not None and target[0]=='declaration' and target[1]['declarations'][0]['id']['name'] in active_scope: fail('UNSUPPORTED_FEATURE','JavaScript generator declaration shadow')
                                 if target is not None and target[0]=='assign':
@@ -2166,10 +2213,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if target[0]=='declaration': source=copy.deepcopy(target[1]);source['declarations'][0]['init']={'type':'Identifier','name':temp};allowed_decls.add(id(source))
                                         else: source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target[1],'right':{'type':'Identifier','name':temp}}}
                                         continued.extend(statements([source],next_scope,next_mutable,depth+1));next_scope.pop(temp,None);next_mutable.pop(temp,None)
-                                    continued.extend(lower_generator_sequence(sequence[index+1:],next_scope,next_mutable))
+                                    continued.extend(lower_generator_sequence(sequence[index+1:],next_scope,next_mutable,loop_context))
                                 definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});region.append({'op':'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
-                            region.extend(statements([statement],active_scope,active_mutable,depth+1))
+                            if kind=='VariableDeclaration' and len(statement.get('declarations',[]))==1 and statement['declarations'][0].get('id',{}).get('name') in generator_loop_names and statement['declarations'][0].get('init') is not None:
+                                source=copy.deepcopy(statement);init=source['declarations'][0]['init'];initial,initial_kind=expression(init,region,active_scope,depth+1)
+                                if initial_kind=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':initial});initial,initial_kind=converted,'f64'
+                                temp='@generator-initial:'+ident();active_scope[temp]=(initial,initial_kind);active_mutable[temp]=False;source['declarations'][0]['init']={'type':'Identifier','name':temp};allowed_decls.add(id(source));region.extend(statements([source],active_scope,active_mutable,depth+1));active_scope.pop(temp,None);active_mutable.pop(temp,None)
+                            else: region.extend(statements([statement],active_scope,active_mutable,depth+1))
                             if kind in ('ReturnStatement','ThrowStatement'): return region
+                        if loop_context is not None: region.extend(generator_loop_transfer(active_scope,active_mutable,loop_context,True));return region
                         undefined=ident();region.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}]);return region
                     body=lower_generator_sequence(gen_items,generator_scope,arrow_mutable)
                 elif items is None:

@@ -23,6 +23,10 @@ class VMThrow(Exception):
         self.type_name=type_name.type_name if self.exception_value is not None else type_name
         super().__init__(self.type_name)
 
+class JSGeneratorTransfer(Exception):
+    def __init__(self,callback,args):
+        self.callback=callback;self.args=args
+
 class JSGeneratorSuspension(Exception):
     def __init__(self,value,callback,captures):
         self.value=value;self.callback=callback;self.captures=captures
@@ -920,6 +924,10 @@ class Heap:
         self._js_value(value)
         raise JSGeneratorSuspension(value,callback,captures)
 
+    def js_generator_continue(self,callback,args):
+        if not self._js_generator_frames or self._js_active_function!=self._js_generator_frames[-1]: fail('UNSUPPORTED_FEATURE','JavaScript generator continuation outside active frame')
+        raise JSGeneratorTransfer(callback,args)
+
     def js_generator_resume(self,method,receiver,args):
         kind,raw=self._js_value(receiver)
         if kind!='jsobject' or 'generator_frame' not in self._js_object(raw): raise VMThrow('javascript.TypeError')
@@ -937,15 +945,17 @@ class Heap:
             return result(value if method=='return' else undefined,True)
         frame['state']='executing';previous=self._js_active_function;self._js_active_function=frame['active'];self._js_generator_frames.append(frame['active'])
         try:
-            try:
-                if state=='suspendedStart': output=frame['callback'](*frame['args'])
-                else: output=frame['callback'](value,{'next':0,'return':1,'throw':2}[method],*frame['captures'])
-                self._check(Type('dynamic'),output);frame['state']='completed';return result(output,True)
-            except JSGeneratorSuspension as suspension:
-                frame['state']='suspendedYield';frame['callback']=suspension.callback;frame['captures']=suspension.captures
-                return result(suspension.value,False)
-            except BaseException:
-                frame['state']='completed';raise
+            callback=(lambda:frame['callback'](*frame['args'])) if state=='suspendedStart' else (lambda:frame['callback'](value,{'next':0,'return':1,'throw':2}[method],*frame['captures']))
+            while True:
+                try:
+                    output=callback();self._check(Type('dynamic'),output);frame['state']='completed';return result(output,True)
+                except JSGeneratorTransfer as transfer:
+                    callback=lambda transfer=transfer:transfer.callback(*transfer.args)
+                except JSGeneratorSuspension as suspension:
+                    frame['state']='suspendedYield';frame['callback']=suspension.callback;frame['captures']=suspension.captures
+                    return result(suspension.value,False)
+                except BaseException:
+                    frame['state']='completed';raise
         finally: self._js_generator_frames.pop();self._js_active_function=previous
 
     def js_async_function_prototype(self):
