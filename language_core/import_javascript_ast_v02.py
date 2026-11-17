@@ -2297,6 +2297,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             elif kind=='LogicalExpression' and node.get('operator') in ('&&','||','??'):
                                                 children=(node.get('left'),node.get('right'))
                                             elif kind=='ConditionalExpression': children=(node.get('test'),node.get('consequent'),node.get('alternate'))
+                                            elif kind=='ArrayExpression':
+                                                elements=node.get('elements',[])
+                                                if len(elements)>256: return False
+                                                children=tuple(item.get('argument') if item.get('type')=='SpreadElement' else item for item in elements if item is not None)
+                                            elif kind=='ObjectExpression':
+                                                properties=node.get('properties',[])
+                                                if len(properties)>256 or any(prop.get('type') not in ('Property','SpreadElement') or prop.get('type')=='Property' and (prop.get('kind')!='init' or prop.get('method')) for prop in properties): return safe_dynamic(node)
+                                                children=tuple(child for prop in properties for child in ((prop.get('argument'),) if prop.get('type')=='SpreadElement' else (prop.get('key'),prop.get('value')) if prop.get('computed') else (prop.get('value'),)))
                                             elif kind=='ChainExpression': children=(node.get('expression'),)
                                             elif kind=='MemberExpression':
                                                 if node.get('object',{}).get('type')=='Super': children=(node.get('property'),) if node.get('computed') else ()
@@ -2314,7 +2322,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 else: return False
                                             else: return safe_dynamic(node)
                                             if not all(safe_update_value(child,level+1) for child in children): return False
-                                            if kind not in ('CallExpression','MemberExpression') or node.get('optional') or any(isinstance(child,dict) and child.get('_lexicalRecursiveSuspension') for child in children): node['_lexicalRecursiveSuspension']=True
+                                            if kind not in ('CallExpression','MemberExpression','ArrayExpression','ObjectExpression') or node.get('optional') or any(isinstance(child,dict) and child.get('_lexicalRecursiveSuspension') for child in children): node['_lexicalRecursiveSuspension']=True
                                             return True
                                         if any(not isinstance(decl.get('init'),dict) or not (safe_update_value(decl.get('init')) if dynamic_lexical else numeric_expr(decl.get('init'),True)) for decl in decls): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical initializer')
                                         if not (test is None or safe_dynamic(test) if dynamic_lexical else numeric_condition(test)): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical test')
@@ -3050,6 +3058,64 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             else: callback_body=[{'op':'if','condition':status,'then':abrupt(inner,'throw',resumed),'else':success}];op='jsAsyncGeneratorAwait'
                                             definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});return [{'op':op,'value':value,'callee':callback,'captures':lexical_args(scope,active)}]
                                         return evaluate(current['argument'],sc,extras,after_argument,level+1,chain_exit)
+                                    if kind in ('ArrayExpression','ObjectExpression'):
+                                        object_key='@async-lexical-aggregate:'+ident();obj=ident();ops=[{'op':'jsArrayNew' if kind=='ArrayExpression' else 'jsObjectNew','id':obj}]
+                                        if kind=='ObjectExpression':
+                                            prototype,boxed=(ident() for _ in range(2));ops.extend([{'op':'jsObjectDefaultPrototype','id':prototype},{'op':'dynamicBox','id':boxed,'value':prototype},{'op':'jsObjectSetPrototype','object':obj,'prototype':boxed}])
+                                        local=dict(sc);local[object_key]=(obj,'jsobject');active=extras+((object_key,'jsobject'),)
+                                        if kind=='ArrayExpression':
+                                            items=current.get('elements',[])
+                                            if any(item is not None and item.get('type')=='SpreadElement' for item in items):
+                                                cursor_key='@async-lexical-array-index:'+ident();initial=ident();ops.append({'op':'const','id':initial,'type':{'kind':'i32'},'value':'0'});local[cursor_key]=(initial,'i32');active=active+((cursor_key,'i32'),)
+                                                def array_spread_step(index,scope,carried):
+                                                    if index==len(items):
+                                                        key,boxed_length,result=(ident() for _ in range(3));tail=[{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':boxed_length,'value':scope[cursor_key][0]},{'op':'jsObjectSet','object':scope[object_key][0],'key':key,'value':boxed_length},{'op':'dynamicBox','id':result,'value':scope[object_key][0]}];tail.extend(continuation(result,scope,carried));return tail
+                                                    item=items[index]
+                                                    if item is None:
+                                                        one,next_index=(ident() for _ in range(2));tail=[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':next_index,'left':scope[cursor_key][0],'right':one}];inner=dict(scope);inner[cursor_key]=(next_index,'i32');tail.extend(array_spread_step(index+1,inner,carried));return tail
+                                                    is_spread=item.get('type')=='SpreadElement';source=item['argument'] if is_spread else item
+                                                    def after_item(value,item_scope,item_active):
+                                                        tail=[];inner=dict(item_scope);one=ident();tail.append({'op':'const','id':one,'type':{'kind':'i32'},'value':'1'});cursor=item_scope[cursor_key][0];obj=item_scope[object_key][0]
+                                                        if is_spread:
+                                                            source_key='@async-lexical-spread:'+ident();source_scope=dict(item_scope);source_scope[source_key]=(value,'dynamic');synthetic={'type':'ArrayExpression','elements':[{'type':'SpreadElement','argument':{'type':'Identifier','name':source_key}}]};snapshot=lexical_dynamic(synthetic,source_scope,tail,None);source_obj,length_key,length_value,length_i,initial_source,source_index,last_source,current_index,last_index,test,element,index_box,index_property,dest_box,dest_property,next_source,next_index=(ident() for _ in range(17));tail.extend([{'op':'dynamicUnbox','id':source_obj,'value':snapshot,'type':{'kind':'jsobject'}},{'op':'text','id':length_key,'units':list(map(ord,'length'))},{'op':'jsObjectGet','id':length_value,'object':source_obj,'key':length_key},{'op':'dynamicUnbox','id':length_i,'value':length_value,'type':{'kind':'i32'}},{'op':'const','id':initial_source,'type':{'kind':'i32'},'value':'0'}]);condition=[{'op':'lt','id':test,'left':source_index,'right':length_i}];body=[{'op':'dynamicBox','id':index_box,'value':source_index},{'op':'jsToPropertyKey','id':index_property,'value':index_box},{'op':'jsObjectGet','id':element,'object':source_obj,'key':index_property},{'op':'dynamicBox','id':dest_box,'value':current_index},{'op':'jsToPropertyKey','id':dest_property,'value':dest_box},{'op':'jsObjectDefineData','object':obj,'key':dest_property,'value':element},{'op':'add','id':next_source,'left':source_index,'right':one},{'op':'add','id':next_index,'left':current_index,'right':one}];tail.append({'op':'loop','state':[{'id':source_index,'initial':initial_source,'result':last_source},{'id':current_index,'initial':cursor,'result':last_index}],'condition':condition,'test':test,'body':body,'next':[next_source,next_index]});inner[cursor_key]=(last_index,'i32')
+                                                        else:
+                                                            boxed,key,next_index=(ident() for _ in range(3));tail.extend([{'op':'dynamicBox','id':boxed,'value':cursor},{'op':'jsToPropertyKey','id':key,'value':boxed},{'op':'jsObjectDefineData','object':obj,'key':key,'value':value},{'op':'add','id':next_index,'left':cursor,'right':one}]);inner[cursor_key]=(next_index,'i32')
+                                                        tail.extend(array_spread_step(index+1,inner,item_active));return tail
+                                                    return evaluate(source,scope,carried,after_item,level+1,chain_exit)
+                                                ops.extend(array_spread_step(0,local,active));return ops
+                                            def array_step(index,scope,carried):
+                                                if index==len(items):
+                                                    length_key,length,boxed_length,result=(ident() for _ in range(4));tail=[{'op':'text','id':length_key,'units':list(map(ord,'length'))},{'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(items))},{'op':'dynamicBox','id':boxed_length,'value':length},{'op':'jsObjectSet','object':scope[object_key][0],'key':length_key,'value':boxed_length},{'op':'dynamicBox','id':result,'value':scope[object_key][0]}];tail.extend(continuation(result,scope,carried));return tail
+                                                item=items[index]
+                                                if item is None: return array_step(index+1,scope,carried)
+                                                def after_element(value,item_scope,item_active):
+                                                    key=ident();tail=[{'op':'text','id':key,'units':list(map(ord,str(index)))},{'op':'jsObjectDefineData','object':item_scope[object_key][0],'key':key,'value':value}];tail.extend(array_step(index+1,item_scope,item_active));return tail
+                                                return evaluate(item,scope,carried,after_element,level+1,chain_exit)
+                                            ops.extend(array_step(0,local,active));return ops
+                                        properties=current.get('properties',[])
+                                        def object_step(index,scope,carried):
+                                            if index==len(properties):
+                                                value=ident();tail=[{'op':'dynamicBox','id':value,'value':scope[object_key][0]}];tail.extend(continuation(value,scope,carried));return tail
+                                            prop=properties[index]
+                                            if prop.get('type')=='SpreadElement':
+                                                def after_spread(value,value_scope,value_active):
+                                                    is_null,is_undefined,non_null,boxed,caught=(ident() for _ in range(5));copy=[{'op':'dynamicIs','id':is_null,'value':value,'type':{'kind':'jsnull'}},{'op':'dynamicIs','id':is_undefined,'value':value,'type':{'kind':'jsundefined'}},{'op':'eq','id':non_null,'left':is_null,'right':is_undefined}];items=[{'op':'jsToObject','id':boxed,'value':value}];copy_object_excluding(value_scope[object_key][0],boxed,[],items);copy.append({'op':'if','condition':non_null,'then':items,'else':[]});ops=[{'op':'jsTry','body':copy,'catchId':caught,'catch':abrupt(value_scope,'throw',caught),'finally':[]}];ops.extend(object_step(index+1,value_scope,value_active));return ops
+                                                return evaluate(prop['argument'],scope,carried,after_spread,level+1,chain_exit)
+                                            key_node=prop.get('key',{});is_proto=not prop.get('computed') and not prop.get('shorthand') and (key_node.get('name') if key_node.get('type')=='Identifier' else key_node.get('value'))=='__proto__'
+                                            if is_proto:
+                                                def after_prototype(value,value_scope,value_active):
+                                                    caught=ident();ops=[{'op':'jsTry','body':[{'op':'jsObjectSetLiteralPrototype','object':value_scope[object_key][0],'prototype':value}],'catchId':caught,'catch':abrupt(value_scope,'throw',caught),'finally':[]}];ops.extend(object_step(index+1,value_scope,value_active));return ops
+                                                return evaluate(prop['value'],scope,carried,after_prototype,level+1,chain_exit)
+                                            def after_key(raw_key,key_scope,key_active):
+                                                length,zero,slot,caught,converted=(ident() for _ in range(5));prefix=[{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':length}];body=[{'op':'jsToPropertyKeyValue','id':converted,'value':raw_key},{'op':'arrayStore','array':slot,'index':zero,'value':converted}];prefix.append({'op':'jsTry','body':body,'catchId':caught,'catch':abrupt(key_scope,'throw',caught),'finally':[]});key=ident();prefix.append({'op':'arrayLoad','id':key,'array':slot,'index':zero});key_name='@async-lexical-property-key:'+ident();with_key=dict(key_scope);with_key[key_name]=(key,'dynamic');key_active=key_active+((key_name,'dynamic'),)
+                                                def after_value(value,value_scope,value_active):
+                                                    tail=[{'op':'jsObjectDefinePropertyData','object':value_scope[object_key][0],'key':value_scope[key_name][0],'value':value}];tail.extend(object_step(index+1,value_scope,value_active));return tail
+                                                prefix.extend(evaluate(prop['value'],with_key,key_active,after_value,level+1,chain_exit));return prefix
+                                            if prop.get('computed'): return evaluate(prop['key'],scope,carried,after_key,level+1,chain_exit)
+                                            node=prop.get('key',{});name=node.get('name') if node.get('type')=='Identifier' else node.get('value')
+                                            if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','JavaScript lexical object property name')
+                                            raw=name.encode('utf-16-le','surrogatepass');text_key,boxed=(ident() for _ in range(2));prefix=[{'op':'text','id':text_key,'units':[raw[n]|raw[n+1]<<8 for n in range(0,len(raw),2)]},{'op':'dynamicBox','id':boxed,'value':text_key}];prefix.extend(after_key(boxed,scope,carried));return prefix
+                                        ops.extend(object_step(0,local,active));return ops
                                     if kind in ('AssignmentExpression','UpdateExpression'):
                                         def logical_assignment(old,scope,active,write):
                                             ops=[];operator=current['operator']
