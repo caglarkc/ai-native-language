@@ -66,6 +66,15 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             from .values_v02 import Float64, js_number_to_string
             return js_number_to_string(Float64.from_float(float(value)))
         fail('UNSUPPORTED_FEATURE','JavaScript initializer string conversion')
+    def static_number(value):
+        if value is undefined_value: return float('nan')
+        if value is None: return 0.0
+        if type(value) is bool: return float(value)
+        if type(value) in (int,float): return float(value)
+        if type(value) is str:
+            from .values_v02 import DynamicValue, Heap, Text, Type
+            return Heap().js_to_number(DynamicValue(Type('text'),Text(tuple(text_units(value))))).to_float()
+        fail('UNSUPPORTED_FEATURE','JavaScript initializer numeric conversion')
     def static_truthy(value):
         if value is undefined_value or value is None: return False
         if type(value) is bool: return value
@@ -96,8 +105,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 return value
         if kind=='UnaryExpression' and node.get('operator') in ('+','-'):
             operand=static_value(node['argument'],path,depth+1)
-            if type(operand) not in (int,float): fail('UNSUPPORTED_FEATURE','JavaScript initializer numeric operand')
-            value=float(operand);value=value if node['operator']=='+' else -value
+            value=static_number(operand);value=value if node['operator']=='+' else -value
             if number_profile=='i32' and value.is_integer() and -(1<<31)<=value<(1<<31) and (value!=0 or math.copysign(1,value)>0): return int(value)
             return value
         if kind=='UnaryExpression' and node.get('operator')=='!':
@@ -119,9 +127,8 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 value=static_string(left)+static_string(right)
                 if len(text_units(value))>1000000: fail('RESOURCE_LIMIT','JavaScript initializer text')
                 return value
-            if type(left) not in (int,float) or type(right) not in (int,float): fail('UNSUPPORTED_FEATURE','JavaScript initializer numeric operands')
             # JavaScript Number arithmetic rounds every operation to binary64.
-            left=float(left);right=float(right);operator=node['operator']
+            left=static_number(left);right=static_number(right);operator=node['operator']
             if operator in ('/','%'):
                 from .values_v02 import f64_ieee_div, f64_ieee_rem
                 value=(f64_ieee_div(left,right) if operator=='/' else f64_ieee_rem(left,right)).to_float()
@@ -138,7 +145,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                        else left is right if left is None or left is undefined_value else False)
                 return equal if op=='===' else not equal
             if type(left) is str and type(right) is str: left,right=text_units(left),text_units(right)
-            elif not numeric: fail('UNSUPPORTED_FEATURE','JavaScript initializer comparison')
+            elif not numeric: left,right=static_number(left),static_number(right)
             if op=='<': return left<right
             if op=='>': return left>right
             if op=='<=': return left<=right
