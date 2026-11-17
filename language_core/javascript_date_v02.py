@@ -63,8 +63,9 @@ def extended_date_iso_millis(text, *, local_to_utc=None):
     m=re.fullmatch(r'(?P<year>[0-9]{4}|[+-][0-9]{6})(?:-(?P<month>[0-9]{2})(?:-(?P<day>[0-9]{2}))?)?(?:T(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2})(?::(?P<second>[0-9]{2})(?:\.(?P<ms>[0-9]{3}))?)?(?P<zone>Z|[+-][0-9]{2}:[0-9]{2})?)?',text)
     if m is None or m['year']=='-000000' or m['hour'] is not None and m['day'] is None: fail('UNSUPPORTED_FEATURE','Date ISO form')
     year=int(m['year']);month=int(m['month'] or '1');day=int(m['day'] or '1');hour=int(m['hour'] or '0');minute=int(m['minute'] or '0');second=int(m['second'] or '0');ms=int(m['ms'] or '0')
-    leap=year%4==0 and (year%100!=0 or year%400==0)
-    if not 1<=month<=12 or not 1<=day<=(31,29 if leap else 28,31,30,31,30,31,31,30,31,30,31)[month-1] or hour>24 or minute>59 or second>59 or hour==24 and (minute or second or ms): fail('UNSUPPORTED_FEATURE','Date ISO range')
+    # The date-time string grammar permits days 01–31 independently of the
+    # month. MakeDay below normalizes overflow into the following month.
+    if not 1<=month<=12 or not 1<=day<=31 or hour>24 or minute>59 or second>59 or hour==24 and (minute or second or ms): fail('UNSUPPORTED_FEATURE','Date ISO range')
     zone=m['zone'];offset=0
     if zone and zone!='Z':
         zh=int(zone[1:3]);zm=int(zone[4:6])
