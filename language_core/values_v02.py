@@ -3642,17 +3642,18 @@ class Heap:
             except VMThrow as error: self.js_call(reject,undefined,[self.js_promise_throw_value(error)])
             else: self.js_call(resolve,undefined,[result])
             return promise
-        if not self._js_same_value(receiver,self.js_intrinsic_callable('Promise')): fail('UNSUPPORTED_FEATURE','JavaScript Promise custom constructor')
         if method in ('all','allSettled','any','race'): return self.js_promise_combinator(method,receiver,args[0] if args else undefined)
         if method not in ('resolve','reject'): fail('UNSUPPORTED_FEATURE','JavaScript Promise static method')
         value=args[0] if args else undefined;kind,raw=self._js_value(value)
         if method=='resolve' and kind=='jsobject' and 'promise_state' in self._js_object(raw):
             ctor=self.js_object_get_property_receiver(raw,DynamicValue(Type('text'),Text.from_string('constructor')),value)
             if self._js_same_value(ctor,receiver): return value
-        result=self.js_promise_new();self.js_promise_settle(result,'fulfilled' if method=='resolve' else 'rejected',value);return result
+        result,resolve,reject=self.js_promise_capability(receiver)
+        self.js_call(resolve if method=='resolve' else reject,undefined,[value])
+        return result
 
     def js_promise_combinator(self,method,receiver,iterable):
-        promise=self.js_promise_new();undefined=DynamicValue(Type('jsundefined'),None)
+        promise,cap_resolve,cap_reject=self.js_promise_capability(receiver);undefined=DynamicValue(Type('jsundefined'),None)
         values=self.js_array_new();remaining=[1];index=0;iterator=None
         def finish():
             if remaining[0]!=0: return
@@ -3660,15 +3661,15 @@ class Heap:
                 error=self.js_object_new();self._js_object(error)['error_object']=True
                 self.js_object_set_prototype(error,DynamicValue(Type('jsobject'),self.js_error_prototype('AggregateError')))
                 self.js_object_define_data_descriptor(error,Text.from_string('errors'),DynamicValue(Type('jsobject'),values),True,False,True)
-                self.js_promise_settle(promise,'rejected',DynamicValue(Type('jsobject'),error))
-            elif method!='race': self.js_promise_settle(promise,'fulfilled',DynamicValue(Type('jsobject'),values))
+                self.js_call(cap_reject,undefined,[DynamicValue(Type('jsobject'),error)])
+            elif method!='race': self.js_call(cap_resolve,undefined,[DynamicValue(Type('jsobject'),values)])
         def callback_for(position,rejected,called):
             def callback(this,value):
                 if method=='allSettled' or method=='all' and not rejected or method=='any' and rejected:
                     if called[0]: return undefined
                     called[0]=True
                 if method=='race' or method=='all' and rejected or method=='any' and not rejected:
-                    self.js_promise_settle(promise,'rejected' if rejected else 'fulfilled',value)
+                    return self.js_call(cap_reject if rejected else cap_resolve,undefined,[value])
                 else:
                     if method=='allSettled':
                         record=self.js_object_new();self.js_object_set_prototype(record,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
@@ -3697,14 +3698,16 @@ class Heap:
                     remaining[0]+=1;called=[False]
                     next_promise=self.js_call(resolve,receiver,[item])
                     then=self.js_object_get_property_receiver(self.js_property_base(next_promise),DynamicValue(Type('text'),Text.from_string('then')),next_promise)
-                    self.js_call(then,next_promise,[callback_for(index,False,called),callback_for(index,True,called)])
+                    on_fulfilled=cap_resolve if method in ('race','any') else callback_for(index,False,called)
+                    on_rejected=cap_reject if method in ('race','all') else callback_for(index,True,called)
+                    self.js_call(then,next_promise,[on_fulfilled,on_rejected])
                     index+=1
                 except VMThrow:
                     try: self.js_iterator_close(iterator)
                     except VMThrow: pass
                     raise
             remaining[0]-=1;finish()
-        except VMThrow as error: self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+        except VMThrow as error: self.js_call(cap_reject,undefined,[self.js_promise_throw_value(error)])
         return promise
 
     def js_promise_method(self,method,receiver,args):
@@ -3717,12 +3720,12 @@ class Heap:
         if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
         base=self.js_property_base(receiver)
         constructor=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('constructor')),receiver);ck,_=self._js_value(constructor)
+        species=self.js_intrinsic_callable('Promise')
         if ck!='jsundefined':
             if ck not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
-            species=self.js_object_get_property_receiver(self.js_property_base(constructor),self.js_symbol_well_known('species'),constructor)
-            if self._js_value(species)[0] not in ('jsnull','jsundefined') and not self._js_same_value(species,self.js_intrinsic_callable('Promise')):
-                self._js_require_constructor(species)
-                fail('UNSUPPORTED_FEATURE','JavaScript Promise species')
+            candidate=self.js_object_get_property_receiver(self.js_property_base(constructor),self.js_symbol_well_known('species'),constructor)
+            if self._js_value(candidate)[0] not in ('jsnull','jsundefined'):
+                self._js_require_constructor(candidate);species=candidate
         if method=='finally':
             on_finally=args[0] if args else undefined
             then=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('then')),receiver)
@@ -3730,19 +3733,19 @@ class Heap:
             def wrap(rejected):
                 def callback(this,value):
                     result=self.js_call(on_finally,undefined,[])
-                    resolved=self.js_promise_static('resolve',self.js_intrinsic_callable('Promise'),[result])
+                    resolved=self.js_promise_static('resolve',species,[result])
                     def thunk(this2,ignored):
                         if rejected: raise VMThrow(value)
                         return value
                     continuation=self.js_function_new_object(1,thunk,(),'strict','',False)
-                    resolved_then=self.js_object_get_property_receiver(resolved.value,DynamicValue(Type('text'),Text.from_string('then')),resolved)
+                    resolved_then=self.js_object_get_property_receiver(self.js_property_base(resolved),DynamicValue(Type('text'),Text.from_string('then')),resolved)
                     return self.js_call(resolved_then,resolved,[continuation])
                 return self.js_function_new_object(1,callback,(),'strict','',False)
             return self.js_call(then,receiver,[wrap(False),wrap(True)])
-        target=self.js_promise_new()
+        target,resolve,reject=self.js_promise_capability(species)
         if self._js_promise_reaction_count>=1000000: fail('RESOURCE_LIMIT','JavaScript Promise reactions')
         self._js_promise_reaction_count+=1
-        reaction=('then',args[0] if args else undefined,args[1] if len(args)>1 else undefined,target)
+        reaction=('then',args[0] if args else undefined,args[1] if len(args)>1 else undefined,resolve,reject)
         obj=self._js_object(ref)
         if obj['promise_state']=='pending': obj['promise_reactions'].append(reaction)
         else: self.js_promise_enqueue(('reaction',obj['promise_state'],obj['promise_value'],reaction))
@@ -3768,10 +3771,11 @@ class Heap:
                 try: self.js_async_run(promise,lambda:callback(value,state=='rejected',*captures),None)
                 finally: self._js_active_function=previous
                 continue
-            _,fulfilled,rejected,target=reaction;handler=fulfilled if state=='fulfilled' else rejected
-            if self._js_value(handler)[0]!='jsfunction': self.js_promise_settle(target,state,value);continue
-            try: self.js_promise_settle(target,'fulfilled',self.js_call(handler,undefined,[value]))
-            except VMThrow as error: self.js_promise_settle(target,'rejected',self.js_promise_throw_value(error))
+            _,fulfilled,rejected,resolve,reject=reaction;handler=fulfilled if state=='fulfilled' else rejected
+            if self._js_value(handler)[0]!='jsfunction': self.js_call(resolve if state=='fulfilled' else reject,undefined,[value]);continue
+            try: result=self.js_call(handler,undefined,[value])
+            except VMThrow as error: self.js_call(reject,undefined,[self.js_promise_throw_value(error)])
+            else: self.js_call(resolve,undefined,[result])
         return count
 
     _JS_MATH_METHODS=('abs','acos','acosh','asin','asinh','atan','atanh','atan2','ceil','cbrt','expm1','clz32','cos','cosh','exp','floor','fround','hypot','imul','log','log1p','log2','log10','max','min','pow','random','round','sign','sin','sinh','sqrt','tan','tanh','trunc','f16round')

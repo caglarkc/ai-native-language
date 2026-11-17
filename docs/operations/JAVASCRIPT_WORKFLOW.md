@@ -20,7 +20,7 @@ python3 -m language_core emit-javascript-v02 program.json --output output.js
 
 Tek fonksiyon alımında `--numeric-coercion extended`, desteklenen JavaScript tür dönüşümleriyle ilgili genişletilmiş profili seçer. `--date-profile` ile `closed`, `locked-utc`, `locked-utc-clock` veya `realm-utc` seçilebilir; varsayılan `closed` profilidir. Bu seçenekler yalnız ilgili sınırlı içe alma kurallarını açar, JavaScript'in bütün sayı veya tarih davranışlarının doğrulandığı anlamına gelmez.
 
-`--standalone-realm`, tek fonksiyon için deneysel ve bağımsız bir JavaScript global ortamı oluşturur. Bu profilde `Promise` bağı ve `globalThis.Promise` aynı değiştirilebilir özelliği kullanır; diğer yerleşiklerin yalın isimlerle tamamı henüz bağlanmış değildir. Ortam tek değerlendirmeye aittir ve Promise görevleri kendiliğinden yürütülmez. Bu seçenek genel tarayıcı veya Node ortamını taklit etmez.
+`--standalone-realm`, tek fonksiyon için deneysel ve bağımsız bir JavaScript global ortamı oluşturur. `Promise`, `Array`, `Object` ve desteklenen diğer yerleşik adlar karşılık gelen değiştirilebilir `globalThis` özelliklerini kullanır. Date ve bazı yerleşik ad gölgeleme biçimleri henüz desteklenmez. Bu dinamik özelliklerden alınan sonuçlar için uygun `dynamic` imzası veya desteklenen açık tür kontrolü gerekebilir. Ortam tek değerlendirmeye aittir ve Promise görevleri kendiliğinden yürütülmez. Bu seçenek genel tarayıcı veya Node ortamını taklit etmez.
 
 Üretilen dosya orijinal fonksiyon imzasını doğrudan dışa açmaz; `run` adlı çalışma zamanı arayüzünü sunar. Örnekte `f64` girişi ve çıktısı IEEE 754 bitlerini taşıyan `{bits: BigInt}` nesneleridir; sonuç `run(...).result.value` içindedir. Bu arayüz genel amaçlı JavaScript modülleriyle doğrudan uyumluluk garantisi değildir.
 
