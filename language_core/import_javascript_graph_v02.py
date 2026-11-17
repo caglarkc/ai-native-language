@@ -8,6 +8,7 @@ import copy
 import hashlib
 import json
 import math
+import re
 import struct
 import posixpath
 import shutil
@@ -86,6 +87,16 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     def signed32(value):
         value &= 0xffffffff
         return value-0x100000000 if value&0x80000000 else value
+    def static_string_bigint(value):
+        # StringToBigInt whitespace and grammar, bounded by the P BigInt policy.
+        text=value.strip('\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
+        if not text: return 0
+        if re.fullmatch(r'[+-]?[0-9]+',text): base=10
+        elif re.fullmatch(r'0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+',text): base=0
+        else: return None
+        if len(text)>4098: fail('RESOURCE_LIMIT','JavaScript BigInt comparison text')
+        try: return int(text,base)
+        except ValueError: fail('RESOURCE_LIMIT','JavaScript BigInt comparison text')
     def static_truthy(value):
         if value is undefined_value or value is None: return False
         if type(value) is bool: return value
@@ -209,10 +220,21 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                        else left is right if left is None or left is undefined_value else False)
                 if op in ('==','!=') and not equal:
                     if (left is None or left is undefined_value) and (right is None or right is undefined_value): equal=True
+                    elif type(left) is StaticBigInt or type(right) is StaticBigInt:
+                        bigint,other=(left,right) if type(left) is StaticBigInt else (right,left)
+                        if type(other) is str:
+                            parsed=static_string_bigint(other);equal=parsed is not None and bigint==parsed
+                        elif type(other) in (bool,int,float): equal=bigint==other
                     elif not both_bigint and not (type(left) is str and type(right) is str) and left is not None and left is not undefined_value and right is not None and right is not undefined_value:
                         equal=static_number(left)==static_number(right)
                 return equal if op in ('===','==') else not equal
             if type(left) is str and type(right) is str: left,right=text_units(left),text_units(right)
+            elif type(left) is StaticBigInt or type(right) is StaticBigInt:
+                if type(left) is str: left=static_string_bigint(left)
+                elif type(left) is not StaticBigInt: left=static_number(left)
+                if type(right) is str: right=static_string_bigint(right)
+                elif type(right) is not StaticBigInt: right=static_number(right)
+                if left is None or right is None: return False
             elif not numeric and not both_bigint: left,right=static_number(left),static_number(right)
             if op=='<': return left<right
             if op=='>': return left>right
