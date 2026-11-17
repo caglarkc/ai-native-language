@@ -2116,13 +2116,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         return (part,target) if isinstance(part,dict) and part.get('type')=='AwaitExpression' else (None,None)
                     if is_async_generator:
                         async_generator_declared=set()
-                        def inspect_async_generator(items,in_control=False,in_loop=False,protected=False,in_for_await=False,for_await_name=None):
+                        def inspect_async_generator(items,in_control=False,in_loop=False,protected=False,in_for_await=False,for_await_name=None,for_await_labels=()):
                             for index,item in enumerate(items):
                                 item_kind=item.get('type');awaited,await_target=async_generator_await_form(item)
                                 if item_kind=='IfStatement':
                                     tests=[item.get('test')]
                                     for arm in (item.get('consequent'),item.get('alternate')):
-                                        if arm is not None: inspect_async_generator(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True,in_loop,protected,in_for_await,for_await_name)
+                                        if arm is not None: inspect_async_generator(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True,in_loop,protected,in_for_await,for_await_name,for_await_labels)
+                                elif item_kind=='LabeledStatement':
+                                    if in_control: fail('UNSUPPORTED_FEATURE','nested JavaScript async generator labelled loop')
+                                    labelled=item;labels=[]
+                                    while labelled.get('type')=='LabeledStatement':
+                                        label=labelled.get('label',{});label_name=label.get('name')
+                                        if label.get('type')!='Identifier' or label_name in labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator loop label')
+                                        labels.append(label_name);labelled=labelled.get('body',{})
+                                    if labelled.get('type')!='ForOfStatement' or not labelled.get('await'): fail('UNSUPPORTED_FEATURE','JavaScript async generator labelled statement')
+                                    labelled['_generatorLabels']=labels;inspect_async_generator([labelled],in_control,in_loop,protected,in_for_await,for_await_name,for_await_labels);continue
                                 elif item_kind=='ForOfStatement':
                                     if in_control or not item.get('await'): fail('UNSUPPORTED_FEATURE','nested JavaScript async generator for-await')
                                     left=item.get('left',{});decls=left.get('declarations',[])
@@ -2135,7 +2144,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if not isinstance(child,dict): continue
                                         if child.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await closure')
                                         pending_body.extend(child.values())
-                                    inspect_async_generator(body_items,True,True,False,True,name);tests=[item.get('right')]
+                                    inspect_async_generator(body_items,True,True,False,True,name,tuple(item.get('_generatorLabels',[])));tests=[item.get('right')]
                                 elif item_kind=='TryStatement':
                                     if protected or in_control and not in_for_await: fail('UNSUPPORTED_FEATURE','nested JavaScript async generator try')
                                     handler=item.get('handler');finalizer=item.get('finalizer')
@@ -2148,13 +2157,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     for arm in (child.get('consequent'),child.get('alternate')):
                                                         if arm is not None: inspect_protected_items(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm])
                                                     continue
+                                                if kind in ('BreakStatement','ContinueStatement'):
+                                                    if child.get('label') is not None and child['label'].get('name') not in for_await_labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await labelled transfer')
+                                                    continue
                                                 if kind not in ('ExpressionStatement','ReturnStatement','ThrowStatement'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try statement')
                                                 part=child.get('expression') if kind=='ExpressionStatement' else child.get('argument')
                                                 if isinstance(part,dict) and part.get('type')=='AssignmentExpression': part=part.get('right')
                                                 if isinstance(part,dict) and part.get('type')=='YieldExpression' and isinstance(part.get('argument'),dict) and part['argument'].get('type')=='AwaitExpression': fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try nested await')
                                         for block in [item.get('block',{})]+([handler['body']] if handler else [])+([finalizer] if finalizer else []): inspect_protected_items(block.get('body',[]))
                                     elif handler is not None and handler.get('param') is not None and handler['param'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async generator catch binding')
-                                    for block in [item.get('block',{})]+([handler['body']] if handler else [])+([finalizer] if finalizer else []): inspect_async_generator(block.get('body',[]),True,in_loop,True,in_for_await,for_await_name)
+                                    for block in [item.get('block',{})]+([handler['body']] if handler else [])+([finalizer] if finalizer else []): inspect_async_generator(block.get('body',[]),True,in_loop,True,in_for_await,for_await_name,for_await_labels)
                                     continue
                                 elif item_kind in ('WhileStatement','ForStatement'):
                                     if protected: fail('UNSUPPORTED_FEATURE','JavaScript async generator protected loop')
@@ -2163,7 +2175,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if update is not None and not (update.get('type')=='UpdateExpression' and update.get('operator') in ('++','--') and update.get('argument',{}).get('type')=='Identifier' or update.get('type')=='AssignmentExpression' and update.get('operator')=='=' and update.get('left',{}).get('type')=='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for update')
                                     tests=[item.get('test'),item.get('init'),update];body=item.get('body',{});inspect_async_generator(body.get('body',[]) if body.get('type')=='BlockStatement' else [body],True,True)
                                 elif item_kind in ('BreakStatement','ContinueStatement'):
-                                    if not in_loop or item.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript async generator loop transfer')
+                                    if not in_loop or item.get('label') is not None and (not in_for_await or item['label'].get('name') not in for_await_labels): fail('UNSUPPORTED_FEATURE','JavaScript async generator loop transfer')
                                     continue
                                 elif item_kind=='VariableDeclaration':
                                     decls=item.get('declarations',[])
@@ -2556,12 +2568,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if binding is None or binding[1]!='cell:dynamic': fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try assignment')
                                 evaluated=[];async_generator_assign(expr,local,local_mutable,evaluated);caught=ident();region.append({'op':'jsTry','body':evaluated,'catchId':caught,'catch':on_throw(caught),'finally':[]})
                             def finish_final(sc,code,saved):
-                                one,two,is_return,is_throw=(ident() for _ in range(4));return [{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':code,'right':one},{'op':'eq','id':is_throw,'left':code,'right':two},{'op':'if','condition':is_return,'then':close_async(sc,'return',saved),'else':[{'op':'if','condition':is_throw,'then':close_async(sc,'throw',saved),'else':body_sequence(tail,sc)}]}]
+                                one,two,three,four,is_return,is_throw,is_break,is_continue=(ident() for _ in range(8));return [{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'const','id':three,'type':{'kind':'i32'},'value':'3'},{'op':'const','id':four,'type':{'kind':'i32'},'value':'4'},{'op':'eq','id':is_return,'left':code,'right':one},{'op':'eq','id':is_throw,'left':code,'right':two},{'op':'eq','id':is_break,'left':code,'right':three},{'op':'eq','id':is_continue,'left':code,'right':four},{'op':'if','condition':is_return,'then':close_async(sc,'return',saved),'else':[{'op':'if','condition':is_throw,'then':close_async(sc,'throw',saved),'else':[{'op':'if','condition':is_break,'then':close_async(sc,'break'),'else':[{'op':'if','condition':is_continue,'then':[{'op':'jsAsyncGeneratorContinue','callee':check_id,'args':next_args(sc)}],'else':body_sequence(tail,sc)}]}]}]}]
                             def final_steps(items,sc,code,saved):
                                 try_expansion[0]+=1
                                 if try_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript async generator for-await try expansion')
                                 if not items: return finish_final(sc,code,saved)
                                 current=items[0];kind=current['type'];expr=current.get('expression') if kind=='ExpressionStatement' else current.get('argument');region=[];on_throw=lambda value:close_async(sc,'throw',value)
+                                if kind in ('BreakStatement','ContinueStatement'):
+                                    return close_async(sc,'break') if kind=='BreakStatement' else [{'op':'jsAsyncGeneratorContinue','callee':check_id,'args':next_args(sc)}]
                                 if kind=='IfStatement':
                                     value=try_value(current['test'],sc,region,False,on_throw,True);condition=truthy(value,'dynamic',region);arm=lambda v: [] if v is None else v.get('body',[]) if v.get('type')=='BlockStatement' else [v];yes=final_steps(arm(current['consequent'])+items[1:],dict(sc),code,saved);no=final_steps(arm(current.get('alternate'))+items[1:],dict(sc),code,saved);region.append({'op':'if','condition':condition,'then':yes,'else':no});return region
                                 assignment=None
@@ -2591,6 +2605,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if try_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript async generator for-await try expansion')
                                 if not items: return begin_final(sc,0,None,[])
                                 current=items[0];kind=current['type'];expr=current.get('expression') if kind=='ExpressionStatement' else current.get('argument');region=[];on_throw=lambda value:dispatch_throw(sc,value,catch_phase)
+                                if kind in ('BreakStatement','ContinueStatement'): return begin_final(sc,3 if kind=='BreakStatement' else 4,None,region)
                                 if kind=='IfStatement':
                                     value=try_value(current['test'],sc,region,catch_phase,on_throw,True);condition=truthy(value,'dynamic',region);arm=lambda v: [] if v is None else v.get('body',[]) if v.get('type')=='BlockStatement' else [v];yes=try_steps(arm(current['consequent'])+items[1:],dict(sc),catch_phase);no=try_steps(arm(current.get('alternate'))+items[1:],dict(sc),catch_phase);region.append({'op':'if','condition':condition,'then':yes,'else':no});return region
                                 assignment=None
