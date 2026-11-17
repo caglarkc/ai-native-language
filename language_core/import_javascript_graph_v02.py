@@ -148,6 +148,18 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             fail('UNSUPPORTED_FEATURE','JavaScript nonfinite literal')
         if kind=='Literal' and type(node.get('value')) is bool: return node['value']
         if kind=='Literal' and type(node.get('value')) is str: return node['value']
+        if kind=='TemplateLiteral':
+            quasis=node.get('quasis',[]);expressions=node.get('expressions',[])
+            if len(quasis)!=len(expressions)+1: fail('INVALID_FORMAT','JavaScript initializer template')
+            parts=[];length=0
+            for index,quasi in enumerate(quasis):
+                cooked=quasi.get('value',{}).get('cooked')
+                if not isinstance(cooked,str): fail('UNSUPPORTED_FEATURE','JavaScript initializer template escape')
+                part=cooked if index==0 else static_string(static_value(expressions[index-1],path,depth+1))+cooked
+                length+=len(text_units(part))
+                if length>1000000: fail('RESOURCE_LIMIT','JavaScript initializer text')
+                parts.append(part)
+            return ''.join(parts)
         if kind=='Literal' and type(node.get('value')) in (int,float):
             value=node['value']
             if type(value) is int and 0<=value<(1<<31) and number_profile=='i32': return value
