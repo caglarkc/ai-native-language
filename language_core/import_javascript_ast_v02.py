@@ -139,7 +139,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     if not isinstance(nodes,list) or not nodes or len(nodes)>1000 or any(n.get('type')!='FunctionDeclaration' or n.get('async') or n.get('generator') for n in nodes): fail('UNSUPPORTED_FEATURE','JavaScript top-level functions')
     fn_names=[n['id']['name'] for n in nodes]
     if standalone_realm:
-        function_shadows=set(fn_names)&set(global_bindings)
+        function_shadows=set(fn_names)&set(global_bindings);pending=[nodes]
+        while pending:
+            part=pending.pop()
+            if isinstance(part,list): pending.extend(part);continue
+            if not isinstance(part,dict): continue
+            if part.get('type')=='MemberExpression' and not part.get('computed') and part.get('object',{}).get('type')=='Identifier' and part['object'].get('name')=='globalThis' and part.get('property',{}).get('name') in fn_names: function_shadows.add(part['property']['name'])
+            pending.extend(part.values())
+        for name in function_shadows: global_bindings[name]={'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptIntrinsic':True}
         if function_shadows:
             pending=[nodes]
             while pending:
@@ -180,20 +187,35 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 specs=[]
                 for decl in declarations:
                     target=decl.get('id',{});init=decl.get('init')
-                    if target.get('type')=='Identifier': specs.append((decl,[(None,target.get('name'))]));continue
-                    if target.get('type')!='ObjectPattern' or not isinstance(init,dict) or init.get('type')!='ObjectExpression': break
-                    fields=[];available=set();valid=True
-                    for prop in init.get('properties',[]):
-                        key=prop.get('key',{});name=key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
-                        if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('computed') or prop.get('method') or not isinstance(name,str) or name=='__proto__' or prop.get('value',{}).get('type')!='Literal': valid=False;break
-                        available.add(name)
-                    for prop in target.get('properties',[]):
-                        key=prop.get('key',{});name=key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None;value=prop.get('value',{})
-                        if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('computed') or not isinstance(name,str) or name not in available or value.get('type')!='Identifier': valid=False;break
-                        fields.append((name,value.get('name')))
+                    if target.get('type')=='Identifier': specs.append((decl,[(None,target.get('name'),None)]));continue
+                    if target.get('type')=='ArrayPattern' and isinstance(init,dict):
+                        fields=[];valid=True;elements=target.get('elements',[])
+                        for index,element in enumerate(elements):
+                            if element is None: fields.append((index,None,None));continue
+                            if element.get('type')=='RestElement':
+                                value=element.get('argument',{})
+                                if index!=len(elements)-1 or value.get('type')!='Identifier': valid=False;break
+                                fields.append(('rest',value.get('name'),None));continue
+                            value=element;default=None
+                            if value.get('type')=='AssignmentPattern': default=value.get('right');value=value.get('left',{})
+                            if value.get('type')!='Identifier': valid=False;break
+                            fields.append((index,value.get('name'),default))
+                        if not valid or not fields: break
+                        specs.append((decl,fields));continue
+                    if target.get('type')!='ObjectPattern' or not isinstance(init,dict): break
+                    fields=[];valid=True;properties=target.get('properties',[])
+                    for index,prop in enumerate(properties):
+                        if prop.get('type')=='RestElement':
+                            value=prop.get('argument',{})
+                            if index!=len(properties)-1 or value.get('type')!='Identifier': valid=False;break
+                            fields.append((None,value.get('name'),None));continue
+                        key=prop.get('key',{});name=key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None;value=prop.get('value',{});default=None
+                        if value.get('type')=='AssignmentPattern': default=value.get('right');value=value.get('left',{})
+                        if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('computed') or not isinstance(name,str) or value.get('type')!='Identifier': valid=False;break
+                        fields.append((name,value.get('name'),default))
                     if not valid or not fields: break
                     specs.append((decl,fields))
-                names=[name for _,fields in specs for _,name in fields]
+                names=[name for _,fields in specs for _,name,_ in fields if name is not None]
                 if declarations and len(specs)==len(declarations) and any(name in global_bindings for name in names) and all(isinstance(name,str) and name not in params and name not in fn_names for name in names): allowed_var_shadows.add(id(item));var_shadow_patterns[id(item)]=specs
         pending=[nodes]
         while pending:
@@ -3121,14 +3143,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if id(statement) in allowed_var_shadows:
                     assignments=[]
                     for declaration,fields in var_shadow_patterns[id(statement)]:
-                        for _,name in fields:
-                            if name not in var_names: var_names.append(name)
-                        if fields[0][0] is None:
+                        for _,name,_ in fields:
+                            if name is not None and name not in var_names: var_names.append(name)
+                        if declaration['id']['type']=='Identifier':
                             if declaration.get('init') is not None: assignments.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':declaration['id'],'right':declaration['init']}})
                         else:
-                            temp='@var-destructure:'+ident();var_names.append(temp);temp_node={'type':'Identifier','name':temp};assignments.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':temp_node,'right':declaration['init']}})
-                            for key,name in fields:
-                                member={'type':'MemberExpression','object':temp_node,'property':{'type':'Literal','value':key},'computed':True,'optional':False};assignments.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':member}})
+                            assignments.append({'type':'@varArrayPattern' if declaration['id']['type']=='ArrayPattern' else '@varObjectPattern','source':declaration['init'],'fields':fields})
                     return assignments
                 if statement.get('type')=='BlockStatement': return [dict(statement,body=[child for item in statement['body'] for child in rewrite_var_shadow(item)])]
                 if statement.get('type')=='IfStatement':
@@ -3367,6 +3387,33 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             for position,item in enumerate(items):
                 k=item.get('type')
                 if k=='EmptyStatement': continue
+                if k=='@varArrayPattern':
+                    source=item['source']
+                    if source.get('type') in ('ObjectExpression','ArrayExpression'): dynamic_literal_ids.add(id(source))
+                    original,kind=expression(source,region,scope,depth+1);original=dynamic_value(original,kind,region);boxed,symbol,method,called,obj,iterator=(ident() for _ in range(6));region.extend([{'op':'jsToObject','id':boxed,'value':original},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed,'key':symbol,'receiver':original},{'op':'jsCall','id':called,'function':method,'receiver':original,'args':[]},{'op':'jsRequireObject','id':obj,'value':called},{'op':'jsIteratorFromObject','id':iterator,'object':obj}])
+                    for index,name,default in item['fields']:
+                        if index=='rest':
+                            array,zero,one,cursor,last,value,done,proceed,keybox,key,next_cursor,wrapped=(ident() for _ in range(12));region.extend([{'op':'jsArrayNew','id':array},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'loop','state':[{'id':cursor,'initial':zero,'result':last}],'condition':[{'op':'jsIteratorNext','id':value,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':proceed,'value':done}],'test':proceed,'body':[{'op':'dynamicBox','id':keybox,'value':cursor},{'op':'jsToPropertyKeyValue','id':key,'value':keybox},{'op':'jsObjectDefinePropertyData','object':array,'key':key,'value':value},{'op':'add','id':next_cursor,'left':cursor,'right':one}],'next':[next_cursor]},{'op':'dynamicBox','id':wrapped,'value':array}]);value=wrapped
+                        else:
+                            value=ident();region.append({'op':'jsIteratorNext','id':value,'iterator':iterator})
+                            if default is not None:
+                                length,zero,scratch,missing=(ident() for _ in range(4));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':scratch,'element':{'kind':'dynamic'},'length':length},{'op':'dynamicIs','id':missing,'value':value,'type':{'kind':'jsundefined'}}]);entry,yes,no,result,saved=(ident() for _ in range(5));fallback=[];replacement,replacement_kind=expression(default,fallback,scope,depth+1);replacement=dynamic_value(replacement,replacement_kind,fallback);blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':missing,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':fallback,'term':{'kind':'yield','value':replacement}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);region.extend([{'op':'jsIteratorGuardThrow','iterator':iterator,'body':[{'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks},{'op':'arrayStore','array':scratch,'index':zero,'value':result}]},{'op':'arrayLoad','id':saved,'array':scratch,'index':zero}]);value=saved
+                        if name is not None:
+                            temp='@var-pattern-value:'+ident();scope[temp]=(value,'dynamic');mutable[temp]=False;assignment={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':{'type':'Identifier','name':temp}}};region.extend(statements([assignment],scope,mutable,depth+1));scope.pop(temp,None);mutable.pop(temp,None)
+                    done,unfinished=(ident() for _ in range(2));region.extend([{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':unfinished,'value':done},{'op':'if','condition':unfinished,'then':[{'op':'jsIteratorClose','iterator':iterator}],'else':[]}]);continue
+                if k=='@varObjectPattern':
+                    source=item['source']
+                    if source.get('type') in ('ObjectExpression','ArrayExpression'): dynamic_literal_ids.add(id(source))
+                    original,kind=expression(source,region,scope,depth+1);original=dynamic_value(original,kind,region);obj=ident();region.append({'op':'jsToObject','id':obj,'value':original});excluded=[]
+                    for key,name,default in item['fields']:
+                        if key is None:
+                            target,parent,parent_box,value=(ident() for _ in range(4));region.extend([{'op':'jsObjectNew','id':target},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':target,'prototype':parent_box}]);copy_object_excluding(target,obj,excluded,region);region.append({'op':'dynamicBox','id':value,'value':target})
+                        else:
+                            raw=key.encode('utf-16-le','surrogatepass');text_key,key_id,value=(ident() for _ in range(3));region.extend([{'op':'text','id':text_key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_id,'value':text_key},{'op':'jsObjectGetPropertyReceiver','id':value,'object':obj,'key':key_id,'receiver':original}]);excluded.append(key_id)
+                            if default is not None:
+                                missing=ident();region.append({'op':'dynamicIs','id':missing,'value':value,'type':{'kind':'jsundefined'}});entry,yes,no,result=(ident() for _ in range(4));fallback=[];replacement,replacement_kind=expression(default,fallback,scope,depth+1);replacement=dynamic_value(replacement,replacement_kind,fallback);blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':missing,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':fallback,'term':{'kind':'yield','value':replacement}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});value=result
+                        temp='@var-pattern-value:'+ident();scope[temp]=(value,'dynamic');mutable[temp]=False;assignment={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':{'type':'Identifier','name':temp}}};region.extend(statements([assignment],scope,mutable,depth+1));scope.pop(temp,None);mutable.pop(temp,None)
+                    continue
                 if k=='ThrowStatement':
                     argument=item.get('argument',{})
                     if argument.get('type') in ('ObjectExpression','ArrayExpression'): dynamic_literal_ids.add(id(argument))

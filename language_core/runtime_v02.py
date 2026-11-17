@@ -875,7 +875,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             bits=int(t.kind[1:]);valid=type(value) is int and -(1<<(bits-1))<=value<(1<<(bits-1))
         if not valid: fail('INVALID_PROGRAM','input type')
     remaining=max_steps; input_index=0
-    callback_depth=[0]
+    callback_depth=[0];active_depth=[]
     def shared_callback(fid):
         origin_functions=functions;origin_classes=classes;origin_parents=parents
         def callback(*args):
@@ -891,6 +891,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         kind='jump'
         def __init__(self,target,args): self.target=target;self.args=args
     def execute(region,scope,depth=0):
+        active_depth.append(depth)
+        try: return execute_region(region,scope,depth)
+        finally: active_depth.pop()
+    def execute_region(region,scope,depth=0):
         nonlocal remaining,input_index
         if depth>128: fail('RESOURCE_LIMIT','call or region depth')
         for op in region:
@@ -1017,7 +1021,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         def callback(*args):
                             local={'__types__':value_types}
                             for param,arg in zip(fn['params'],args): local[param['id']]=arg
-                            outcome=execute(fn['body'],local,call_depth+1)
+                            outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
                             if outcome.kind=='throw': raise VMThrow(outcome.value)
                             if outcome.kind!='return': fail('INVALID_PROGRAM','function did not return')
                             return outcome.value
@@ -1057,7 +1061,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         try:
                             if callback_depth[0]>128: fail('RESOURCE_LIMIT','JavaScript timezone callback depth')
                             local={'__types__':value_types,fn['params'][0]['id']:value}
-                            outcome=execute(fn['body'],local,callback_depth[0])
+                            outcome=execute(fn['body'],local,max(callback_depth[0],(active_depth[-1] if active_depth else 0)+1))
                             if outcome.kind=='throw': raise VMThrow(outcome.value)
                             if outcome.kind!='return': fail('INVALID_PROGRAM','JavaScript timezone function did not return')
                             heap._check(Type('i64'),outcome.value)
@@ -1078,7 +1082,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                             try:
                                 if callback_depth[0]>128: fail('RESOURCE_LIMIT','JavaScript timezone callback depth')
                                 local={'__types__':value_types,fn['params'][0]['id']:value}
-                                outcome=execute(fn['body'],local,callback_depth[0])
+                                outcome=execute(fn['body'],local,max(callback_depth[0],(active_depth[-1] if active_depth else 0)+1))
                                 if outcome.kind=='throw': raise VMThrow(outcome.value)
                                 if outcome.kind!='return': fail('INVALID_PROGRAM','JavaScript timezone function did not return')
                                 heap._check(Type('i64'),outcome.value)
@@ -1099,7 +1103,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         callback_depth[0]+=1
                         try:
                             if callback_depth[0]>128: fail('RESOURCE_LIMIT','JavaScript clock callback depth')
-                            outcome=execute(clock_fn['body'],{'__types__':value_types},callback_depth[0])
+                            outcome=execute(clock_fn['body'],{'__types__':value_types},max(callback_depth[0],(active_depth[-1] if active_depth else 0)+1))
                             if outcome.kind=='throw': raise VMThrow(outcome.value)
                             if outcome.kind!='return': fail('INVALID_PROGRAM','JavaScript clock function did not return')
                             heap._check(Type('i64'),outcome.value)
@@ -1146,7 +1150,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         def callback(*args):
                             local={'__types__':value_types}
                             for param,arg in zip(fn['params'],args): local[param['id']]=arg
-                            outcome=execute(fn['body'],local,call_depth+1)
+                            outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
                             if outcome.kind=='throw': raise VMThrow(outcome.value)
                             if outcome.kind!='return': fail('INVALID_PROGRAM','async continuation did not return')
                             return outcome.value
@@ -1159,7 +1163,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         def callback(*args):
                             local={'__types__':value_types}
                             for param,arg in zip(fn['params'],args): local[param['id']]=arg
-                            outcome=execute(fn['body'],local,call_depth+1)
+                            outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
                             if outcome.kind=='throw': raise VMThrow(outcome.value)
                             if outcome.kind!='return': fail('INVALID_PROGRAM','await continuation did not return')
                             return outcome.value
@@ -1214,7 +1218,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                             def callback(*args):
                                 local={'__types__':value_types}
                                 for param,arg in zip(fn['params'],args): local[param['id']]=arg
-                                outcome=execute(fn['body'],local,call_depth+1)
+                                outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
                                 if outcome.kind=='throw': raise VMThrow(outcome.value)
                                 if outcome.kind!='return': fail('INVALID_PROGRAM','accessor did not return')
                                 return outcome.value
@@ -1228,7 +1232,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         def callback(*args):
                             local={'__types__':value_types}
                             for param,arg in zip(fn['params'],args): local[param['id']]=arg
-                            outcome=execute(fn['body'],local,call_depth+1)
+                            outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
                             if outcome.kind=='throw': raise VMThrow(outcome.value)
                             if outcome.kind!='return': fail('INVALID_PROGRAM','accessor did not return')
                             return outcome.value
@@ -1252,7 +1256,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         def callback(*args):
                             local={'__types__':value_types}
                             for param,arg in zip(fn['params'],args): local[param['id']]=arg
-                            outcome=execute(fn['body'],local,call_depth+1)
+                            outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
                             if outcome.kind=='throw': raise VMThrow(outcome.value)
                             if outcome.kind!='return': fail('INVALID_PROGRAM','iterator function did not return')
                             return outcome.value
@@ -1395,7 +1399,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if callback_depth[0]>128: fail('RESOURCE_LIMIT','shared callback depth')
             local={'__types__':value_types}
             for param,arg in zip(fn['params'],args): local[param['id']]=arg
-            outcome=execute(fn['body'],local,callback_depth[0])
+            outcome=execute(fn['body'],local,max(callback_depth[0],(active_depth[-1] if active_depth else 0)+1))
             if outcome.kind=='throw': raise VMThrow(outcome.value)
             if outcome.kind!='return': fail('INVALID_PROGRAM','shared JavaScript callback did not return')
             return outcome.value
@@ -1404,6 +1408,8 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     previous_active=heap._js_callable_active;previous_dispatch=heap._js_shared_dispatch
     heap._js_callable_active=True
     if _shared_state is not None: heap._js_shared_dispatch=dispatch_shared
-    try: result=execute(instructions,{'__types__':value_types})
+    try:
+        try: result=execute(instructions,{'__types__':value_types})
+        except RecursionError: fail('RESOURCE_LIMIT','call or region depth')
     finally: heap._js_callable_active=previous_active;heap._js_shared_dispatch=previous_dispatch
     return (result,heap.events(),heap) if return_heap else (result,heap.events())
