@@ -23,6 +23,10 @@ class VMThrow(Exception):
         self.type_name=type_name.type_name if self.exception_value is not None else type_name
         super().__init__(self.type_name)
 
+class JSAsyncGeneratorDelegation(Exception):
+    def __init__(self,value,callback,captures):
+        self.value=value;self.callback=callback;self.captures=captures;self.iterator=None;self.next_method=None;self.sync=False
+
 class JSGeneratorAwait(Exception):
     def __init__(self,value,callback,captures):
         self.value=value;self.callback=callback;self.captures=captures
@@ -919,7 +923,7 @@ class Heap:
 
     def js_async_generator_new(self,function,callback,args):
         generator=self.js_generator_new(function,callback,args,default_prototype=self.js_async_generator_prototype)
-        self._js_object(generator.value)['async_generator_frame']={'requests':deque(),'busy':False,'pumping':False}
+        self._js_object(generator.value)['async_generator_frame']={'requests':deque(),'busy':False,'pumping':False,'advancing':False,'advance_queue':deque()}
         return generator
 
     def js_async_generator_await(self,value,callback):
@@ -950,9 +954,97 @@ class Heap:
         def finish(state,value):
             _,_,request=frame['requests'].popleft();self.js_promise_settle(request,state,value);frame['busy']=False
             if not frame['pumping']: self.js_async_generator_pump(generator)
-        def advance(method,value):
+        def delegate_step(method,value):
+            generator_frame=self._js_object(generator.value)['generator_frame'];delegate=generator_frame['async_delegate']
+            def dispatch(kind,completion):
+                generator_frame.pop('async_delegate',None)
+                advance(('delegateNext','delegateReturn','delegateThrow')[kind],completion)
+            def thrown(error): dispatch(2,self.js_promise_throw_value(error))
+            def method_result(status,received):
+                if status=='rejected': dispatch(2,received);return
+                try:
+                    if self._js_value(received)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                    base=self.js_property_base(received)
+                    done=self.js_truthy(self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('done')),received))
+                    output=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('value')),received)
+                    if done: dispatch(1 if method=='return' else 0,output)
+                    else: finish('fulfilled',result(output,False))
+                except VMThrow as error: thrown(error)
+            def adapt_sync(received):
+                if self._js_value(received)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                base=self.js_property_base(received)
+                done=self.js_truthy(self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('done')),received))
+                output=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('value')),received)
+                wrapped=self.js_promise_new()
+                def settled(status,value):
+                    if status=='rejected' and not done and method!='return':
+                        try:
+                            close=self.js_object_get_property_receiver(self.js_property_base(delegate.iterator),DynamicValue(Type('text'),Text.from_string('return')),delegate.iterator)
+                            if self._js_value(close)[0] not in ('jsundefined','jsnull'):
+                                closed=self.js_call(close,delegate.iterator,[])
+                                if self._js_value(closed)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                        except VMThrow: pass
+                    self.js_promise_settle(wrapped,status,result(value,done) if status=='fulfilled' else value)
+                try: self.js_async_generator_await(output,settled)
+                except VMThrow as error: settled('rejected',self.js_promise_throw_value(error))
+                self.js_async_generator_await(wrapped,method_result)
+            def missing_throw():
+                error=self.js_error_from_throw('javascript.TypeError')
+                rejected=self.js_promise_static('reject',self.js_intrinsic_callable('Promise'),[error])
+                self.js_async_generator_await(rejected,method_result)
+            try:
+                if delegate.iterator is None:
+                    source=delegate.value
+                    if self._js_value(source)[0] in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+                    async_method=self.js_object_get_property_receiver(self.js_property_base(source),self.js_symbol_well_known('asyncIterator'),source)
+                    if self._js_value(async_method)[0] in ('jsundefined','jsnull'):
+                        delegate.sync=True;async_method=self.js_object_get_property_receiver(self.js_property_base(source),self.js_symbol_iterator(),source)
+                    iterator=self.js_call(async_method,source,[])
+                    if self._js_value(iterator)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                    next_method=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string('next')),iterator)
+                    delegate.iterator=iterator;delegate.next_method=next_method
+                iterator=delegate.iterator
+                if method=='next': target=delegate.next_method
+                else:
+                    target=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string(method)),iterator)
+                    kind,_=self._js_value(target)
+                    if kind in ('jsundefined','jsnull'):
+                        if method=='return':
+                            if delegate.sync:
+                                wrapped=self.js_promise_new();self.js_promise_settle(wrapped,'fulfilled',result(value,True))
+                                self.js_async_generator_await(wrapped,method_result)
+                            else: dispatch(1,value)
+                            return
+                        close=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string('return')),iterator)
+                        close_kind,_=self._js_value(close)
+                        if close_kind in ('jsundefined','jsnull'): missing_throw();return
+                        if close_kind!='jsfunction': raise VMThrow('javascript.TypeError')
+                        closed=self.js_call(close,iterator,[])
+                        if delegate.sync:
+                            if self._js_value(closed)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                            missing_throw();return
+                        def closed_result(status,closed):
+                            if status=='rejected': dispatch(2,closed)
+                            elif self._js_value(closed)[0] not in ('jsobject','jsfunction'): dispatch(2,self.js_error_from_throw('javascript.TypeError'))
+                            else: missing_throw()
+                        self.js_async_generator_await(closed,closed_result);return
+                    if kind!='jsfunction': raise VMThrow('javascript.TypeError')
+                received=self.js_call(target,iterator,[value])
+                if delegate.sync: adapt_sync(received)
+                else: self.js_async_generator_await(received,method_result)
+            except VMThrow as error:
+                if delegate.sync and delegate.iterator is not None:
+                    rejected=self.js_promise_static('reject',self.js_intrinsic_callable('Promise'),[self.js_promise_throw_value(error)])
+                    self.js_async_generator_await(rejected,method_result)
+                else: thrown(error)
+        def advance_one(method,value):
+            generator_frame=self._js_object(generator.value)['generator_frame']
+            if generator_frame['state']=='suspendedAsyncDelegate' and method in ('next','return','throw'):
+                delegate_step(method,value);return
             try: outcome=self.js_generator_resume(method,generator,[value],_async_internal=True)
             except VMThrow as error: finish('rejected',self.js_promise_throw_value(error));return
+            if isinstance(outcome,JSAsyncGeneratorDelegation):
+                delegate_step('next',DynamicValue(Type('jsundefined'),None));return
             if isinstance(outcome,JSGeneratorAwait):
                 def await_body(status,settled): advance('awaitFulfilled' if status=='fulfilled' else 'awaitRejected',settled)
                 try: self.js_async_generator_await(outcome.value,await_body)
@@ -960,6 +1052,8 @@ class Heap:
                 return
             done=self.js_truthy(self.js_object_get(outcome.value,Text.from_string('done')))
             yielded=self.js_object_get(outcome.value,Text.from_string('value'))
+            if method=='delegateReturn' and done and self._js_same_value(yielded,value):
+                finish('fulfilled',result(yielded,True));return
             def awaited(state,settled):
                 if state=='rejected':
                     if done: finish('rejected',settled)
@@ -967,6 +1061,14 @@ class Heap:
                 else: finish('fulfilled',result(settled,done))
             try: self.js_async_generator_await(yielded,awaited)
             except VMThrow as error: awaited('rejected',self.js_promise_throw_value(error))
+        def advance(method,value):
+            frame['advance_queue'].append((method,value))
+            if frame['advancing']: return
+            frame['advancing']=True
+            try:
+                while frame['advance_queue']:
+                    queued_method,queued_value=frame['advance_queue'].popleft();advance_one(queued_method,queued_value)
+            finally: frame['advancing']=False
         try:
             while frame['requests'] and not frame['busy']:
                 frame['busy']=True;method,value,_=frame['requests'][0]
@@ -1030,6 +1132,11 @@ class Heap:
         ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),prototype))
         self._js_object(ref)['generator_frame']={'state':'suspendedStart','function':function,'active':function if active is None else active,'callback':callback,'args':args,'captures':()}
         return DynamicValue(Type('jsobject'),ref)
+
+    def js_async_generator_yield_star(self,value,callback,captures):
+        if not self._js_generator_frames or self._js_active_function!=self._js_generator_frames[-1]: fail('UNSUPPORTED_FEATURE','async generator delegation outside active frame')
+        self._js_value(value)
+        raise JSAsyncGeneratorDelegation(value,callback,captures)
 
     def js_async_generator_await_suspend(self,value,callback,captures):
         if not self._js_generator_frames or self._js_active_function!=self._js_generator_frames[-1]: fail('UNSUPPORTED_FEATURE','JavaScript async generator await outside active frame')
@@ -1095,6 +1202,7 @@ class Heap:
             return DynamicValue(Type('jsobject'),ref)
         if state=='executing': raise VMThrow('javascript.TypeError')
         if state=='suspendedAwait' and (not _async_internal or method not in ('awaitFulfilled','awaitRejected')): fail('INVALID_PROGRAM','async generator await resume')
+        if state=='suspendedAsyncDelegate' and (not _async_internal or method not in ('delegateNext','delegateReturn','delegateThrow')): fail('INVALID_PROGRAM','async generator delegation resume')
         if state=='completed':
             if method=='throw': raise VMThrow(value)
             return result(value if method=='return' else undefined,True)
@@ -1106,7 +1214,7 @@ class Heap:
         frame['state']='executing';previous=self._js_active_function;self._js_active_function=frame['active'];self._js_generator_frames.append(frame['active'])
         try:
             delegate=frame.get('delegate') if state=='suspendedYield' else None
-            callback=(lambda:frame['callback'](*frame['args'])) if state=='suspendedStart' else (lambda:frame['callback'](value,method=='awaitRejected',*frame['captures'])) if state=='suspendedAwait' else (lambda:frame['callback'](value,{'next':0,'return':1,'throw':2}[method],*frame['captures']))
+            callback=(lambda:frame['callback'](*frame['args'])) if state=='suspendedStart' else (lambda:frame['callback'](value,method=='awaitRejected',*frame['captures'])) if state=='suspendedAwait' else (lambda:frame['callback'](value,{'delegateNext':0,'delegateReturn':1,'delegateThrow':2}[method],*frame['captures'])) if state=='suspendedAsyncDelegate' else (lambda:frame['callback'](value,{'next':0,'return':1,'throw':2}[method],*frame['captures']))
             while True:
                 try:
                     if delegate is not None:
@@ -1124,6 +1232,11 @@ class Heap:
                     callback=lambda transfer=transfer:transfer.callback(*transfer.args)
                 except JSGeneratorDelegation as delegation:
                     delegate=delegation;method='next';value=undefined
+                except JSAsyncGeneratorDelegation as suspension:
+                    if not _async_internal:
+                        frame['state']='completed';fail('UNSUPPORTED_FEATURE','async delegation in synchronous generator')
+                    frame['state']='suspendedAsyncDelegate';frame['callback']=suspension.callback;frame['captures']=suspension.captures;frame['async_delegate']=suspension
+                    return suspension
                 except JSGeneratorAwait as suspension:
                     if not _async_internal:
                         frame['state']='completed';fail('UNSUPPORTED_FEATURE','await in synchronous generator')
@@ -4776,7 +4889,7 @@ class Heap:
         if obj.get('intrinsic')=='Date': return
         if obj.get('intrinsic')=='Function': return
         if obj.get('intrinsic') is not None:
-            known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator or obj.get('intrinsic') in ('Array','String') and self._js_well_known_symbols.get('toStringTag') is not None and symbol==self._js_well_known_symbols['toStringTag'].value or obj.get('intrinsic')=='Array' and self._js_well_known_symbols.get('isConcatSpreadable') is not None and symbol==self._js_well_known_symbols['isConcatSpreadable'].value or obj.get('intrinsic') in ('String','Boolean','Number','BigInt') and self._js_well_known_symbols.get('toPrimitive') is not None and symbol==self._js_well_known_symbols['toPrimitive'].value or obj.get('intrinsic') in ('String','Boolean','Number','BigInt') and any(self._js_well_known_symbols.get(name) is not None and symbol==self._js_well_known_symbols[name].value for name in ('split','replace','match','search'))
+            known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and self._js_well_known_symbols.get('asyncIterator') is not None and symbol==self._js_well_known_symbols['asyncIterator'].value or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator or obj.get('intrinsic') in ('Array','String') and self._js_well_known_symbols.get('toStringTag') is not None and symbol==self._js_well_known_symbols['toStringTag'].value or obj.get('intrinsic')=='Array' and self._js_well_known_symbols.get('isConcatSpreadable') is not None and symbol==self._js_well_known_symbols['isConcatSpreadable'].value or obj.get('intrinsic') in ('String','Boolean','Number','BigInt') and self._js_well_known_symbols.get('toPrimitive') is not None and symbol==self._js_well_known_symbols['toPrimitive'].value or obj.get('intrinsic') in ('String','Boolean','Number','BigInt') and any(self._js_well_known_symbols.get(name) is not None and symbol==self._js_well_known_symbols[name].value for name in ('split','replace','match','search'))
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
     def _js_check_symbol_mutation(self,obj,symbol):
         if obj.get('boxed') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper symbol mutation')

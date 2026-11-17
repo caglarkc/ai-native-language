@@ -2164,7 +2164,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     child=pending_async_generator.pop()
                                     if isinstance(child,list): pending_async_generator.extend(child);continue
                                     if not isinstance(child,dict): continue
-                                    if child.get('type')=='AwaitExpression' and child is not awaited or child.get('type')=='YieldExpression' and child.get('delegate'): fail('UNSUPPORTED_FEATURE','JavaScript async generator suspension profile')
+                                    if child.get('type')=='AwaitExpression' and child is not awaited or child.get('type')=='YieldExpression' and child.get('delegate') and protected: fail('UNSUPPORTED_FEATURE','JavaScript async generator suspension profile')
                                     if child.get('type')=='YieldExpression' and child not in tests: fail('UNSUPPORTED_FEATURE','JavaScript async generator nested yield')
                                     if child.get('type') in ('AssignmentExpression','UpdateExpression') and child not in tests: fail('UNSUPPORTED_FEATURE','JavaScript async generator expression mutation')
                                     pending_async_generator.extend(child.values())
@@ -2892,6 +2892,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if target is not None and target[0]=='assign':
                                     name=target[1]['name'];binding=active_scope.get(name)
                                     if binding is None or not active_mutable.get(name,False) or binding[1].startswith(('cell:tdz-','param:','class:')) or binding[1].startswith('cell:') and binding[1]!='cell:dynamic': fail('UNSUPPORTED_FEATURE','JavaScript generator yield assignment binding')
+                                    if is_async_generator and binding[1]!='dynamic': fail('UNSUPPORTED_FEATURE','JavaScript async generator yield assignment binding')
                                 argument=candidate.get('argument')
                                 if generator_has_boundary(loop_context): value=generator_for_of_operand(argument,active_scope,region,loop_context)
                                 elif argument is None: value=ident();region.append({'op':'jsUndefined','id':value})
@@ -2911,12 +2912,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 else:
                                     next_mutable=dict(active_mutable)
                                     if target is not None:
-                                        temp='@generator-resume:'+ident();next_scope[temp]=(resumed,'dynamic');next_mutable[temp]=False
-                                        if target[0]=='declaration': source=copy.deepcopy(target[1]);source['declarations'][0]['init']={'type':'Identifier','name':temp};allowed_decls.add(id(source))
-                                        else: source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target[1],'right':{'type':'Identifier','name':temp}}}
-                                        continued.extend(statements([source],next_scope,next_mutable,depth+1));next_scope.pop(temp,None);next_mutable.pop(temp,None)
+                                        if is_async_generator:
+                                            target_name=target[1]['declarations'][0]['id']['name'] if target[0]=='declaration' else target[1]['name'];next_scope[target_name]=(resumed,'dynamic')
+                                            if target[0]=='declaration': next_mutable[target_name]=target[1]['kind']=='let'
+                                        else:
+                                            temp='@generator-resume:'+ident();next_scope[temp]=(resumed,'dynamic');next_mutable[temp]=False
+                                            if target[0]=='declaration': source=copy.deepcopy(target[1]);source['declarations'][0]['init']={'type':'Identifier','name':temp};allowed_decls.add(id(source))
+                                            else: source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target[1],'right':{'type':'Identifier','name':temp}}}
+                                            continued.extend(statements([source],next_scope,next_mutable,depth+1));next_scope.pop(temp,None);next_mutable.pop(temp,None)
                                     continued.extend(lower_generator_sequence(sequence[index+1:],next_scope,next_mutable,loop_context))
-                                definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});region.append({'op':'jsAsyncGeneratorYield' if is_async_generator else 'jsGeneratorYieldStar' if candidate.get('delegate') else 'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
+                                definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});region.append({'op':('jsAsyncGeneratorYieldStar' if candidate.get('delegate') else 'jsAsyncGeneratorYield') if is_async_generator else 'jsGeneratorYieldStar' if candidate.get('delegate') else 'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
                             if generator_has_boundary(loop_context) and kind in ('ExpressionStatement','ReturnStatement','ThrowStatement'):
                                 expr=statement.get('expression') if kind=='ExpressionStatement' else statement.get('argument')
                                 if kind=='ExpressionStatement' and expr.get('type')=='AssignmentExpression':
