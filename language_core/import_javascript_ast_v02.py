@@ -3962,7 +3962,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     flag=binding['lexicalFlag']
                     if binding.get('kind')!='dynamic' or not isinstance(flag,str) or not flag: fail('INVALID_FORMAT','JavaScript lexical binding')
                     ready=ident();missing=ident();region.extend([{'op':'globalLoad','id':ready,'name':flag,'type':{'kind':'bool'}},{'op':'not','id':missing,'value':ready},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]}])
-                out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':{'kind':binding['kind']}});return out,binding['kind']
+                out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':descriptor(binding['kind'])});return out,binding['kind']
             if node['name'] in ('globalThis','NaN','Infinity') and node['name'] not in scope and unshadowed_builtin(node['name'],scope):
                 obj=ident();key=ident();present=ident();missing=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':list(map(ord,node['name']))},{'op':'jsObjectHas','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]},{'op':'jsObjectGet','id':out,'object':obj,'key':key}]);return out,'dynamic'
             if node['name']=='arguments' and node['name'] not in scope and '@argumentsObject' in scope: return scope['@argumentsObject']
@@ -4502,6 +4502,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if operator=='**': return bigint_power(region,ident,left,right,negative_error='javascript.RangeError'),'bigint'
                     if operator in ('/','%'): return trunc_bigint_divmod(region,ident,left,right,remainder=operator=='%'),'bigint'
                     out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,'bigint'
+                if operator=='+' and lt==rt=='text':
+                    out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
                 if numeric_coercion=='extended' and operator=='+' and (lt in ('dynamic','text','jsobject','symbol') or rt in ('dynamic','text','jsobject','symbol')):
                     left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region)
                     return dynamic_addition(left,right,region),'dynamic'
@@ -5381,7 +5383,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             value=dynamic_value(value,t,region);t='dynamic'
                         if binding['kind']=='f64' and t=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value,t=converted,'f64'
                         if t!=binding['kind']: fail('INVALID_PROGRAM','JavaScript global type')
-                        region.append({'op':'globalStore','name':binding['name'],'type':{'kind':t},'value':value});continue
+                        region.append({'op':'globalStore','name':binding['name'],'type':descriptor(t),'value':value});continue
                     if var not in scope or not mutable[var]: fail('UNRESOLVED_BINDING','JavaScript assignment target')
                     if branch: fail('UNSUPPORTED_FEATURE','JavaScript loop branch assignment')
                     value,t=expression(assignment['right'],region,scope)

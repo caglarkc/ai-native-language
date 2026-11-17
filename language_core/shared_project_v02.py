@@ -15,7 +15,7 @@ def _valid_constraint(constraint, descriptor):
 
 
 def decode_initial_state(state):
-    from .values_v02 import UnicodeText, ByteString, Float64
+    from .values_v02 import Text, UnicodeText, ByteString, Float64
     if not isinstance(state,dict) or set(state)!={'format','globals'} or state['format']!='0.1' or not isinstance(state['globals'],list): fail('INVALID_FORMAT','stored global state')
     declarations=[];initial={};names=[]
     for item in state['globals']:
@@ -38,6 +38,7 @@ def decode_initial_state(state):
         elif t.kind=='dynamic' and isinstance(v,dict) and set(v)=={'kind'} and v['kind'] in ('jsnull','jsundefined'):
             from .values_v02 import DynamicValue, Type
             v=DynamicValue(Type(v['kind']),None)
+        elif t.kind=='text' and not t.nullable and isinstance(v,list): v=Text(tuple(v))
         elif t.kind=='unicode' and not t.nullable and isinstance(v,list): v=UnicodeText(tuple(v))
         elif t.kind=='f64' and isinstance(v,str) and len(v)==16 and all(x in '0123456789abcdef' for x in v): v=Float64(int(v,16))
         elif t.kind=='bytes' and isinstance(v,list): v=ByteString(tuple(v))

@@ -48,6 +48,7 @@ def emit_javascript_project(collection,*,typescript=False):
         elif kind in ('i32','i64','bigint'): expression=str(value)+'n'
         elif kind=='f64': expression='{bits:0x'+format(value.bits,'016x')+'n}'
         elif kind=='unicode': expression=json.dumps(list(value.points))
+        elif kind=='text': expression=json.dumps(list(value.units))
         elif kind=='bytes': expression=json.dumps(list(value.units))
         elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression=json.dumps({'tag':repr(value.type),'value':None},separators=(',',':'))
         elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and isinstance(value,dict) and value.get('kind') in ('goUnsignedSliceNil','goUnsignedSliceLiteral'): expression=json.dumps(value,separators=(',',':'))

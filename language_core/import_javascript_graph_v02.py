@@ -54,16 +54,21 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     if names!=sorted(set(names)) or set(sources)!=set(names) or set(signatures)!=set(names): fail('INVALID_FORMAT','JavaScript source set')
     functions={};global_vars={};exports={};imports={};import_order={};aliases={};module_globals={};module_values={};state=[];module_steps={}
     undefined_value=object()
+    def text_units(value):
+        data=value.encode('utf-16-le','surrogatepass')
+        return [data[i] | data[i+1]<<8 for i in range(0,len(data),2)]
     def static_truthy(value):
         if value is undefined_value or value is None: return False
         if type(value) is bool: return value
         if type(value) in (int,float): return value!=0 and not math.isnan(value)
+        if type(value) is str: return bool(value)
         fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
     def static_value(node,path,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','JavaScript initializer depth')
         kind=node.get('type')
         if kind=='Literal' and node.get('value') is None and node.get('raw')=='null': return None
         if kind=='Literal' and type(node.get('value')) is bool: return node['value']
+        if kind=='Literal' and type(node.get('value')) is str: return node['value']
         if kind=='Literal' and type(node.get('value')) in (int,float):
             value=node['value']
             if type(value) is int and 0<=value<(1<<31) and number_profile=='i32': return value
@@ -101,6 +106,10 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             return static_value(node['consequent'] if static_truthy(condition) else node['alternate'],path,depth+1)
         if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%'):
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1)
+            if node['operator']=='+' and type(left) is str and type(right) is str:
+                value=left+right
+                if len(text_units(value))>1000000: fail('RESOURCE_LIMIT','JavaScript initializer text')
+                return value
             if type(left) not in (int,float) or type(right) not in (int,float): fail('UNSUPPORTED_FEATURE','JavaScript initializer numeric operands')
             # JavaScript Number arithmetic rounds every operation to binary64.
             left=float(left);right=float(right);operator=node['operator']
@@ -115,10 +124,12 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1);op=node['operator']
             numeric=type(left) in (int,float) and type(right) in (int,float)
             if op in ('===','!=='):
-                equal=(left==right if numeric or type(left) is bool and type(right) is bool
+                equal=(text_units(left)==text_units(right) if type(left) is str and type(right) is str
+                       else left==right if numeric or type(left) is bool and type(right) is bool
                        else left is right if left is None or left is undefined_value else False)
                 return equal if op=='===' else not equal
-            if not numeric: fail('UNSUPPORTED_FEATURE','JavaScript initializer comparison')
+            if type(left) is str and type(right) is str: left,right=text_units(left),text_units(right)
+            elif not numeric: fail('UNSUPPORTED_FEATURE','JavaScript initializer comparison')
             if op=='<': return left<right
             if op=='>': return left>right
             if op=='<=': return left<=right
@@ -151,11 +162,11 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 if ident.get('type')!='Identifier' or init is None and decl.get('kind')!='let' or init is not None and not isinstance(init,dict): fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
                 name=ident['name'];key=(path,name)
                 if name in module_globals[path] or key in functions: fail('CONFLICT','JavaScript binding')
-                value=undefined_value if init is None else static_value(init,path);kind='dynamic' if value is None or value is undefined_value else 'bool' if type(value) is bool else 'f64' if type(value) is float else 'i32'
+                value=undefined_value if init is None else static_value(init,path);kind='dynamic' if value is None or value is undefined_value else 'bool' if type(value) is bool else 'text' if type(value) is str else 'f64' if type(value) is float else 'i32'
                 module_values[path][name]=value
                 binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind']=='let'}
                 if kind=='dynamic': binding['objectOnly']=True
-                module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind},'initial':{'kind':'jsundefined' if value is undefined_value else 'jsnull'} if kind=='dynamic' else value if kind=='bool' else struct.pack('>d',value).hex() if kind=='f64' else str(value),**({'constraint':'js-object-or-nullish'} if kind=='dynamic' else {})})
+                module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind,**({'nullable':False} if kind=='text' else {})},'initial':{'kind':'jsundefined' if value is undefined_value else 'jsnull'} if kind=='dynamic' else text_units(value) if kind=='text' else value if kind=='bool' else struct.pack('>d',value).hex() if kind=='f64' else str(value),**({'constraint':'js-object-or-nullish'} if kind=='dynamic' else {})})
                 if exported: exports[path][name]=('global',key)
         else: fail('UNSUPPORTED_FEATURE','JavaScript module initialization')
     def export_name(node):
