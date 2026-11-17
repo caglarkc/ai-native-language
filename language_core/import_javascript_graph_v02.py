@@ -54,6 +54,11 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     if names!=sorted(set(names)) or set(sources)!=set(names) or set(signatures)!=set(names): fail('INVALID_FORMAT','JavaScript source set')
     functions={};global_vars={};exports={};imports={};import_order={};aliases={};module_globals={};module_values={};state=[];module_steps={}
     undefined_value=object()
+    def static_truthy(value):
+        if value is undefined_value or value is None: return False
+        if type(value) is bool: return value
+        if type(value) in (int,float): return value!=0 and not math.isnan(value)
+        fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
     def static_value(node,path,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','JavaScript initializer depth')
         kind=node.get('type')
@@ -83,19 +88,17 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             return value
         if kind=='UnaryExpression' and node.get('operator')=='!':
             value=static_value(node['argument'],path,depth+1)
-            if type(value) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
-            return not value
-        if kind=='LogicalExpression' and node.get('operator') in ('&&','||'):
+            return not static_truthy(value)
+        if kind=='LogicalExpression' and node.get('operator') in ('&&','||','??'):
             left=static_value(node['left'],path,depth+1)
-            if type(left) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
-            if node['operator']=='&&' and not left or node['operator']=='||' and left: return left
-            right=static_value(node['right'],path,depth+1)
-            if type(right) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer logical type')
-            return right
+            op=node['operator']
+            if op=='??':
+                if left is not None and left is not undefined_value: return left
+            elif op=='&&' and not static_truthy(left) or op=='||' and static_truthy(left): return left
+            return static_value(node['right'],path,depth+1)
         if kind=='ConditionalExpression':
             condition=static_value(node['test'],path,depth+1)
-            if type(condition) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
-            return static_value(node['consequent'] if condition else node['alternate'],path,depth+1)
+            return static_value(node['consequent'] if static_truthy(condition) else node['alternate'],path,depth+1)
         if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%'):
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1)
             if type(left) not in (int,float) or type(right) not in (int,float): fail('UNSUPPORTED_FEATURE','JavaScript initializer numeric operands')
