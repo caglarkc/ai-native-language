@@ -80,6 +80,12 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             from .values_v02 import DynamicValue, Heap, Text, Type
             return Heap().js_to_number(DynamicValue(Type('text'),Text(tuple(text_units(value))))).to_float()
         fail('UNSUPPORTED_FEATURE','JavaScript initializer numeric conversion')
+    def static_uint32(value):
+        number=static_number(value)
+        return math.trunc(number)%0x100000000 if math.isfinite(number) else 0
+    def signed32(value):
+        value &= 0xffffffff
+        return value-0x100000000 if value&0x80000000 else value
     def static_truthy(value):
         if value is undefined_value or value is None: return False
         if type(value) is bool: return value
@@ -129,9 +135,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if kind=='UnaryExpression' and node.get('operator')=='~':
             value=static_value(node['argument'],path,depth+1)
             if type(value) is StaticBigInt: return static_bigint(~value)
-            number=static_number(value)
-            unsigned=math.trunc(number)%0x100000000 if math.isfinite(number) else 0
-            return (~unsigned)&0xffffffff if unsigned&0x80000000 else ~unsigned
+            return signed32(~static_uint32(value))
         if kind=='LogicalExpression' and node.get('operator') in ('&&','||','??'):
             left=static_value(node['left'],path,depth+1)
             op=node['operator']
@@ -142,7 +146,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if kind=='ConditionalExpression':
             condition=static_value(node['test'],path,depth+1)
             return static_value(node['consequent'] if static_truthy(condition) else node['alternate'],path,depth+1)
-        if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%','**','&','|','^','<<','>>'):
+        if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%','**','&','|','^','<<','>>','>>>'):
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1)
             if node['operator']=='+' and (type(left) is str or type(right) is str):
                 value=static_string(left)+static_string(right)
@@ -151,6 +155,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             if type(left) is StaticBigInt or type(right) is StaticBigInt:
                 if type(left) is not StaticBigInt or type(right) is not StaticBigInt: fail('UNSUPPORTED_FEATURE','mixed BigInt initializer arithmetic')
                 operator=node['operator']
+                if operator=='>>>': fail('UNSUPPORTED_FEATURE','BigInt unsigned shift initializer')
                 if operator in ('/','%') and right==0: fail('UNSUPPORTED_FEATURE','BigInt initializer division by zero')
                 if operator=='+': value=left+right
                 elif operator=='-': value=left-right
@@ -172,6 +177,17 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     if (left<0)!=(right<0): quotient=-quotient
                     value=quotient if operator=='/' else left-quotient*right
                 return static_bigint(value)
+            if node['operator'] in ('&','|','^','<<','>>','>>>'):
+                operator=node['operator'];a=static_uint32(left);b=static_uint32(right)
+                if operator=='>>>':
+                    result=a>>(b&31)
+                    return result if result<(1<<31) else float(result)
+                if operator=='&': result=a&b
+                elif operator=='|': result=a|b
+                elif operator=='^': result=a^b
+                elif operator=='<<': result=a<<(b&31)
+                else: result=signed32(a)>>(b&31)
+                return signed32(result)
             if node['operator'] not in ('+','-','*','/','%'): fail('UNSUPPORTED_FEATURE','JavaScript numeric initializer operator')
             # JavaScript Number arithmetic rounds every operation to binary64.
             left=static_number(left);right=static_number(right);operator=node['operator']
