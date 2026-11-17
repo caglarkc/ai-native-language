@@ -425,13 +425,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if resolve(scope,op['left'])!=Type('dynamic') or resolve(scope,op['right'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript equality operands')
                 elif resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript value operand')
                 new_id(op['id']);scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool')
-            elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionNewVariadic','jsAsyncFunctionNew','jsAsyncFunctionNewVariadic','jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared','jsAsyncGeneratorFunctionNew'):
-                record(op,('op','id','callee','arity','captures','thisMode','name') if kind in ('jsAsyncFunctionNew','jsAsyncFunctionNewVariadic','jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared','jsAsyncGeneratorFunctionNew') else ('op','id','callee','arity','captures','thisMode','name','constructible') if kind in ('jsFunctionNewObject','jsFunctionNewVariadic') else ('op','id','callee','arity','captures','thisMode') if kind=='jsFunctionNewReceiver' else ('op','id','callee','arity','captures'))
+            elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionNewVariadic','jsAsyncFunctionNew','jsAsyncFunctionNewVariadic','jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared','jsAsyncGeneratorFunctionNew','jsAsyncGeneratorFunctionNewPrepared'):
+                record(op,('op','id','callee','arity','captures','thisMode','name') if kind in ('jsAsyncFunctionNew','jsAsyncFunctionNewVariadic','jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared','jsAsyncGeneratorFunctionNew','jsAsyncGeneratorFunctionNewPrepared') else ('op','id','callee','arity','captures','thisMode','name','constructible') if kind in ('jsFunctionNewObject','jsFunctionNewVariadic') else ('op','id','callee','arity','captures','thisMode') if kind=='jsFunctionNewReceiver' else ('op','id','callee','arity','captures'))
                 if kind!='jsFunctionNew' and op['thisMode'] not in ('strict','sloppy'): fail('INVALID_PROGRAM','JavaScript function this mode')
-                if kind in ('jsAsyncFunctionNew','jsAsyncFunctionNewVariadic','jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared','jsAsyncGeneratorFunctionNew') and (not isinstance(op['name'],str) or len(op['name'])>4096): fail('INVALID_PROGRAM','JavaScript async function metadata')
+                if kind in ('jsAsyncFunctionNew','jsAsyncFunctionNewVariadic','jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared','jsAsyncGeneratorFunctionNew','jsAsyncGeneratorFunctionNewPrepared') and (not isinstance(op['name'],str) or len(op['name'])>4096): fail('INVALID_PROGRAM','JavaScript async function metadata')
                 if kind in ('jsFunctionNewObject','jsFunctionNewVariadic') and (not isinstance(op['name'],str) or len(op['name'])>4096 or type(op['constructible']) is not bool): fail('INVALID_PROGRAM','JavaScript function object metadata')
                 if not isinstance(op['callee'],str) or op['callee'] not in functions or type(op['arity']) is not int or not 0<=op['arity']<=64 or not isinstance(op['captures'],list) or len(op['captures'])>64: fail('INVALID_PROGRAM','JavaScript function descriptor')
-                fn=functions[op['callee']];expected=[Type('dynamic' if kind!='jsFunctionNew' else 'jsobject')]+([Type('array',element=Type('dynamic'))] if kind in ('jsFunctionNewVariadic','jsAsyncFunctionNewVariadic','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared') else [Type('dynamic')]*op['arity'])+[resolve(scope,x) for x in op['captures']]
+                fn=functions[op['callee']];expected=[Type('dynamic' if kind!='jsFunctionNew' else 'jsobject')]+([Type('array',element=Type('dynamic'))] if kind in ('jsFunctionNewVariadic','jsAsyncFunctionNewVariadic','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared','jsAsyncGeneratorFunctionNewPrepared') else [Type('dynamic')]*op['arity'])+[resolve(scope,x) for x in op['captures']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript function signature')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsGeneratorBodyNew':
@@ -900,7 +900,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 for key,value in item.items():
                     if isinstance(value,str) and value in async_generator_functions:
                         if key=='id' and item.get('op')=='function': continue
-                        if key=='callee' and item.get('op') in ('jsAsyncGeneratorFunctionNew','jsAsyncGeneratorYield','jsAsyncGeneratorYieldStar','jsAsyncGeneratorAwait','jsAsyncGeneratorContinue'): continue
+                        if key=='callee' and item.get('op') in ('jsAsyncGeneratorFunctionNew','jsAsyncGeneratorFunctionNewPrepared','jsGeneratorBodyNew','jsAsyncGeneratorYield','jsAsyncGeneratorYieldStar','jsAsyncGeneratorAwait','jsAsyncGeneratorContinue'): continue
                         fail('UNSUPPORTED_FEATURE','JavaScript async generator function alias')
                     pending.append(value)
             elif isinstance(item,list): pending.extend(item)
@@ -1091,7 +1091,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsInstanceOf': scope[op['id']]=heap.js_instanceof(scope[op['left']],scope[op['right']])
                 elif kind=='jsAbstractEqual': scope[op['id']]=heap.js_abstract_equal(scope[op['left']],scope[op['right']])
                 elif kind=='jsRelational': scope[op['id']]=heap.js_relational(scope[op['left']],scope[op['right']],op['operator'])
-                elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionNewVariadic','jsAsyncFunctionNew','jsAsyncFunctionNewVariadic','jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared','jsAsyncGeneratorFunctionNew'):
+                elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionNewVariadic','jsAsyncFunctionNew','jsAsyncFunctionNewVariadic','jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared','jsAsyncGeneratorFunctionNew','jsAsyncGeneratorFunctionNewPrepared'):
                     fn=functions[op['callee']]
                     def make_function(fn,call_depth):
                         def callback(*args):
@@ -1105,7 +1105,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         return callback
                     callback=shared_callback(op['callee']) if _shared_state is not None else make_function(fn,depth)
                     captures=tuple(scope[x] for x in op['captures'])
-                    if kind=='jsAsyncGeneratorFunctionNew': scope[op['id']]=heap.js_async_generator_function_new(op['arity'],callback,captures,op['thisMode'],op['name'])
+                    if kind in ('jsAsyncGeneratorFunctionNew','jsAsyncGeneratorFunctionNewPrepared'): scope[op['id']]=heap.js_async_generator_function_new(op['arity'],callback,captures,op['thisMode'],op['name'],prepared=kind=='jsAsyncGeneratorFunctionNewPrepared')
                     elif kind in ('jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorFunctionNewPrepared'): scope[op['id']]=heap.js_generator_function_new(op['arity'],callback,captures,op['thisMode'],op['name'],variadic=kind!='jsGeneratorFunctionNew',prepared=kind=='jsGeneratorFunctionNewPrepared')
                     elif kind in ('jsAsyncFunctionNew','jsAsyncFunctionNewVariadic'): scope[op['id']]=heap.js_async_function_new(op['arity'],callback,captures,op['thisMode'],op['name'],variadic=kind=='jsAsyncFunctionNewVariadic')
                     elif kind in ('jsFunctionNewObject','jsFunctionNewVariadic'): scope[op['id']]=(heap.js_function_new_variadic if kind=='jsFunctionNewVariadic' else heap.js_function_new_object)(op['arity'],callback,captures,op['thisMode'],op['name'],op['constructible'])
@@ -1123,7 +1123,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                             return outcome.value
                         return callback
                     callback=shared_callback(op['callee']) if _shared_state is not None else make_generator_body(fn)
-                    scope[op['id']]=heap.js_generator_body_new(callback,tuple(scope[x] for x in op['captures']))
+                    sync_body=op['callee'] in yield_functions;async_body=op['callee'] in async_generator_functions
+                    if sync_body and async_body: fail('UNSUPPORTED_FEATURE','mixed generator body suspension')
+                    scope[op['id']]=heap.js_generator_body_new(callback,tuple(scope[x] for x in op['captures']),flavor='async' if async_body else 'sync' if sync_body else 'neutral')
                 elif kind in ('jsFunctionOwnGet','jsFunctionOwnHas','jsFunctionOwnDelete'):
                     method={'jsFunctionOwnGet':heap.js_function_own_get,'jsFunctionOwnHas':heap.js_function_own_has,'jsFunctionOwnDelete':heap.js_function_own_delete}[kind]
                     scope[op['id']]=method(scope[op['function']],scope[op['key']])

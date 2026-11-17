@@ -1437,8 +1437,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     argument_search.extend(part.values())
             non_simple=rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures) or bool(nested_objects)
             mapped_arguments=uses_own_arguments and not function_strict and not non_simple
+            if is_async_generator and (rest_name is not None or uses_own_arguments): generator_prepared=True
             variadic=rest_name is not None or uses_own_arguments or generator_prepared
-            if is_async_generator and variadic: fail('UNSUPPORTED_FEATURE','JavaScript async generator parameter profile')
             shadowed=set(binding_names)|{p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
             if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
             actual_array=None;actual_parameters=[]
@@ -2364,13 +2364,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if node.get('type')=='BinaryExpression' and node.get('operator') in ('<','<=','>','>='):
                             left,left_kind=expression(node['left'],region,scope_now,depth+1);left=dynamic_value(left,left_kind,region);right,right_kind=expression(node['right'],region,scope_now,depth+1);right=dynamic_value(right,right_kind,region);value=ident();region.append({'op':'jsRelational','id':value,'left':left,'right':right,'operator':node['operator']});return value
                         value,value_kind=expression(node,region,scope_now,depth+1);return truthy(value,value_kind,region)
+                    def async_generator_store(name,value,scope_now,region):
+                        binding=scope_now[name]
+                        if binding[1]=='cell:dynamic':
+                            zero=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':binding[0],'index':zero,'value':value}])
+                        else: scope_now[name]=(value,'dynamic')
                     def async_generator_assign(node,scope_now,mutable_now,region):
                         target=node.get('left') if node.get('type')=='AssignmentExpression' else node.get('argument');name=target.get('name') if isinstance(target,dict) else None;binding=scope_now.get(name)
-                        if binding is None or binding[1]!='dynamic' or not mutable_now.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator assignment binding')
-                        if node.get('type')=='UpdateExpression': _,value=dynamic_update(binding[0],node['operator'],region)
+                        if binding is None or binding[1] not in ('dynamic','cell:dynamic') or not mutable_now.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator assignment binding')
+                        if node.get('type')=='UpdateExpression':
+                            old,old_kind=expression(target,region,scope_now,depth+1);old=dynamic_value(old,old_kind,region);_,value=dynamic_update(old,node['operator'],region)
                         else:
                             value,value_kind=expression(node['right'],region,scope_now,depth+1);value=dynamic_value(value,value_kind,region)
-                        scope_now[name]=(value,'dynamic')
+                        async_generator_store(name,value,scope_now,region)
                     def generator_loop_transfer(scope_now,mutable_now,context,again):
                         region=[]
                         if not again and context.get('iterator_key') is not None:
@@ -2524,8 +2530,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 def assign(name,value,sc,region,phase):
                                     if is_async_generator:
                                         binding=sc.get(name);can_assign=active_mutable.get(name,False) or phase=='catch' and name==catch_name
-                                        if binding is None or binding[1]!='dynamic' or not can_assign: fail('UNSUPPORTED_FEATURE','JavaScript async generator try assignment binding')
-                                        sc[name]=(value,'dynamic');return
+                                        if binding is None or binding[1] not in ('dynamic','cell:dynamic') or not can_assign: fail('UNSUPPORTED_FEATURE','JavaScript async generator try assignment binding')
+                                        async_generator_store(name,value,sc,region);return
                                     temp='@generator-try-value:'+ident();sc[temp]=(value,'dynamic');local_mutable=dict(active_mutable);local_mutable[temp]=False
                                     if phase=='catch' and name==catch_name: local_mutable[name]=True
                                     source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':{'type':'Identifier','name':temp}}};region.extend(statements([source],sc,local_mutable,depth+1));sc.pop(temp,None)
@@ -2872,7 +2878,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     name=await_target[1];binding=active_scope.get(name)
                                     if await_target[0]=='declaration':
                                         if binding is not None: fail('UNSUPPORTED_FEATURE','JavaScript async generator declaration shadow')
-                                    elif binding is None or binding[1]!='dynamic' or not active_mutable.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator await assignment binding')
+                                    elif binding is None or binding[1] not in ('dynamic','cell:dynamic') or not active_mutable.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator await assignment binding')
                                 if awaited['argument'].get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(awaited['argument']))
                                 value,value_kind=expression(awaited['argument'],region,active_scope,depth+1);value=dynamic_value(value,value_kind,region);entries=sorted(active_scope.items())
                                 if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async generator await scope')
@@ -2880,10 +2886,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 for key,(old,scope_kind) in entries:
                                     param=ident();params.append({'id':param,'type':descriptor(scope_kind)});captures.append(old);next_scope[key]=(param,scope_kind)
                                 next_mutable=dict(active_mutable)
-                                if await_target is not None:
-                                    next_scope[name]=(resolved,'dynamic')
-                                    if await_target[0]=='declaration': next_mutable[name]=statement['kind']=='let'
                                 continued=[{'op':'if','condition':rejected,'then':[{'op':'jsThrow','value':resolved}],'else':[]}]
+                                if await_target is not None:
+                                    if await_target[0]=='declaration': next_scope[name]=(resolved,'dynamic');next_mutable[name]=statement['kind']=='let'
+                                    else: async_generator_store(name,resolved,next_scope,continued)
                                 if kind in ('ReturnStatement','ThrowStatement'): continued.append({'op':'return' if kind=='ReturnStatement' else 'jsThrow','value':resolved})
                                 else: continued.extend(lower_generator_sequence(sequence[index+1:],next_scope,next_mutable,loop_context))
                                 definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});region.append({'op':'jsAsyncGeneratorAwait','value':value,'callee':continuation,'captures':captures});return region
@@ -2892,7 +2898,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if target is not None and target[0]=='assign':
                                     name=target[1]['name'];binding=active_scope.get(name)
                                     if binding is None or not active_mutable.get(name,False) or binding[1].startswith(('cell:tdz-','param:','class:')) or binding[1].startswith('cell:') and binding[1]!='cell:dynamic': fail('UNSUPPORTED_FEATURE','JavaScript generator yield assignment binding')
-                                    if is_async_generator and binding[1]!='dynamic': fail('UNSUPPORTED_FEATURE','JavaScript async generator yield assignment binding')
+                                    if is_async_generator and binding[1] not in ('dynamic','cell:dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript async generator yield assignment binding')
                                 argument=candidate.get('argument')
                                 if generator_has_boundary(loop_context): value=generator_for_of_operand(argument,active_scope,region,loop_context)
                                 elif argument is None: value=ident();region.append({'op':'jsUndefined','id':value})
@@ -2913,8 +2919,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     next_mutable=dict(active_mutable)
                                     if target is not None:
                                         if is_async_generator:
-                                            target_name=target[1]['declarations'][0]['id']['name'] if target[0]=='declaration' else target[1]['name'];next_scope[target_name]=(resumed,'dynamic')
-                                            if target[0]=='declaration': next_mutable[target_name]=target[1]['kind']=='let'
+                                            target_name=target[1]['declarations'][0]['id']['name'] if target[0]=='declaration' else target[1]['name']
+                                            if target[0]=='declaration': next_scope[target_name]=(resumed,'dynamic');next_mutable[target_name]=target[1]['kind']=='let'
+                                            else: async_generator_store(target_name,resumed,next_scope,continued)
                                         else:
                                             temp='@generator-resume:'+ident();next_scope[temp]=(resumed,'dynamic');next_mutable[temp]=False
                                             if target[0]=='declaration': source=copy.deepcopy(target[1]);source['declarations'][0]['init']={'type':'Identifier','name':temp};allowed_decls.add(id(source))
@@ -2984,7 +2991,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             else: body=prologue+body
             definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
             function=ident();captures=[value for _,value,_ in captured]+([self_cell] if self_cell is not None else [])
-            creation={'op':('jsAsyncGeneratorFunctionNew' if is_async_generator else 'jsGeneratorFunctionNewPrepared' if generator_prepared else 'jsGeneratorFunctionNewVariadic' if variadic else 'jsGeneratorFunctionNew') if is_generator else ('jsAsyncFunctionNewVariadic' if variadic else 'jsAsyncFunctionNew') if is_async else 'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName','')}
+            creation={'op':('jsAsyncGeneratorFunctionNewPrepared' if generator_prepared else 'jsAsyncGeneratorFunctionNew') if is_async_generator else ('jsGeneratorFunctionNewPrepared' if generator_prepared else 'jsGeneratorFunctionNewVariadic' if variadic else 'jsGeneratorFunctionNew') if is_generator else ('jsAsyncFunctionNewVariadic' if variadic else 'jsAsyncFunctionNew') if is_async else 'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName','')}
             if not is_async and not is_generator: creation['constructible']=not is_arrow and not node.get('_classMethod',False)
             region.append(creation)
             if not variadic and parameter_length!=len(parameters):
