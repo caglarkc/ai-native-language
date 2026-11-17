@@ -314,6 +314,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if not isinstance(op['callee'],str) or op['callee'] not in functions or not isinstance(op['args'],list) or len(op['args'])>64: fail('INVALID_PROGRAM','JavaScript async continuation operands')
                 fn=functions[op['callee']];expected=[resolve(scope,x) for x in op['args']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript async continuation signature')
+            elif kind=='jsAsyncGeneratorAwait':
+                record(op,('op','value','callee','captures'))
+                if depth!=1 or expected_return!=Type('dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript async generator await control context')
+                if resolve(scope,op['value'])!=Type('dynamic') or not isinstance(op['callee'],str) or op['callee'] not in functions or not isinstance(op['captures'],list) or len(op['captures'])>64: fail('INVALID_PROGRAM','JavaScript async generator await operands')
+                fn=functions[op['callee']];expected=[Type('dynamic'),Type('bool')]+[resolve(scope,x) for x in op['captures']]
+                if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript async generator await signature')
             elif kind=='jsAsyncAwait':
                 record(op,('op','value','callee','captures'))
                 if depth!=1+await_region_depth[0] or expected_return!=Type('dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript await control context')
@@ -881,7 +887,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         while pending:
             item=pending.pop()
             if isinstance(item,dict):
-                if item.get('op')=='jsAsyncGeneratorYield': return True
+                if item.get('op') in ('jsAsyncGeneratorYield','jsAsyncGeneratorAwait'): return True
                 pending.extend(item.values())
             elif isinstance(item,list): pending.extend(item)
         return False
@@ -894,14 +900,14 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 for key,value in item.items():
                     if isinstance(value,str) and value in async_generator_functions:
                         if key=='id' and item.get('op')=='function': continue
-                        if key=='callee' and item.get('op') in ('jsAsyncGeneratorFunctionNew','jsAsyncGeneratorYield'): continue
+                        if key=='callee' and item.get('op') in ('jsAsyncGeneratorFunctionNew','jsAsyncGeneratorYield','jsAsyncGeneratorAwait'): continue
                         fail('UNSUPPORTED_FEATURE','JavaScript async generator function alias')
                     pending.append(value)
             elif isinstance(item,list): pending.extend(item)
             elif isinstance(item,str) and item in async_generator_functions: fail('UNSUPPORTED_FEATURE','JavaScript async generator function alias')
     def terminates(region):
         for op in region:
-            if op.get('op') in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait','jsAsyncContinue','jsGeneratorYield','jsGeneratorYieldStar','jsGeneratorContinue','jsAsyncGeneratorYield','cfgJump'): return True
+            if op.get('op') in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait','jsAsyncContinue','jsGeneratorYield','jsGeneratorYieldStar','jsGeneratorContinue','jsAsyncGeneratorYield','jsAsyncGeneratorAwait','cfgJump'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
             if op.get('op') in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and terminates(op['body']): return True
             if op.get('op')=='jsTry' and (terminates(op['finally']) or terminates(op['body']) and terminates(op['catch'])): return True
@@ -1274,6 +1280,21 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         return callback
                     callback=shared_callback(op['callee']) if _shared_state is not None else make_continue_callback(fn,0)
                     heap.js_async_continue(callback,tuple(scope[x] for x in op['args']))
+                elif kind=='jsAsyncGeneratorAwait':
+                    fn=functions[op['callee']]
+                    def make_async_generator_await_callback(fn):
+                        def callback(*args):
+                            if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript callback frame')
+                            local={'__types__':value_types}
+                            for param,arg in zip(fn['params'],args): local[param['id']]=arg
+                            outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
+                            if outcome.kind=='throw': raise VMThrow(outcome.value)
+                            if outcome.kind!='return': fail('INVALID_PROGRAM','async generator await continuation did not return')
+                            return outcome.value
+                        return callback
+                    callback=shared_callback(op['callee']) if _shared_state is not None else make_async_generator_await_callback(fn)
+                    heap.js_async_generator_await_suspend(scope[op['value']],callback,tuple(scope[x] for x in op['captures']))
+
                 elif kind=='jsAsyncAwait':
                     fn=functions[op['callee']]
                     def make_await_callback(fn,call_depth):

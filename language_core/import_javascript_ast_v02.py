@@ -2101,15 +2101,49 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             param=ident();generator_body_params.append({'id':param,'type':descriptor(scope_kind)});generator_body_captures.append(value);generator_scope[name]=(param,scope_kind)
                     gen_items=items[1:] if items and items[0].get('directive')=='use strict' else items;accepted_yields=set()
                     if is_async_generator:
+                        expanded=[]
                         for item in gen_items:
-                            part=item.get('expression') if item.get('type')=='ExpressionStatement' else item.get('argument') if item.get('type') in ('ReturnStatement','ThrowStatement') else None
-                            if item.get('type') not in ('ExpressionStatement','ReturnStatement','ThrowStatement') or part is None and item.get('type')=='ExpressionStatement': fail('UNSUPPORTED_FEATURE','JavaScript async generator control flow')
+                            value=item.get('expression') if item.get('type')=='ExpressionStatement' else item.get('argument') if item.get('type')=='ReturnStatement' else None
+                            if isinstance(value,dict) and value.get('type')=='YieldExpression' and not value.get('delegate') and isinstance(value.get('argument'),dict) and value['argument'].get('type')=='AwaitExpression':
+                                temporary='@async-generator-await:'+ident();source={'type':'VariableDeclaration','kind':'const','declarations':[{'type':'VariableDeclarator','id':{'type':'Identifier','name':temporary},'init':value['argument']}]};replacement=copy.deepcopy(item);replacement_value=replacement.get('expression') if item['type']=='ExpressionStatement' else replacement['argument'];replacement_value['argument']={'type':'Identifier','name':temporary};expanded.extend([source,replacement])
+                            else: expanded.append(item)
+                        gen_items=expanded
+                    def async_generator_await_form(statement):
+                        kind=statement.get('type');target=None
+                        part=statement.get('expression') if kind=='ExpressionStatement' else statement.get('argument') if kind in ('ReturnStatement','ThrowStatement') else None
+                        if kind=='ExpressionStatement' and isinstance(part,dict) and part.get('type')=='AssignmentExpression' and part.get('operator')=='=' and part.get('left',{}).get('type')=='Identifier': target=('assign',part['left']['name']);part=part.get('right')
+                        elif kind=='VariableDeclaration' and statement.get('kind') in ('let','const') and len(statement.get('declarations',[]))==1 and statement['declarations'][0].get('id',{}).get('type')=='Identifier': target=('declaration',statement['declarations'][0]['id']['name']);part=statement['declarations'][0].get('init')
+                        return (part,target) if isinstance(part,dict) and part.get('type')=='AwaitExpression' else (None,None)
+                    if is_async_generator:
+                        async_generator_declared=set()
+                        for index,item in enumerate(gen_items):
+                            item_kind=item.get('type');awaited,await_target=async_generator_await_form(item)
+                            if item_kind=='VariableDeclaration':
+                                decls=item.get('declarations',[])
+                                if item.get('kind') not in ('let','const') or len(decls)!=1 or decls[0].get('id',{}).get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async generator declaration')
+                                name=decls[0]['id']['name']
+                                if name in async_generator_declared: fail('INVALID_PROGRAM','JavaScript async generator duplicate declaration')
+                                async_generator_declared.add(name)
+                                search=gen_items[:index]+[decls[0].get('init')]
+                                while search:
+                                    child=search.pop()
+                                    if isinstance(child,list): search.extend(child);continue
+                                    if not isinstance(child,dict): continue
+                                    if child.get('type')=='Identifier' and child.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical TDZ')
+                                    search.extend(child.values())
+                                part=decls[0].get('init')
+                            elif item_kind in ('ExpressionStatement','ReturnStatement','ThrowStatement'): part=item.get('expression') if item_kind=='ExpressionStatement' else item.get('argument')
+                            else: fail('UNSUPPORTED_FEATURE','JavaScript async generator control flow')
+                            if item_kind=='ExpressionStatement' and part is None: fail('UNSUPPORTED_FEATURE','JavaScript async generator expression')
+                            if isinstance(part,dict) and part.get('type')=='AssignmentExpression':
+                                if awaited is None: fail('UNSUPPORTED_FEATURE','JavaScript async generator assignment profile')
+                                part=part['right']
                             pending_async_generator=[part]
                             while pending_async_generator:
                                 child=pending_async_generator.pop()
                                 if isinstance(child,list): pending_async_generator.extend(child);continue
                                 if not isinstance(child,dict): continue
-                                if child.get('type')=='AwaitExpression' or child.get('type')=='YieldExpression' and child.get('delegate'): fail('UNSUPPORTED_FEATURE','JavaScript async generator suspension profile')
+                                if child.get('type')=='AwaitExpression' and child is not awaited or child.get('type')=='YieldExpression' and child.get('delegate'): fail('UNSUPPORTED_FEATURE','JavaScript async generator suspension profile')
                                 if child.get('type')=='YieldExpression' and child is not part: fail('UNSUPPORTED_FEATURE','JavaScript async generator nested yield')
                                 pending_async_generator.extend(child.values())
                     def generator_yield_form(statement):
@@ -2763,6 +2797,27 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 condition=truthy(value,value_kind,region);tail=sequence[index+1:]
                                 def arm(value): return [] if value is None else value.get('body',[]) if value.get('type')=='BlockStatement' else [value]
                                 yes=lower_generator_sequence(arm(statement.get('consequent'))+tail,dict(active_scope),dict(active_mutable),loop_context);no=lower_generator_sequence(arm(statement.get('alternate'))+tail,dict(active_scope),dict(active_mutable),loop_context);region.append({'op':'if','condition':condition,'then':yes,'else':no});return region
+                            awaited,await_target=async_generator_await_form(statement) if is_async_generator else (None,None)
+                            if awaited is not None:
+                                if await_target is not None:
+                                    name=await_target[1];binding=active_scope.get(name)
+                                    if await_target[0]=='declaration':
+                                        if binding is not None: fail('UNSUPPORTED_FEATURE','JavaScript async generator declaration shadow')
+                                    elif binding is None or binding[1]!='dynamic' or not active_mutable.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator await assignment binding')
+                                if awaited['argument'].get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(awaited['argument']))
+                                value,value_kind=expression(awaited['argument'],region,active_scope,depth+1);value=dynamic_value(value,value_kind,region);entries=sorted(active_scope.items())
+                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async generator await scope')
+                                continuation,resolved,rejected=(ident() for _ in range(3));params=[{'id':resolved,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}];captures=[];next_scope={}
+                                for key,(old,scope_kind) in entries:
+                                    param=ident();params.append({'id':param,'type':descriptor(scope_kind)});captures.append(old);next_scope[key]=(param,scope_kind)
+                                next_mutable=dict(active_mutable)
+                                if await_target is not None:
+                                    next_scope[name]=(resolved,'dynamic')
+                                    if await_target[0]=='declaration': next_mutable[name]=statement['kind']=='let'
+                                continued=[{'op':'if','condition':rejected,'then':[{'op':'jsThrow','value':resolved}],'else':[]}]
+                                if kind in ('ReturnStatement','ThrowStatement'): continued.append({'op':'return' if kind=='ReturnStatement' else 'jsThrow','value':resolved})
+                                else: continued.extend(lower_generator_sequence(sequence[index+1:],next_scope,next_mutable,loop_context))
+                                definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});region.append({'op':'jsAsyncGeneratorAwait','value':value,'callee':continuation,'captures':captures});return region
                             if candidate is not None:
                                 if target is not None and target[0]=='declaration' and target[1]['declarations'][0]['id']['name'] in active_scope: fail('UNSUPPORTED_FEATURE','JavaScript generator declaration shadow')
                                 if target is not None and target[0]=='assign':
@@ -2801,6 +2856,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     value=generator_for_of_operand(expr,active_scope,region,loop_context)
                                     if kind in ('ReturnStatement','ThrowStatement'): region.extend(generator_complete(active_scope,loop_context,'return' if kind=='ReturnStatement' else 'throw',value));return region
                                 continue
+                            if is_async_generator and kind=='VariableDeclaration':
+                                declaration=statement['declarations'][0];name=declaration['id']['name']
+                                if name in active_scope: fail('UNSUPPORTED_FEATURE','JavaScript async generator declaration shadow')
+                                initial=declaration.get('init')
+                                if initial is None: value=ident();region.append({'op':'jsUndefined','id':value})
+                                else: value,value_kind=expression(initial,region,active_scope,depth+1);value=dynamic_value(value,value_kind,region)
+                                active_scope[name]=(value,'dynamic');active_mutable[name]=statement['kind']=='let';continue
                             if is_async_generator and kind in ('ExpressionStatement','ReturnStatement','ThrowStatement'):
                                 expr=statement.get('expression') if kind=='ExpressionStatement' else statement.get('argument')
                                 if expr is None: value=ident();region.append({'op':'jsUndefined','id':value})

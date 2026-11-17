@@ -23,6 +23,10 @@ class VMThrow(Exception):
         self.type_name=type_name.type_name if self.exception_value is not None else type_name
         super().__init__(self.type_name)
 
+class JSGeneratorAwait(Exception):
+    def __init__(self,value,callback,captures):
+        self.value=value;self.callback=callback;self.captures=captures
+
 class JSGeneratorTransfer(Exception):
     def __init__(self,callback,args):
         self.callback=callback;self.args=args
@@ -949,6 +953,11 @@ class Heap:
         def advance(method,value):
             try: outcome=self.js_generator_resume(method,generator,[value],_async_internal=True)
             except VMThrow as error: finish('rejected',self.js_promise_throw_value(error));return
+            if isinstance(outcome,JSGeneratorAwait):
+                def await_body(status,settled): advance('awaitFulfilled' if status=='fulfilled' else 'awaitRejected',settled)
+                try: self.js_async_generator_await(outcome.value,await_body)
+                except VMThrow as error: await_body('rejected',self.js_promise_throw_value(error))
+                return
             done=self.js_truthy(self.js_object_get(outcome.value,Text.from_string('done')))
             yielded=self.js_object_get(outcome.value,Text.from_string('value'))
             def awaited(state,settled):
@@ -1022,6 +1031,11 @@ class Heap:
         self._js_object(ref)['generator_frame']={'state':'suspendedStart','function':function,'active':function if active is None else active,'callback':callback,'args':args,'captures':()}
         return DynamicValue(Type('jsobject'),ref)
 
+    def js_async_generator_await_suspend(self,value,callback,captures):
+        if not self._js_generator_frames or self._js_active_function!=self._js_generator_frames[-1]: fail('UNSUPPORTED_FEATURE','JavaScript async generator await outside active frame')
+        self._js_value(value)
+        raise JSGeneratorAwait(value,callback,captures)
+
     def js_generator_yield(self,value,callback,captures):
         if not self._js_generator_frames or self._js_active_function!=self._js_generator_frames[-1]: fail('UNSUPPORTED_FEATURE','JavaScript yield outside active generator')
         self._js_value(value)
@@ -1080,6 +1094,7 @@ class Heap:
             self.js_object_define_data(ref,Text.from_string('done'),DynamicValue(Type('bool'),done))
             return DynamicValue(Type('jsobject'),ref)
         if state=='executing': raise VMThrow('javascript.TypeError')
+        if state=='suspendedAwait' and (not _async_internal or method not in ('awaitFulfilled','awaitRejected')): fail('INVALID_PROGRAM','async generator await resume')
         if state=='completed':
             if method=='throw': raise VMThrow(value)
             return result(value if method=='return' else undefined,True)
@@ -1091,7 +1106,7 @@ class Heap:
         frame['state']='executing';previous=self._js_active_function;self._js_active_function=frame['active'];self._js_generator_frames.append(frame['active'])
         try:
             delegate=frame.get('delegate') if state=='suspendedYield' else None
-            callback=(lambda:frame['callback'](*frame['args'])) if state=='suspendedStart' else (lambda:frame['callback'](value,{'next':0,'return':1,'throw':2}[method],*frame['captures']))
+            callback=(lambda:frame['callback'](*frame['args'])) if state=='suspendedStart' else (lambda:frame['callback'](value,method=='awaitRejected',*frame['captures'])) if state=='suspendedAwait' else (lambda:frame['callback'](value,{'next':0,'return':1,'throw':2}[method],*frame['captures']))
             while True:
                 try:
                     if delegate is not None:
@@ -1109,6 +1124,11 @@ class Heap:
                     callback=lambda transfer=transfer:transfer.callback(*transfer.args)
                 except JSGeneratorDelegation as delegation:
                     delegate=delegation;method='next';value=undefined
+                except JSGeneratorAwait as suspension:
+                    if not _async_internal:
+                        frame['state']='completed';fail('UNSUPPORTED_FEATURE','await in synchronous generator')
+                    frame['state']='suspendedAwait';frame['callback']=suspension.callback;frame['captures']=suspension.captures
+                    return suspension
                 except JSGeneratorSuspension as suspension:
                     frame['state']='suspendedYield';frame['callback']=suspension.callback;frame['captures']=suspension.captures
                     return result(suspension.value,False)
