@@ -176,6 +176,31 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if key!='object' or parent.get('type')!='MemberExpression' or parent.get('computed') or prop.get('name')=='globalThis' or prop.get('name') in set(fn_names)-function_shadows: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function global observation')
             pending.extend((value,part,field) for field,value in part.items())
         allowed_var_shadows=set();var_shadow_patterns={}
+        def parse_var_object(pattern,level=0):
+            if level>8: fail('RESOURCE_LIMIT','JavaScript var destructuring depth')
+            fields=[];properties=pattern.get('properties',[])
+            for index,prop in enumerate(properties):
+                if prop.get('type')=='RestElement':
+                    value=prop.get('argument',{})
+                    if index!=len(properties)-1 or value.get('type')!='Identifier': return None
+                    fields.append((None,value.get('name'),None));continue
+                key=prop.get('key',{});name=key if prop.get('computed') else key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None;value=prop.get('value',{});default=None
+                if value.get('type')=='AssignmentPattern': default=value.get('right');value=value.get('left',{})
+                if prop.get('type')!='Property' or prop.get('kind')!='init' or not isinstance(name,(str,dict)): return None
+                if value.get('type')=='Identifier': target=value.get('name')
+                elif value.get('type')=='ObjectPattern':
+                    nested=parse_var_object(value,level+1)
+                    if not nested: return None
+                    target=('object',nested)
+                else: return None
+                fields.append((name,target,default))
+            return fields or None
+        def var_pattern_names(fields):
+            result=[]
+            for _,name,_ in fields:
+                if isinstance(name,tuple): result.extend(var_pattern_names(name[1]))
+                elif name is not None: result.append(name)
+            return result
         for function_node in nodes:
             params={param.get('name') for param in function_node.get('params',[]) if param.get('type')=='Identifier'}
             pending_statements=list(function_node.get('body',{}).get('body',[]))
@@ -183,6 +208,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 item=pending_statements.pop()
                 if item.get('type')=='BlockStatement': pending_statements.extend(item.get('body',[]))
                 elif item.get('type')=='IfStatement': pending_statements.extend(arm for arm in (item.get('consequent'),item.get('alternate')) if arm is not None)
+                elif item.get('type') in ('WhileStatement','ForStatement'): pending_statements.append(item.get('body',{}))
+                elif item.get('type')=='TryStatement':
+                    pending_statements.append(item.get('block',{}));handler=item.get('handler');finalizer=item.get('finalizer')
+                    if handler is not None: pending_statements.append(handler.get('body',{}))
+                    if finalizer is not None: pending_statements.append(finalizer)
                 declarations=item.get('declarations',[]) if item.get('type')=='VariableDeclaration' and item.get('kind')=='var' else []
                 specs=[]
                 for decl in declarations:
@@ -203,19 +233,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if not valid or not fields: break
                         specs.append((decl,fields));continue
                     if target.get('type')!='ObjectPattern' or not isinstance(init,dict): break
-                    fields=[];valid=True;properties=target.get('properties',[])
-                    for index,prop in enumerate(properties):
-                        if prop.get('type')=='RestElement':
-                            value=prop.get('argument',{})
-                            if index!=len(properties)-1 or value.get('type')!='Identifier': valid=False;break
-                            fields.append((None,value.get('name'),None));continue
-                        key=prop.get('key',{});name=key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None;value=prop.get('value',{});default=None
-                        if value.get('type')=='AssignmentPattern': default=value.get('right');value=value.get('left',{})
-                        if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('computed') or not isinstance(name,str) or value.get('type')!='Identifier': valid=False;break
-                        fields.append((name,value.get('name'),default))
-                    if not valid or not fields: break
+                    fields=parse_var_object(target)
+                    if not fields: break
                     specs.append((decl,fields))
-                names=[name for _,fields in specs for _,name,_ in fields if name is not None]
+                names=[name for _,fields in specs for name in var_pattern_names(fields)]
                 if declarations and len(specs)==len(declarations) and any(name in global_bindings for name in names) and all(isinstance(name,str) and name not in params and name not in fn_names for name in names): allowed_var_shadows.add(id(item));var_shadow_patterns[id(item)]=specs
         pending=[nodes]
         while pending:
@@ -3143,8 +3164,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if id(statement) in allowed_var_shadows:
                     assignments=[]
                     for declaration,fields in var_shadow_patterns[id(statement)]:
-                        for _,name,_ in fields:
-                            if name is not None and name not in var_names: var_names.append(name)
+                        for name in var_pattern_names(fields):
+                            if name not in var_names: var_names.append(name)
                         if declaration['id']['type']=='Identifier':
                             if declaration.get('init') is not None: assignments.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':declaration['id'],'right':declaration['init']}})
                         else:
@@ -3154,6 +3175,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if statement.get('type')=='IfStatement':
                     def arm(value): return {'type':'BlockStatement','body':[child for item in (value['body'] if value.get('type')=='BlockStatement' else [value]) for child in rewrite_var_shadow(item)]}
                     return [dict(statement,consequent=arm(statement['consequent']),alternate=arm(statement['alternate']) if statement.get('alternate') is not None else None)]
+                if statement.get('type') in ('WhileStatement','ForStatement'):
+                    body=statement['body'];items=body['body'] if body.get('type')=='BlockStatement' else [body];return [dict(statement,body={'type':'BlockStatement','body':[child for item in items for child in rewrite_var_shadow(item)]})]
+                if statement.get('type')=='TryStatement':
+                    handler=statement.get('handler');finalizer=statement.get('finalizer');block=rewrite_var_shadow(statement['block'])[0]
+                    if handler is not None: handler=dict(handler,body=rewrite_var_shadow(handler['body'])[0])
+                    if finalizer is not None: finalizer=rewrite_var_shadow(finalizer)[0]
+                    return [dict(statement,block=block,handler=handler,finalizer=finalizer)]
                 return [statement]
             rewritten=[child for statement in top for child in rewrite_var_shadow(statement)]
             top=[{'type':'VariableDeclaration','kind':'let','declarations':[{'type':'VariableDeclarator','id':{'type':'Identifier','name':name},'init':None}]} for name in var_names]+rewritten
@@ -3221,7 +3249,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
 
         let_names={decl.get('id',{}).get('name') for node in top if node.get('type')=='VariableDeclaration' and node.get('kind')=='let' for decl in node.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'} | {p['name'] for p in fn['params']}
         lexical_names={decl.get('id',{}).get('name') for node in top if node.get('type')=='VariableDeclaration' and node.get('kind') in ('let','const') for decl in node.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
-        captured_mutables=set();pending=[top];complex_control=False
+        captured_mutables=set(var_names if standalone_realm else ());pending=[top];complex_control=False
         while pending:
             item=pending.pop()
             if isinstance(item,list): pending.extend(item);continue
@@ -3409,10 +3437,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if key is None:
                             target,parent,parent_box,value=(ident() for _ in range(4));region.extend([{'op':'jsObjectNew','id':target},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':target,'prototype':parent_box}]);copy_object_excluding(target,obj,excluded,region);region.append({'op':'dynamicBox','id':value,'value':target})
                         else:
-                            raw=key.encode('utf-16-le','surrogatepass');text_key,key_id,value=(ident() for _ in range(3));region.extend([{'op':'text','id':text_key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_id,'value':text_key},{'op':'jsObjectGetPropertyReceiver','id':value,'object':obj,'key':key_id,'receiver':original}]);excluded.append(key_id)
+                            if isinstance(key,dict):
+                                key_value,key_kind=expression(key,region,scope,depth+1);key_value=dynamic_value(key_value,key_kind,region);key_id=ident();region.append({'op':'jsToPropertyKeyValue','id':key_id,'value':key_value})
+                            else:
+                                raw=key.encode('utf-16-le','surrogatepass');text_key,key_id=(ident() for _ in range(2));region.extend([{'op':'text','id':text_key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_id,'value':text_key}])
+                            value=ident();region.append({'op':'jsObjectGetPropertyReceiver','id':value,'object':obj,'key':key_id,'receiver':original});excluded.append(key_id)
                             if default is not None:
                                 missing=ident();region.append({'op':'dynamicIs','id':missing,'value':value,'type':{'kind':'jsundefined'}});entry,yes,no,result=(ident() for _ in range(4));fallback=[];replacement,replacement_kind=expression(default,fallback,scope,depth+1);replacement=dynamic_value(replacement,replacement_kind,fallback);blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':missing,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':fallback,'term':{'kind':'yield','value':replacement}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});value=result
-                        temp='@var-pattern-value:'+ident();scope[temp]=(value,'dynamic');mutable[temp]=False;assignment={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':{'type':'Identifier','name':temp}}};region.extend(statements([assignment],scope,mutable,depth+1));scope.pop(temp,None);mutable.pop(temp,None)
+                        temp='@var-pattern-value:'+ident();scope[temp]=(value,'dynamic');mutable[temp]=False
+                        if isinstance(name,tuple): assignment={'type':'@varObjectPattern','source':{'type':'Identifier','name':temp},'fields':name[1]}
+                        else: assignment={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':{'type':'Identifier','name':temp}}}
+                        region.extend(statements([assignment],scope,mutable,depth+1));scope.pop(temp,None);mutable.pop(temp,None)
                     continue
                 if k=='ThrowStatement':
                     argument=item.get('argument',{})
@@ -3700,7 +3735,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             kind=item.get('type')
             if kind=='EmptyStatement': return {'kind':'sequence','items':[]}
             if kind=='BlockStatement': return {'kind':'sequence','items':[cfg_record(x,depth+1,handled) for x in item['body']]}
-            if kind=='VariableDeclaration': return {'kind':'local','source':item}
+            if kind in ('VariableDeclaration','@varObjectPattern','@varArrayPattern'): return {'kind':'local','source':item}
             if kind=='ExpressionStatement': return {'kind':'local','source':item}
             if kind=='ReturnStatement': return {'kind':'return','source':item,'cleanupOnReturn':True}
             if kind=='ThrowStatement': return {'kind':'return','source':item}
@@ -4010,12 +4045,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             # extent can be proved without changing the CFG's name model.
             # All occurrences must follow the declaration in its block;
             # shadowing and escaping binding names remain rejected.
-            lexical=[];pending=[fn['body']]
+            control_root={'type':'BlockStatement','body':top};lexical=[];pending=[control_root]
             while pending:
                 candidate=pending.pop()
                 if isinstance(candidate,dict):
                     if candidate.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'): continue
-                    if candidate.get('type')=='BlockStatement' and candidate is not fn['body'] or candidate.get('type')=='SwitchCase':
+                    if candidate.get('type')=='BlockStatement' and candidate is not control_root or candidate.get('type')=='SwitchCase':
                         items=candidate.get('consequent',[]) if candidate.get('type')=='SwitchCase' else candidate.get('body',[])
                         for index,statement in enumerate(items):
                             if statement.get('type')=='VariableDeclaration':

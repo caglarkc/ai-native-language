@@ -30,7 +30,7 @@ Değişen zaman dilimi kurallarını yalnız UTC'den yerel saate okumak için bu
 
 Üretilen dosya orijinal fonksiyon imzasını doğrudan dışa açmaz; `run` adlı çalışma zamanı arayüzünü sunar. Örnekte `f64` girişi ve çıktısı IEEE 754 bitlerini taşıyan `{bits: BigInt}` nesneleridir; sonuç `run(...).result.value` içindedir. Bu arayüz genel amaçlı JavaScript modülleriyle doğrudan uyumluluk garantisi değildir.
 
-Bağımsız çıktının `run` çağrısında girdilerden ve varsa etki bağlarından sonra isteğe bağlı `{maxSteps: N}` verilebilir. Bu sınırlama bazı senkron P işlemlerini ve çağrı derinliğini sayar; bütçeli async işlevler, P `try`/`tryUnit` ve iterator guard gibi henüz eşlenmeyen biçimlerde açık hata verir. Seçenek verilmediğinde genel adım bütçesi uygulanmaz. Üretilen JavaScript'in tüm iç işlemleri bu sayaca dahil değildir.
+Bağımsız çıktının `run` çağrısında girdilerden ve varsa etki bağlarından sonra isteğe bağlı `{maxSteps: N}` verilebilir. Bu sınırlama P işlem adımlarını ve çağrı derinliğini sayar; seçili async devamları, `try` ve iterator guard akışları için dar karşılaştırmalar yapılmıştır. Desteklenmeyen biçimler açık hata verir. Seçenek verilmediğinde genel adım bütçesi uygulanmaz. Üretilen JavaScript'in tüm iç işlemleri bu sayaca dahil değildir ve kapsamlı eşdeğerlik henüz doğrulanmamıştır.
 
 Tek giriş seçilen modüllü kaynaklar da bir manifest ile içe alınabilir:
 

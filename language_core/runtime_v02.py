@@ -1019,6 +1019,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     fn=functions[op['callee']]
                     def make_function(fn,call_depth):
                         def callback(*args):
+                            if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript callback frame')
                             local={'__types__':value_types}
                             for param,arg in zip(fn['params'],args): local[param['id']]=arg
                             outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
@@ -1148,6 +1149,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     fn=functions[op['callee']]
                     def make_continue_callback(fn,call_depth):
                         def callback(*args):
+                            if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript callback frame')
                             local={'__types__':value_types}
                             for param,arg in zip(fn['params'],args): local[param['id']]=arg
                             outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
@@ -1161,6 +1163,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     fn=functions[op['callee']]
                     def make_await_callback(fn,call_depth):
                         def callback(*args):
+                            if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript callback frame')
                             local={'__types__':value_types}
                             for param,arg in zip(fn['params'],args): local[param['id']]=arg
                             outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
@@ -1216,6 +1219,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         fn=functions[spec['callee']]
                         def make_descriptor_callback(fn,call_depth):
                             def callback(*args):
+                                if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript callback frame')
                                 local={'__types__':value_types}
                                 for param,arg in zip(fn['params'],args): local[param['id']]=arg
                                 outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
@@ -1230,6 +1234,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     fn=functions[op['callee']]
                     def make_accessor(fn,call_depth):
                         def callback(*args):
+                            if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript callback frame')
                             local={'__types__':value_types}
                             for param,arg in zip(fn['params'],args): local[param['id']]=arg
                             outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
@@ -1254,6 +1259,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsIteratorNewUser':
                     def make_iterator(fn,call_depth):
                         def callback(*args):
+                            if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript callback frame')
                             local={'__types__':value_types}
                             for param,arg in zip(fn['params'],args): local[param['id']]=arg
                             outcome=execute(fn['body'],local,(active_depth[-1] if active_depth else 0)+1)
