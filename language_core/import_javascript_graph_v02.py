@@ -54,7 +54,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
         names.append(path)
     if names!=sorted(set(names)) or set(sources)!=set(names) or set(signatures)!=set(names): fail('INVALID_FORMAT','JavaScript source set')
-    functions={};global_vars={};exports={};imports={};import_order={};aliases={};module_globals={};module_values={};state=[];module_steps={}
+    functions={};global_vars={};exports={};imports={};import_order={};aliases={};module_globals={};module_values={};state=[];module_steps={};declared_vars=set();var_state_indices={}
     undefined_value=object()
     class StaticBigInt(int): pass
     def static_bigint(value):
@@ -328,12 +328,23 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 ident=var.get('id',{});init=var.get('init')
                 if ident.get('type')!='Identifier' or init is None and decl.get('kind')=='const' or init is not None and not isinstance(init,dict): fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
                 name=ident['name'];key=(path,name)
-                if name in module_globals[path] or key in functions: fail('CONFLICT','JavaScript binding')
+                repeated=decl['kind']=='var' and key in declared_vars
+                if (name in module_globals[path] and not repeated) or key in functions: fail('CONFLICT','JavaScript binding')
+                if repeated and init is None:
+                    if exported: exports[path][name]=('global',key)
+                    continue
                 value=undefined_value if init is None else static_value(init,path);kind='dynamic' if value is None or value is undefined_value else 'bool' if type(value) is bool else 'text' if type(value) is str else 'bigint' if type(value) is StaticBigInt else 'f64' if type(value) is float else 'i32'
                 module_values[path][name]=value
                 binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind'] in ('let','var')}
                 if kind=='dynamic': binding['objectOnly']=True
-                module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind,**({'nullable':False} if kind=='text' else {})},'initial':{'kind':'jsundefined' if value is undefined_value else 'jsnull'} if kind=='dynamic' else text_units(value) if kind=='text' else value if kind=='bool' else struct.pack('>d',value).hex() if kind=='f64' else str(value),**({'constraint':'js-object-or-nullish'} if kind=='dynamic' else {})})
+                state_item={'name':binding['name'],'type':{'kind':kind,**({'nullable':False} if kind=='text' else {})},'initial':{'kind':'jsundefined' if value is undefined_value else 'jsnull'} if kind=='dynamic' else text_units(value) if kind=='text' else value if kind=='bool' else struct.pack('>d',value).hex() if kind=='f64' else str(value),**({'constraint':'js-object-or-nullish'} if kind=='dynamic' else {})}
+                if repeated:
+                    previous=module_globals[path][name];previous.clear();previous.update(binding);binding=previous
+                    state[var_state_indices[key]]=state_item
+                else:
+                    if decl['kind']=='var': declared_vars.add(key);var_state_indices[key]=len(state)
+                    state.append(state_item)
+                module_globals[path][name]=binding;global_vars[key]=binding
                 if exported: exports[path][name]=('global',key)
         else: fail('UNSUPPORTED_FEATURE','JavaScript module initialization')
     def export_name(node):
