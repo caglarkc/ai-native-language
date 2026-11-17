@@ -139,14 +139,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     if not isinstance(nodes,list) or not nodes or len(nodes)>1000 or any(n.get('type')!='FunctionDeclaration' or n.get('async') or n.get('generator') for n in nodes): fail('UNSUPPORTED_FEATURE','JavaScript top-level functions')
     fn_names=[n['id']['name'] for n in nodes]
     if standalone_realm:
-        function_shadows=set(fn_names)&set(global_bindings);pending=[nodes]
-        while pending:
-            part=pending.pop()
-            if isinstance(part,list): pending.extend(part);continue
-            if not isinstance(part,dict): continue
-            if part.get('type')=='MemberExpression' and not part.get('computed') and part.get('object',{}).get('type')=='Identifier' and part['object'].get('name')=='globalThis' and part.get('property',{}).get('name') in fn_names: function_shadows.add(part['property']['name'])
-            pending.extend(part.values())
-        for name in function_shadows: global_bindings[name]={'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptIntrinsic':True}
+        function_shadows=set(fn_names)
+        if function_shadows&{'globalThis','undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function binding')
+        for name in function_shadows: global_bindings[name]={'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptFunction':True}
         if function_shadows:
             pending=[nodes]
             while pending:
@@ -164,19 +159,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if item.get('type')=='Identifier' and item.get('name') in function_shadows: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm local function shadow')
                             search.extend(item.values())
                 pending.extend(part.values())
-        pending=[(nodes,None,None)]
-        while pending:
-            part,parent,key=pending.pop()
-            if isinstance(part,list): pending.extend((child,parent,key) for child in part);continue
-            if not isinstance(part,dict): continue
-            if part.get('type')=='Identifier' and part.get('name')=='globalThis':
-                prop=parent.get('property',{}) if isinstance(parent,dict) else {}
-                if key!='object' or parent.get('type')!='MemberExpression' or parent.get('computed') or prop.get('name')=='globalThis' or prop.get('name') in set(fn_names)-function_shadows: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function global observation')
-            if function_shadows and part.get('type')=='ThisExpression':
-                prop=parent.get('property',{}) if isinstance(parent,dict) else {};member=key=='object' and parent.get('type')=='MemberExpression' and not parent.get('computed') and prop.get('name')!='globalThis' and prop.get('name') not in set(fn_names)-function_shadows
-                other=parent.get('right') if key=='left' else parent.get('left') if key=='right' else None;comparison=parent.get('type')=='BinaryExpression' and parent.get('operator') in ('===','!==','==','!=') and isinstance(other,dict) and (other.get('type')=='Identifier' and other.get('name')=='undefined' or other.get('type')=='Literal' and other.get('value') is None)
-                if not (member or comparison or parent.get('type')=='UnaryExpression' and parent.get('operator')=='typeof'): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function receiver escape')
-            pending.extend((value,part,field) for field,value in part.items())
         allowed_var_shadows=set();var_shadow_patterns={}
         def parse_var_object(pattern,level=0):
             if level>8: fail('RESOURCE_LIMIT','JavaScript var destructuring depth')
@@ -3480,7 +3462,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         value=ident();region.append({'op':'jsUndefined','id':value});t='dynamic'
                     else: value,t=expression(item['argument'],region,scope)
                     if returns=='dynamic': value=dynamic_value(value,t,region);t='dynamic'
-                    if returns=='bool' and t=='dynamic': converted=ident();region.append({'op':'dynamicUnbox','id':converted,'value':value,'type':{'kind':'bool'}});value,t=converted,'bool'
+                    if returns=='bool' and t=='dynamic': converted=ident();region.append({'op':'dynamicUnbox','id':converted,'value':value,'type':descriptor(returns)});value,t=converted,returns
                     if returns=='f64' and t=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value,t=converted,'f64'
                     if t!=returns: fail('INVALID_PROGRAM','JavaScript return type')
                     region.append({'op':'return','value':value});break
