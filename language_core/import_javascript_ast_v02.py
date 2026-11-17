@@ -2164,7 +2164,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     if not isinstance(candidate,dict): continue
                                                     if candidate.get('type') in ('ArrowFunctionExpression','FunctionExpression'):
                                                         candidate['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(candidate));continue
-                                                    if candidate.get('type') in ('FunctionDeclaration','ClassDeclaration','ClassExpression'): continue
+                                                    if candidate.get('type')=='ClassExpression':
+                                                        elements=candidate.get('body',{}).get('body',[]);eager=[candidate.get('superClass')]
+                                                        for element in elements:
+                                                            if element.get('computed'): eager.append(element.get('key'))
+                                                            if element.get('type')=='StaticBlock': eager.append(element.get('body'))
+                                                            elif element.get('static') and element.get('type')=='PropertyDefinition': eager.append(element.get('value'))
+                                                        supported=True
+                                                        while eager:
+                                                            class_part=eager.pop()
+                                                            if isinstance(class_part,list): eager.extend(class_part);continue
+                                                            if not isinstance(class_part,dict): continue
+                                                            if class_part.get('type') in ('AwaitExpression','YieldExpression','AssignmentExpression','UpdateExpression','ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): supported=False;break
+                                                            eager.extend(class_part.values())
+                                                        if supported: candidate['_lexicalInitializerClass']=True;async_forawait_closures.add(id(candidate))
+                                                        continue
+                                                    if candidate.get('type') in ('FunctionDeclaration','ClassDeclaration'): continue
                                                     pending.extend(candidate.values())
                                             if declaration and all(decl.get('id',{}).get('type')=='Identifier' for decl in declaration) and steps:
                                                 loop_names={decl['id']['name'] for decl in declaration};search=list(steps)
@@ -2281,13 +2296,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 part=pending.pop()
                                                 if isinstance(part,list): pending.extend(part);continue
                                                 if not isinstance(part,dict): continue
-                                                if part.get('_lexicalInitializerClosure'): continue
+                                                if part.get('_lexicalInitializerClosure') or part.get('_lexicalInitializerClass'): continue
                                                 if part.get('type') in ('AwaitExpression','YieldExpression','AssignmentExpression','UpdateExpression','FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): return False
                                                 pending.extend(part.values())
                                             return True
                                         def safe_update_value(node,level=0):
                                             if not isinstance(node,dict) or level>16: return False
-                                            if node.get('_lexicalInitializerClosure'): return True
+                                            if node.get('_lexicalInitializerClosure') or node.get('_lexicalInitializerClass'): return True
                                             kind=node.get('type')
                                             if kind in ('AwaitExpression','YieldExpression'):
                                                 if not safe_update_value(node.get('argument'),level+1): return False
@@ -2303,7 +2318,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 children=tuple(item.get('argument') if item.get('type')=='SpreadElement' else item for item in elements if item is not None)
                                             elif kind=='ObjectExpression':
                                                 properties=node.get('properties',[])
-                                                if len(properties)>256 or any(prop.get('type') not in ('Property','SpreadElement') or prop.get('type')=='Property' and (prop.get('kind')!='init' or prop.get('method')) for prop in properties): return safe_dynamic(node)
+                                                if len(properties)>256 or any(prop.get('type') not in ('Property','SpreadElement') or prop.get('type')=='Property' and prop.get('kind') not in ('init','get','set') for prop in properties): return safe_dynamic(node)
+                                                for prop in properties:
+                                                    if prop.get('type')=='Property' and (prop.get('method') or prop.get('kind') in ('get','set')):
+                                                        pending=[prop.get('value')]
+                                                        while pending:
+                                                            part=pending.pop()
+                                                            if isinstance(part,list): pending.extend(part);continue
+                                                            if not isinstance(part,dict): continue
+                                                            if part.get('type')=='Super': return False
+                                                            pending.extend(part.values())
                                                 children=tuple(child for prop in properties for child in ((prop.get('argument'),) if prop.get('type')=='SpreadElement' else (prop.get('key'),prop.get('value')) if prop.get('computed') else (prop.get('value'),)))
                                             elif kind=='ChainExpression': children=(node.get('expression'),)
                                             elif kind=='MemberExpression':
@@ -2406,7 +2430,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 part=pending.pop()
                                                 if isinstance(part,list): pending.extend(part);continue
                                                 if not isinstance(part,dict): continue
-                                                if part.get('_lexicalInitializerClosure'): return True
+                                                if part.get('_lexicalInitializerClosure') or part.get('_lexicalInitializerClass'): return True
                                                 pending.extend(part.values())
                                             return False
                                         item['_asyncForAwaitLexical']={'names':loop_names,'kind':lexical['kind'],'dynamic':dynamic_lexical,'initializerClosure':any(initializer_has_closure(decl.get('init')) for decl in decls)}
@@ -2653,7 +2677,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if isinstance(part,list): pending.extend(part);continue
                         if not isinstance(part,dict): continue
                         if part.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'):
-                            if id(part) in allowed_generator_closures or is_async_generator and part.get('_lexicalInitializerClosure'): continue
+                            if id(part) in allowed_generator_closures or is_async_generator and (part.get('_lexicalInitializerClosure') or part.get('_lexicalInitializerClass')): continue
                             fail('UNSUPPORTED_FEATURE','JavaScript generator nested function')
                         if part.get('type')=='YieldExpression' and id(part) not in accepted_yields: fail('UNSUPPORTED_FEATURE','JavaScript generator yield expression')
                         pending.extend(part.values())
@@ -3040,7 +3064,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             part=pending.pop()
                                             if isinstance(part,list): pending.extend(part);continue
                                             if not isinstance(part,dict): continue
-                                            if part.get('_lexicalInitializerClosure'): continue
+                                            if part.get('_lexicalInitializerClosure') or part.get('_lexicalInitializerClass'): continue
                                             if part.get('type')=='Identifier' and part.get('name') in uninitialized: tdz=True;break
                                             if part.get('type')=='MemberExpression' and not part.get('computed'): pending.append(part.get('object'));continue
                                             if part.get('type')=='Property' and not part.get('computed') and not part.get('shorthand'): pending.append(part.get('value'));continue
@@ -3110,6 +3134,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 length,zero,slot,caught,converted=(ident() for _ in range(5));prefix=[{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':length}];body=[{'op':'jsToPropertyKeyValue','id':converted,'value':raw_key},{'op':'arrayStore','array':slot,'index':zero,'value':converted}];prefix.append({'op':'jsTry','body':body,'catchId':caught,'catch':abrupt(key_scope,'throw',caught),'finally':[]});key=ident();prefix.append({'op':'arrayLoad','id':key,'array':slot,'index':zero});key_name='@async-lexical-property-key:'+ident();with_key=dict(key_scope);with_key[key_name]=(key,'dynamic');key_active=key_active+((key_name,'dynamic'),)
                                                 def after_value(value,value_scope,value_active):
                                                     tail=[{'op':'jsObjectDefinePropertyData','object':value_scope[object_key][0],'key':value_scope[key_name][0],'value':value}];tail.extend(object_step(index+1,value_scope,value_active));return tail
+                                                if prop.get('method') or prop.get('kind') in ('get','set'):
+                                                    method=copy.deepcopy(prop['value']);method['_objectMethod']=True;method['_inferredName']='';method_scope=dict(with_key);method_scope['@home']=(with_key[object_key][0],'jsobject');old_home=mutable.get('@home');mutable['@home']=False
+                                                    try: function=lexical_dynamic(method,method_scope,prefix,None)
+                                                    finally:
+                                                        if old_home is None: mutable.pop('@home',None)
+                                                        else: mutable['@home']=old_home
+                                                    mode=prop.get('kind');prefix.append({'op':'jsSetFunctionName','function':function,'key':with_key[key_name][0],'prefix':mode if mode in ('get','set') else ''})
+                                                    if mode in ('get','set'): prefix.append({'op':'jsObjectUpdateAccessorValueDescriptor','object':with_key[object_key][0],'key':with_key[key_name][0],'getter':function if mode=='get' else None,'setter':function if mode=='set' else None,'enumerable':True,'configurable':True})
+                                                    else: prefix.append({'op':'jsObjectDefinePropertyData','object':with_key[object_key][0],'key':with_key[key_name][0],'value':function})
+                                                    prefix.extend(object_step(index+1,with_key,key_active));return prefix
                                                 prefix.extend(evaluate(prop['value'],with_key,key_active,after_value,level+1,chain_exit));return prefix
                                             if prop.get('computed'): return evaluate(prop['key'],scope,carried,after_key,level+1,chain_exit)
                                             node=prop.get('key',{});name=node.get('name') if node.get('type')=='Identifier' else node.get('value')
@@ -3502,7 +3536,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         part=pending.pop()
                                         if isinstance(part,list): pending.extend(part);continue
                                         if not isinstance(part,dict): continue
-                                        if part.get('_lexicalInitializerClosure'): continue
+                                        if part.get('_lexicalInitializerClosure') or part.get('_lexicalInitializerClass'): continue
                                         if part.get('type')=='Identifier' and part.get('name') in uninitialized: tdz=True;break
                                         if part.get('type')=='MemberExpression' and not part.get('computed'): pending.append(part.get('object'));continue
                                         if part.get('type')=='Property' and not part.get('computed') and not part.get('shorthand'): pending.append(part.get('value'));continue
@@ -4366,7 +4400,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
             function=ident();captures=[value for _,value,_ in captured]+([self_cell] if self_cell is not None else [])
             creation={'op':('jsAsyncGeneratorFunctionNewPrepared' if generator_prepared else 'jsAsyncGeneratorFunctionNew') if is_async_generator else ('jsGeneratorFunctionNewPrepared' if generator_prepared else 'jsGeneratorFunctionNewVariadic' if variadic else 'jsGeneratorFunctionNew') if is_generator else ('jsAsyncFunctionNewVariadic' if variadic else 'jsAsyncFunctionNew') if is_async else 'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName','')}
-            if not is_async and not is_generator: creation['constructible']=not is_arrow and not node.get('_classMethod',False)
+            if not is_async and not is_generator: creation['constructible']=not is_arrow and not node.get('_classMethod',False) and not node.get('_objectMethod',False)
             region.append(creation)
             if not variadic and parameter_length!=len(parameters):
                 key,key_box,value,boxed=(ident() for _ in range(4));region.extend([{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':key_box,'value':key},{'op':'const','id':value,'type':{'kind':'i32'},'value':str(parameter_length)},{'op':'dynamicBox','id':boxed,'value':value},{'op':'jsFunctionOwnDefineData','function':function,'key':key_box,'value':boxed,'writable':False,'enumerable':False,'configurable':True}])
@@ -5396,7 +5430,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':receiver,'args':values});return result,'dynamic'
         fail('UNSUPPORTED_FEATURE','JavaScript expression')
     definitions=[]
-    for fn in nodes:
+    # The statement compiler is initialized while compiling a normal function.
+    # Generator-only programs still need it when their nested methods are lowered.
+    statement_bootstrap=None
+    if not any(not fn.get('generator') for fn in nodes):
+        bootstrap_name='@statement-compiler-bootstrap';statement_bootstrap={'type':'FunctionDeclaration','id':{'type':'Identifier','name':bootstrap_name},'params':[],'body':{'type':'BlockStatement','body':[{'type':'ReturnStatement','argument':{'type':'Literal','value':0}}]},'async':False,'generator':False};signatures[bootstrap_name]=(ident(),[],'i32')
+    for fn in ([statement_bootstrap]+nodes if statement_bootstrap is not None else nodes):
         name=fn['id']['name'];fid,kinds,returns=signatures[name];scope={};mutable={};params=[]
         if fn.get('generator'): continue
         top_receiver=None;top_new_target=None
@@ -6453,7 +6492,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return statements([item['source']],local,mutable,depth,cfg_leaf_mode=True)
             body=lower_cfg(records,scope,ident=ident,expression=cfg_condition,descriptor=descriptor,leaf=cfg_leaf)
         else: body=statements(top,scope,mutable)
-        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':parameter_cells+body})
+        if fn is not statement_bootstrap: definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':parameter_cells+body})
+    if statement_bootstrap is not None: signatures.pop('@statement-compiler-bootstrap')
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
