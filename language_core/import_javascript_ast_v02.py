@@ -2156,6 +2156,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if not isinstance(part,dict): continue
                                         if part.get('type')=='ForStatement' and isinstance(part.get('init'),dict) and part['init'].get('type')=='VariableDeclaration':
                                             declaration=part['init'].get('declarations',[]);inner=part.get('body',{});steps=inner.get('body',[]) if inner.get('type')=='BlockStatement' else [inner]
+                                            for decl in declaration:
+                                                initializer=decl.get('init')
+                                                if isinstance(initializer,dict) and initializer.get('type')=='ArrowFunctionExpression' and not initializer.get('async') and not initializer.get('generator') and not initializer.get('params'):
+                                                    initializer['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(initializer))
                                             if declaration and all(decl.get('id',{}).get('type')=='Identifier' for decl in declaration) and steps:
                                                 loop_names={decl['id']['name'] for decl in declaration};search=list(steps)
                                                 def closure_number(node):
@@ -2276,6 +2280,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             return True
                                         def safe_update_value(node,level=0):
                                             if not isinstance(node,dict) or level>16: return False
+                                            if node.get('_lexicalInitializerClosure'): return True
                                             kind=node.get('type')
                                             if kind in ('AwaitExpression','YieldExpression'):
                                                 if not safe_update_value(node.get('argument'),level+1): return False
@@ -2380,7 +2385,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         update_parts=update.get('expressions',[]) if isinstance(update,dict) and update.get('type')=='SequenceExpression' else [update] if update is not None else []
                                         if lexical['kind']=='let' and (not update_parts and not dynamic_lexical or any(not isinstance(part,dict) or not (part.get('type')=='UpdateExpression' and part.get('operator') in ('++','--') and part.get('argument',{}).get('name') in loop_names or part.get('type')=='AssignmentExpression' and part.get('operator')=='=' and part.get('left',{}).get('name') in loop_names and (safe_update_value(part.get('right')) if dynamic_lexical else numeric_expr(part.get('right')))) for part in update_parts)): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical update')
                                         if lexical['kind']=='const' and update_parts: fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await const update')
-                                        item['_asyncForAwaitLexical']={'names':loop_names,'kind':lexical['kind'],'dynamic':dynamic_lexical}
+                                        item['_asyncForAwaitLexical']={'names':loop_names,'kind':lexical['kind'],'dynamic':dynamic_lexical,'initializerClosure':any(decl.get('init',{}).get('_lexicalInitializerClosure') for decl in decls)}
                                     elif item_kind=='ForStatement' and item.get('init') is not None and (item['init'].get('type')!='AssignmentExpression' or item['init'].get('operator')!='=' or item['init'].get('left',{}).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for initializer')
                                     update=item.get('update') if item_kind=='ForStatement' else None
                                     if lexical is None and update is not None and not (update.get('type')=='UpdateExpression' and update.get('operator') in ('++','--') and update.get('argument',{}).get('type')=='Identifier' or update.get('type')=='AssignmentExpression' and update.get('operator')=='=' and update.get('left',{}).get('type')=='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for update')
@@ -2624,7 +2629,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if isinstance(part,list): pending.extend(part);continue
                         if not isinstance(part,dict): continue
                         if part.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'):
-                            if id(part) in allowed_generator_closures: continue
+                            if id(part) in allowed_generator_closures or is_async_generator and part.get('_lexicalInitializerClosure'): continue
                             fail('UNSUPPORTED_FEATURE','JavaScript generator nested function')
                         if part.get('type')=='YieldExpression' and id(part) not in accepted_yields: fail('UNSUPPORTED_FEATURE','JavaScript generator yield expression')
                         pending.extend(part.values())
@@ -2648,16 +2653,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         value,value_kind=expression(node,region,scope_now,depth+1);return truthy(value,value_kind,region)
                     def async_generator_store(name,value,scope_now,region):
                         binding=scope_now[name]
-                        if binding[1]=='cell:dynamic':
+                        if binding[1] in ('cell:dynamic','cell:tdz-let'):
                             zero=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':binding[0],'index':zero,'value':value}])
                         else: scope_now[name]=(value,'dynamic')
                     def async_generator_assign(node,scope_now,mutable_now,region):
                         target=node.get('left') if node.get('type')=='AssignmentExpression' else node.get('argument');name=target.get('name') if isinstance(target,dict) else None;binding=scope_now.get(name)
-                        if binding is None or binding[1] not in ('dynamic','cell:dynamic') or not mutable_now.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator assignment binding')
+                        if binding is None or binding[1] not in ('dynamic','cell:dynamic','cell:tdz-let') or not mutable_now.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator assignment binding')
                         if node.get('type')=='UpdateExpression':
                             old,old_kind=expression(target,region,scope_now,depth+1);old=dynamic_value(old,old_kind,region);_,value=dynamic_update(old,node['operator'],region)
                         else:
                             value,value_kind=expression(node['right'],region,scope_now,depth+1);value=dynamic_value(value,value_kind,region)
+                            if binding[1]=='cell:tdz-let': guard_lexical_cell(region,binding[0])
                         async_generator_store(name,value,scope_now,region)
                     def generator_loop_transfer(scope_now,mutable_now,context,again):
                         region=[]
@@ -2773,7 +2779,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if name in scope_now:
                             shadow_key='@async-for-await-shadow:'+ident();shadow_mutable=mutable_now.get(name);scope_now[shadow_key]=scope_now.pop(name);mutable_now[shadow_key]=False;mutable_now.pop(name,None)
                         iterator_key='@async-generator-iterator:'+ident();scope_now[iterator_key]=(iterator,'jsiterator');mutable_now[iterator_key]=False;entries=sorted(scope_now.items())
-                        if len(entries)>62 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await scope')
+                        if len(entries)>62 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await scope')
                         names=[key for key,_ in entries];kinds=[binding[1] for _,binding in entries];initial=[binding[0] for _,binding in entries];check_id,exit_id=(ident() for _ in range(2))
                         def params_for_entries():
                             params=[];mapped={}
@@ -2824,7 +2830,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             evaluated.append({'op':'arrayStore','array':slot,'index':zero,'value':result});region.append({'op':'jsTry','body':evaluated,'catchId':caught,'catch':close_async(sc,'throw',caught),'finally':[]});result=ident();region.append({'op':'arrayLoad','id':result,'array':slot,'index':zero});return result
                         def body_lexical_for(loop,tail,sc,bridge=None,lexical_alias=None):
                             parent_check_id=check_id
-                            info=loop['_asyncForAwaitLexical'];loop_names=info['names'];region=[];lexical_alias={} if lexical_alias is None else dict(lexical_alias);parent_names=list(body_names)+sorted(key for key in sc if key not in body_names);parent_kinds={key:sc[key][1] for key in parent_names};shadow_keys={key:'@async-lexical-shadow:'+ident() for key in loop_names if key in parent_names};scope_kinds={key:('cell:dynamic' if info['kind']=='let' else 'dynamic') if info.get('dynamic') else ('cell:f64' if info['kind']=='let' else 'f64') for key in loop_names};lexical_check_id=ident();expansion=[0]
+                            info=loop['_asyncForAwaitLexical'];loop_names=info['names'];region=[];lexical_alias={} if lexical_alias is None else dict(lexical_alias);parent_names=list(body_names)+sorted(key for key in sc if key not in body_names);parent_kinds={key:sc[key][1] for key in parent_names};shadow_keys={key:'@async-lexical-shadow:'+ident() for key in loop_names if key in parent_names};scope_kinds={key:('cell:tdz-'+info['kind']) if info.get('initializerClosure') else ('cell:dynamic' if info['kind']=='let' else 'dynamic') if info.get('dynamic') else ('cell:f64' if info['kind']=='let' else 'f64') for key in loop_names};lexical_check_id=ident();expansion=[0]
                             if len(parent_names)+len(loop_names)>64: fail('RESOURCE_LIMIT','JavaScript async generator lexical captures')
                             def outside_scope(mapped):
                                 outside=dict(mapped)
@@ -2878,13 +2884,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if isinstance(child,dict) and child.get('_lexicalSuspendedOperand'):
                                             key='@async-lexical-expression:'+ident();post=copy.deepcopy(node);post[side]={'type':'Identifier','name':key};return child,post,key
                                 return None,None,None
-                            suspended_bindings=any(suspension(decl['init'])[0] is not None for decl in loop['init']['declarations'])
+                            suspended_bindings=info.get('initializerClosure') or any(suspension(decl['init'])[0] is not None for decl in loop['init']['declarations'])
                             if suspended_bindings:
                                 lexical_scope=dict(sc)
                                 for key in loop_names:
                                     if key in shadow_keys: lexical_scope[shadow_keys[key]]=sc[key]
                                     value=ident();region.append({'op':'jsUndefined','id':value})
-                                    if info['kind']=='let':
+                                    if info.get('initializerClosure'):
+                                        length,zero,one,cell,flag,boxed=(ident() for _ in range(6));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'2'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'const','id':flag,'type':{'kind':'bool'},'value':False},{'op':'dynamicBox','id':boxed,'value':flag},{'op':'arrayStore','array':cell,'index':one,'value':boxed}]);lexical_scope[key]=(cell,'cell:tdz-'+info['kind'])
+                                    elif info['kind']=='let':
                                         length,zero,cell=(ident() for _ in range(3));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);lexical_scope[key]=(cell,'cell:dynamic')
                                     else: lexical_scope[key]=(value,'dynamic')
                             else:
@@ -2931,11 +2939,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 outside=outside_scope(mapped)
                                 if bridge is None: return body_sequence(tail,outside)
                                 return [{'op':'jsAsyncGeneratorContinue','callee':bridge['normal'],'args':[outside[key][0] for key in bridge['names']]}]
+                            def clone_tdz_cell(mapped,key,ops):
+                                length,zero,one,value,ready,cell=(ident() for _ in range(6));ops.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'2'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'arrayLoad','id':value,'array':mapped[key][0],'index':zero},{'op':'arrayLoad','id':ready,'array':mapped[key][0],'index':one},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'arrayStore','array':cell,'index':one,'value':ready}]);mapped[key]=(cell,mapped[key][1])
                             def update_loop(mapped):
                                 ops=[]
                                 if info['kind']=='let':
                                     for key in loop_names:
-                                        if info.get('dynamic'):
+                                        if info.get('initializerClosure'):
+                                            clone_tdz_cell(mapped,key,ops)
+                                        elif info.get('dynamic'):
                                             length,zero,value,cell=(ident() for _ in range(4));ops.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':value,'array':mapped[key][0],'index':zero},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);mapped[key]=(cell,'cell:dynamic')
                                         else: clone_generator_lexical(mapped,key,ops)
                                     update=loop['update'];parts=update.get('expressions',[]) if isinstance(update,dict) and update.get('type')=='SequenceExpression' else [update] if update is not None else []
@@ -3031,11 +3043,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         target=current['left'] if kind=='AssignmentExpression' else current['argument']
                                         if target.get('type')=='Identifier':
                                             name=target['name'];key=name if name in loop_names else lexical_alias.get(name,name);binding=sc.get(key)
-                                            if binding is None or binding[1]!='cell:dynamic' or key not in loop_names and key not in lexical_alias.values() and not body_mutable.get(key,False): fail('UNSUPPORTED_FEATURE','JavaScript lexical mutation binding')
+                                            if binding is None or binding[1] not in ('cell:dynamic','cell:tdz-let') or key not in loop_names and key not in lexical_alias.values() and not body_mutable.get(key,False): fail('UNSUPPORTED_FEATURE','JavaScript lexical mutation binding')
                                             if kind=='AssignmentExpression':
                                                 def write_identifier(value,scope,active):
                                                     if name in uninitialized: return lexical_tdz(scope)
-                                                    ops=[];async_generator_store(key,value,scope,ops);ops.extend(continuation(value,scope,active));return ops
+                                                    ops=[]
+                                                    if scope[key][1]=='cell:tdz-let':
+                                                        guarded=[];guard_lexical_cell(guarded,scope[key][0]);async_generator_store(key,value,scope,guarded);caught=ident();ops.append({'op':'jsTry','body':guarded,'catchId':caught,'catch':abrupt(scope,'throw',caught),'finally':[]})
+                                                    else: async_generator_store(key,value,scope,ops)
+                                                    ops.extend(continuation(value,scope,active));return ops
                                                 if current['operator']=='=': return evaluate(current['right'],sc,extras,write_identifier,level+1,chain_exit)
                                                 if name in uninitialized: return lexical_tdz(sc)
                                                 ops=[];old_value=lexical_dynamic({'type':'Identifier','name':name},sc,ops,None)
@@ -3292,7 +3308,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     assignment=(expr.get('left') if expr['type']=='AssignmentExpression' else expr.get('argument'))['name'];assignment_alias=(context or {}).get('aliases',{}).get(assignment);assignment_cell=None
                                     if assignment_alias is None and (assignment not in loop_names or info.get('dynamic')):
                                         assignment_cell=assignment if assignment in loop_names else lexical_alias.get(assignment,assignment);binding=mapped.get(assignment_cell)
-                                        if binding is None or binding[1]!='cell:dynamic' or assignment_cell not in loop_names and assignment_cell not in lexical_alias.values() and not body_mutable.get(assignment_cell,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical assignment binding')
+                                        if binding is None or binding[1] not in ('cell:dynamic','cell:tdz-let') or assignment_cell not in loop_names and assignment_cell not in lexical_alias.values() and not body_mutable.get(assignment_cell,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical assignment binding')
                                     if expr['type']=='UpdateExpression' and (assignment_alias is not None or assignment_cell is not None):
                                         old=lexical_dynamic({'type':'Identifier','name':assignment},mapped,ops,context);length,zero,slot,caught=(ident() for _ in range(4));ops.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':length}]);guarded=[];_,value=dynamic_update(old,expr['operator'],guarded);guarded.append({'op':'arrayStore','array':slot,'index':zero,'value':value});ops.append({'op':'jsTry','body':guarded,'catchId':caught,'catch':lexical_route(context,'throw',dict(mapped),caught),'finally':[]});value=ident();ops.append({'op':'arrayLoad','id':value,'array':slot,'index':zero});mapped=dict(mapped)
                                         if assignment_alias is not None: async_generator_store(assignment_alias,value,mapped,ops)
@@ -3388,13 +3404,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             check_params,check_scope=lexical_params();check_body=[];test=truthy(lexical_dynamic(loop['test'],check_scope,check_body,None),'dynamic',check_body) if info.get('dynamic') and loop.get('test') is not None else condition(loop.get('test'),check_scope,check_body);body=loop['body'];steps=body.get('body',[]) if body.get('type')=='BlockStatement' else [body];yes=lexical_steps(steps,dict(check_scope));no=exit_loop(dict(check_scope));check_body.append({'op':'if','condition':test,'then':yes,'else':no});definitions.append({'op':'function','id':lexical_check_id,'params':check_params,'returns':{'kind':'dynamic'},'body':check_body})
                             if suspended_bindings:
                                 declarations=loop['init']['declarations']
+                                def initialize_store(key,value,mapped,ops):
+                                    if info.get('initializerClosure'):
+                                        zero,one,ready,boxed=(ident() for _ in range(4));ops.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'arrayStore','array':mapped[key][0],'index':zero,'value':value},{'op':'const','id':ready,'type':{'kind':'bool'},'value':True},{'op':'dynamicBox','id':boxed,'value':ready},{'op':'arrayStore','array':mapped[key][0],'index':one,'value':boxed}])
+                                    else: async_generator_store(key,value,mapped,ops)
                                 def initialize(index,mapped):
-                                    if index==len(declarations): return [{'op':'jsAsyncGeneratorContinue','callee':lexical_check_id,'args':lexical_args(mapped)}]
+                                    if index==len(declarations):
+                                        ops=[]
+                                        if info.get('initializerClosure') and info['kind']=='let':
+                                            for binding in loop_names: clone_tdz_cell(mapped,binding,ops)
+                                        ops.append({'op':'jsAsyncGeneratorContinue','callee':lexical_check_id,'args':lexical_args(mapped)});return ops
                                     declaration=declarations[index];key=declaration['id']['name'];initializer=declaration['init'];pending=[initializer];uninitialized=set(loop_names[index:]);tdz=False
                                     while pending:
                                         part=pending.pop()
                                         if isinstance(part,list): pending.extend(part);continue
                                         if not isinstance(part,dict): continue
+                                        if part.get('_lexicalInitializerClosure'): continue
                                         if part.get('type')=='Identifier' and part.get('name') in uninitialized: tdz=True;break
                                         if part.get('type')=='MemberExpression' and not part.get('computed'): pending.append(part.get('object'));continue
                                         if part.get('type')=='Property' and not part.get('computed') and not part.get('shorthand'): pending.append(part.get('value'));continue
@@ -3405,14 +3430,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         fail('UNSUPPORTED_FEATURE','JavaScript lexical initializer TDZ evaluation order')
                                     if candidate is not None and initializer.get('_lexicalRecursiveSuspension'):
                                         def finish(result,inner):
-                                            success=[];async_generator_store(key,result,inner,success);success.extend(initialize(index+1,inner));return success
+                                            success=[];initialize_store(key,result,inner,success);success.extend(initialize(index+1,inner));return success
                                         return suspended_expression(initializer,mapped,finish,uninitialized)
                                     ops=[];is_suspended=candidate is not None;argument=candidate['argument'] if is_suspended else initializer;value=lexical_dynamic(argument,mapped,ops,None)
                                     if not is_suspended:
-                                        async_generator_store(key,value,mapped,ops);ops.extend(initialize(index+1,mapped));return ops
+                                        initialize_store(key,value,mapped,ops);ops.extend(initialize(index+1,mapped));return ops
                                     is_yield=candidate['type']=='YieldExpression';callback,resumed,status=(ident() for _ in range(3));params,inner=lexical_params();params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':status,'type':{'kind':'i32' if is_yield else 'bool'}}]+params;success=[];result=resumed
                                     if post is not None: inner[post_key]=(resumed,'dynamic');result=lexical_dynamic(post,inner,success,None)
-                                    async_generator_store(key,result,inner,success);success.extend(initialize(index+1,inner))
+                                    initialize_store(key,result,inner,success);success.extend(initialize(index+1,inner))
                                     if is_yield:
                                         one,two,is_return,is_throw=(ident() for _ in range(4));callback_body=[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':status,'right':one},{'op':'eq','id':is_throw,'left':status,'right':two},{'op':'if','condition':is_return,'then':abrupt(inner,'return',resumed),'else':[{'op':'if','condition':is_throw,'then':abrupt(inner,'throw',resumed),'else':success}]}];op='jsAsyncGeneratorYieldStar' if candidate.get('delegate') else 'jsAsyncGeneratorYield'
                                     else: callback_body=[{'op':'if','condition':status,'then':abrupt(inner,'throw',resumed),'else':success}];op='jsAsyncGeneratorAwait'
