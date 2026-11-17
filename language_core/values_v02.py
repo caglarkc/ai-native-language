@@ -28,8 +28,8 @@ class JSGeneratorTransfer(Exception):
         self.callback=callback;self.args=args
 
 class JSGeneratorDelegation(Exception):
-    def __init__(self,iterator,next_method,callback,captures):
-        self.iterator=iterator;self.next_method=next_method;self.callback=callback;self.captures=captures
+    def __init__(self,iterable,callback,captures):
+        self.iterable=iterable;self.iterator=None;self.next_method=None;self.callback=callback;self.captures=captures
 
 class JSGeneratorSuspension(Exception):
     def __init__(self,value,callback,captures):
@@ -930,14 +930,18 @@ class Heap:
 
     def js_generator_yield_star(self,iterable,callback,captures):
         if not self._js_generator_frames or self._js_active_function!=self._js_generator_frames[-1]: fail('UNSUPPORTED_FEATURE','JavaScript yield delegation outside active generator')
-        if self._js_value(iterable)[0] in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
-        iterator_method=self.js_object_get_property_receiver(self.js_property_base(iterable),self.js_symbol_iterator(),iterable)
-        iterator=self.js_call(iterator_method,iterable,[])
-        if self._js_value(iterator)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
-        next_method=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string('next')),iterator)
-        raise JSGeneratorDelegation(iterator,next_method,callback,captures)
+        self._js_value(iterable)
+        raise JSGeneratorDelegation(iterable,callback,captures)
 
     def js_generator_delegate_step(self,delegate,method,value):
+        if delegate.iterator is None:
+            iterable=delegate.iterable
+            if self._js_value(iterable)[0] in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            iterator_method=self.js_object_get_property_receiver(self.js_property_base(iterable),self.js_symbol_iterator(),iterable)
+            iterator=self.js_call(iterator_method,iterable,[])
+            if self._js_value(iterator)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            next_method=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string('next')),iterator)
+            delegate.iterator=iterator;delegate.next_method=next_method
         iterator=delegate.iterator;undefined=DynamicValue(Type('jsundefined'),None)
         def get_method(name):
             result=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string(name)),iterator)

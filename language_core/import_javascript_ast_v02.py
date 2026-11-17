@@ -2140,16 +2140,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if handler is not None and handler.get('param') is not None and handler['param'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript generator catch binding')
                                 if len(try_items)!=1 or try_items[0].get('type') not in ('ExpressionStatement','ReturnStatement'): fail('UNSUPPORTED_FEATURE','JavaScript generator try body')
                                 first,_=generator_yield_form(try_items[0])
-                                if first is None or first.get('delegate'): fail('UNSUPPORTED_FEATURE','JavaScript generator try yield')
+                                if first is None: fail('UNSUPPORTED_FEATURE','JavaScript generator try yield')
                                 blocks=[try_items]+([handler['body'].get('body',[])] if handler else [])+([finalizer.get('body',[])] if finalizer else [])
                                 for block in blocks:
                                     for item in block:
                                         part=item.get('expression') if item.get('type')=='ExpressionStatement' else item.get('argument') if item.get('type') in ('ReturnStatement','ThrowStatement') else None
                                         if not isinstance(part,dict): fail('UNSUPPORTED_FEATURE','JavaScript generator try statement')
                                         if part.get('type')=='YieldExpression':
-                                            if part.get('delegate'): fail('UNSUPPORTED_FEATURE','JavaScript generator yield delegation')
                                             accepted_yields.add(id(part));part=part.get('argument')
-                                        if part is not None and (not isinstance(part,dict) or part.get('type') not in ('Literal','Identifier') or 'regex' in part): fail('UNSUPPORTED_FEATURE','JavaScript generator try operand')
+                                        if part is not None and (not isinstance(part,dict) or part.get('type') not in ('Literal','Identifier','ArrayExpression') or 'regex' in part): fail('UNSUPPORTED_FEATURE','JavaScript generator try operand')
+                                        if isinstance(part,dict) and part.get('type')=='ArrayExpression' and any(element is not None and (element.get('type')!='Literal' or 'regex' in element) for element in part.get('elements',[])): fail('UNSUPPORTED_FEATURE','JavaScript generator try array operand')
                             elif kind in ('BreakStatement','ContinueStatement'):
                                 if not in_loop or statement.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript generator loop transfer')
                             elif kind not in ('VariableDeclaration','ExpressionStatement','ReturnStatement','ThrowStatement','EmptyStatement') or in_branch and kind=='VariableDeclaration': fail('UNSUPPORTED_FEATURE','JavaScript generator control flow')
@@ -2203,6 +2203,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if expr.get('type')=='Identifier':
                                         binding=sc.get(expr.get('name'))
                                         if binding is None and expr.get('name')!='undefined' or binding is not None and binding[1].startswith(('cell:tdz-','param:','class:')): fail('UNSUPPORTED_FEATURE','JavaScript generator try identifier')
+                                    elif expr.get('type')=='ArrayExpression':
+                                        if any(element is not None and (element.get('type')!='Literal' or 'regex' in element) for element in expr.get('elements',[])): fail('UNSUPPORTED_FEATURE','JavaScript generator try array operand')
+                                        dynamic_literal_ids.add(id(expr))
                                     elif expr.get('type')!='Literal' or 'regex' in expr: fail('UNSUPPORTED_FEATURE','JavaScript generator try operand')
                                     value,value_kind=expression(expr,region,sc,depth+1);return dynamic_value(value,value_kind,region)
                                 def capture_frame(sc,extra=False):
@@ -2221,7 +2224,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         value=operand(expr.get('argument'),sc,region);continuation=ident();params,inner,captures=capture_frame(sc);resumed=params[0]['id'];returned=finish(inner,1,resumed,[])
                                         thrown=[{'op':'jsGeneratorContinue','callee':catch_id,'args':scope_args(inner)+[resumed]}] if phase=='try' and catch_id is not None else finish(inner,2,resumed,[])
                                         normal=finish(inner,1,resumed,[]) if item_kind=='ReturnStatement' else phase_steps(items[1:],inner,phase)
-                                        definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':resume_tests(params,returned,thrown,normal)});region.append({'op':'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
+                                        definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':resume_tests(params,returned,thrown,normal)});region.append({'op':'jsGeneratorYieldStar' if expr.get('delegate') else 'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
                                     value=operand(expr,sc,region)
                                     if item_kind=='ReturnStatement': return finish(sc,1,value,region)
                                     if item_kind=='ThrowStatement':
@@ -2237,7 +2240,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if item_kind=='ThrowStatement': fail('UNSUPPORTED_FEATURE','JavaScript generator throw yield')
                                         value=operand(expr.get('argument'),sc,region);continuation=ident();params,inner,captures=capture_frame(sc,True);status_param,saved_param=(ident() for _ in range(2));params.extend([{'id':status_param,'type':{'kind':'i32'}},{'id':saved_param,'type':{'kind':'dynamic'}}]);resumed=params[0]['id']
                                         normal=[{'op':'return','value':resumed}] if item_kind=='ReturnStatement' else final_steps(items[1:],inner,status_param,saved_param)
-                                        definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':resume_tests(params,[{'op':'return','value':resumed}],[{'op':'jsThrow','value':resumed}],normal)});region.append({'op':'jsGeneratorYield','value':value,'callee':continuation,'captures':captures+[code,saved]});return region
+                                        definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':resume_tests(params,[{'op':'return','value':resumed}],[{'op':'jsThrow','value':resumed}],normal)});region.append({'op':'jsGeneratorYieldStar' if expr.get('delegate') else 'jsGeneratorYield','value':value,'callee':continuation,'captures':captures+[code,saved]});return region
                                     value=operand(expr,sc,region)
                                     if item_kind in ('ReturnStatement','ThrowStatement'): region.append({'op':'return' if item_kind=='ReturnStatement' else 'jsThrow','value':value});return region
                                     region.extend(final_steps(items[1:],sc,code,saved));return region
