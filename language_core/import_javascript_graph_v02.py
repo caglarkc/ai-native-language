@@ -15,7 +15,7 @@ import posixpath
 import shutil
 import subprocess
 from pathlib import Path
-from .codec import canonical,fail
+from .codec import CoreError,canonical,fail
 from .import_javascript_ast_v02 import import_javascript
 from .javascript_number_v02 import js_number_power
 from .schema_v02 import validate
@@ -339,7 +339,15 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 if repeated and init is None:
                     if exported: exports[path][name]=('global',key)
                     continue
-                if runtime_decl and repeated:
+                requires_runtime=(runtime_decl and (init is not None or decl['kind']!='var') or
+                                  isinstance(init,dict) and init.get('type') in ('ObjectExpression','ArrayExpression'))
+                if not requires_runtime and init is not None:
+                    try: value=static_value(init,path)
+                    except CoreError as error:
+                        if error.code!='UNSUPPORTED_FEATURE' or not _collection or not manifest.get('runtimeInitialization',False): raise
+                        requires_runtime=True
+                elif init is None: value=undefined_value
+                if requires_runtime and repeated:
                     binding=module_globals[path][name]
                     if binding.get('kind')=='dynamic':
                         binding.pop('objectOnly',None)
@@ -347,10 +355,10 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                             if item['name']==binding['name']: item.pop('constraint',None);break
                     module_values[path].pop(name,None)
                     module_steps[path].append({'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':copy.deepcopy(init)})
+                    runtime_decl=True
                     if exported: exports[path][name]=('global',key)
                     continue
-                if (runtime_decl and (init is not None or decl['kind']!='var') or
-                    isinstance(init,dict) and init.get('type') in ('ObjectExpression','ArrayExpression')):
+                if requires_runtime:
                     if not _collection or not manifest.get('runtimeInitialization',False) or repeated:
                         fail('UNSUPPORTED_FEATURE','JavaScript runtime module initializer')
                     alias='__p_value_init_'+hashlib.sha256((path+'\0'+name).encode('utf-8')).hexdigest()
@@ -370,7 +378,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     if decl['kind']=='var': declared_vars.add(key)
                     if exported: exports[path][name]=('global',key)
                     continue
-                value=undefined_value if init is None else static_value(init,path);kind='dynamic' if value is None or value is undefined_value else 'bool' if type(value) is bool else 'text' if type(value) is str else 'bigint' if type(value) is StaticBigInt else 'f64' if type(value) is float else 'i32'
+                kind='dynamic' if value is None or value is undefined_value else 'bool' if type(value) is bool else 'text' if type(value) is str else 'bigint' if type(value) is StaticBigInt else 'f64' if type(value) is float else 'i32'
                 module_values[path][name]=value
                 binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind'] in ('let','var')}
                 if kind=='dynamic': binding['objectOnly']=True
