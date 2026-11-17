@@ -893,20 +893,26 @@ class Heap:
         self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),DynamicValue(Type('jsobject'),self.js_generator_function_prototype()),False,False,True)
         return ref
 
-    def js_generator_function_new(self,arity,callback,captures,this_mode,name,variadic=False):
+    def js_generator_function_new(self,arity,callback,captures,this_mode,name,variadic=False,prepared=False):
         function=self.js_function_new_object(arity,callback,captures,this_mode,name,False)
         self._js_user_functions[function.value.object_id]['generator_function']=True
         if variadic: self._js_user_functions[function.value.object_id]['variadic']=True
+        if prepared: self._js_user_functions[function.value.object_id]['generator_prepared']=True
         backing=self._js_function_own_backing(function)
         self.js_object_set_prototype(backing,DynamicValue(Type('jsobject'),self.js_generator_function_prototype()))
         prototype=self.js_object_new();self.js_object_set_prototype(prototype,DynamicValue(Type('jsobject'),self.js_generator_prototype()))
         self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),prototype),True,False,False)
         return function
 
-    def js_generator_new(self,function,callback,args):
+    def js_generator_body_new(self,callback,captures):
+        function=self.js_function_new_object(0,callback,captures,'strict','',False)
+        self._js_user_functions[function.value.object_id]['generator_body']=True
+        return function
+
+    def js_generator_new(self,function,callback,args,active=None):
         prototype=self._js_constructor_prototype(function,self.js_generator_prototype)
         ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),prototype))
-        self._js_object(ref)['generator_frame']={'state':'suspendedStart','function':function,'callback':callback,'args':args,'captures':()}
+        self._js_object(ref)['generator_frame']={'state':'suspendedStart','function':function,'active':function if active is None else active,'callback':callback,'args':args,'captures':()}
         return DynamicValue(Type('jsobject'),ref)
 
     def js_generator_yield(self,value,callback,captures):
@@ -929,7 +935,7 @@ class Heap:
             frame['state']='completed'
             if method=='throw': raise VMThrow(value)
             return result(value if method=='return' else undefined,True)
-        frame['state']='executing';previous=self._js_active_function;self._js_active_function=frame['function'];self._js_generator_frames.append(frame['function'])
+        frame['state']='executing';previous=self._js_active_function;self._js_active_function=frame['active'];self._js_generator_frames.append(frame['active'])
         try:
             try:
                 if state=='suspendedStart': output=frame['callback'](*frame['args'])
@@ -1189,6 +1195,7 @@ class Heap:
         if info.get('class_constructor') and self._js_new_target is None: raise VMThrow('javascript.TypeError')
         if 'bound_target' in info: return self.js_call(info['bound_target'],info['bound_this'],list(info['bound_args'])+args)
         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript function frame')
+        if info.get('generator_body') and (not self._js_generator_frames or self._js_generator_frames[-1]!=function): fail('UNSUPPORTED_FEATURE','generator body outside active generator')
         receiver_kind,receiver_value=self._js_value(receiver)
         mode=info.get('this_mode')
         if mode is None:
@@ -1201,7 +1208,17 @@ class Heap:
         if info.get('variadic',False):
             arguments=self.allocate_array(Type('dynamic'),len(args))
             for index,value in enumerate(args): self.array_store(arguments,index,value)
-            if info.get('generator_function'): return self.js_generator_new(function,info['callback'],(actual,arguments,*info['captures']))
+            if info.get('generator_function'):
+                if info.get('generator_prepared'):
+                    body=info['callback'](actual,arguments,*info['captures'])
+                    kind,raw=self._js_value(body)
+                    if kind!='jsfunction' or not isinstance(raw,JSUserFunction) or not self._js_user_functions[raw.object_id].get('generator_body'): fail('INVALID_PROGRAM','generator preparation must return a body')
+                    body_info=self._js_user_functions[raw.object_id]
+                    if body_info.get('generator_claimed'): fail('INVALID_PROGRAM','generator body already claimed')
+                    body_info['generator_claimed']=True
+                    undefined=DynamicValue(Type('jsundefined'),None)
+                    return self.js_generator_new(function,lambda:self.js_call(body,undefined,[]),(),active=body)
+                return self.js_generator_new(function,info['callback'],(actual,arguments,*info['captures']))
             if info.get('async_function'):
                 promise=self.js_promise_new()
                 self.js_async_run(promise,lambda:info['callback'](actual,arguments,*info['captures']),self._js_active_function)
