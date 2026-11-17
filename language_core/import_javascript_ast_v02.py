@@ -2293,7 +2293,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 if node.get('callee',{}).get('type')=='Super' or len(node.get('arguments',[]))>64: return False
                                                 children=(node.get('callee'),*(arg.get('argument') if arg.get('type')=='SpreadElement' else arg for arg in node.get('arguments',[])))
                                             elif kind in ('AssignmentExpression','UpdateExpression'):
-                                                if kind=='AssignmentExpression' and node.get('operator') not in ('=','+=','-=','*=','/=','%=') or kind=='UpdateExpression' and node.get('operator') not in ('++','--'): return False
+                                                if kind=='AssignmentExpression' and node.get('operator') not in ('=','+=','-=','*=','/=','%=','<<=','>>=','>>>=','&=','|=','^=','&&=','||=','??=') or kind=='UpdateExpression' and node.get('operator') not in ('++','--'): return False
                                                 target=node.get('left') if kind=='AssignmentExpression' else node.get('argument');target_kind=target.get('type') if isinstance(target,dict) else None
                                                 if target_kind=='Identifier': children=(node.get('right'),) if kind=='AssignmentExpression' else ()
                                                 elif target_kind=='MemberExpression' and not target.get('optional') and target.get('object',{}).get('type')!='Super' and target.get('property',{}).get('type')!='PrivateIdentifier':
@@ -3022,6 +3022,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});return [{'op':op,'value':value,'callee':callback,'captures':lexical_args(scope,active)}]
                                         return evaluate(current['argument'],sc,extras,after_argument,level+1,chain_exit)
                                     if kind in ('AssignmentExpression','UpdateExpression'):
+                                        def logical_assignment(old,scope,active,write):
+                                            ops=[];operator=current['operator']
+                                            if operator=='??=':
+                                                null,undefined,equal,condition=(ident() for _ in range(4));ops.extend([{'op':'dynamicIs','id':null,'value':old,'type':{'kind':'jsnull'}},{'op':'dynamicIs','id':undefined,'value':old,'type':{'kind':'jsundefined'}},{'op':'eq','id':equal,'left':null,'right':undefined},{'op':'not','id':condition,'value':equal}])
+                                            else: condition=truthy(old,'dynamic',ops)
+                                            apply=evaluate(current['right'],dict(scope),active,write,level+1,chain_exit);skip=continuation(old,dict(scope),active);yes,no=(apply,skip) if operator in ('&&=','??=') else (skip,apply);ops.append({'op':'if','condition':condition,'then':yes,'else':no});return ops
                                         target=current['left'] if kind=='AssignmentExpression' else current['argument']
                                         if target.get('type')=='Identifier':
                                             name=target['name'];key=name if name in loop_names else lexical_alias.get(name,name);binding=sc.get(key)
@@ -3032,7 +3038,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     ops=[];async_generator_store(key,value,scope,ops);ops.extend(continuation(value,scope,active));return ops
                                                 if current['operator']=='=': return evaluate(current['right'],sc,extras,write_identifier,level+1,chain_exit)
                                                 if name in uninitialized: return lexical_tdz(sc)
-                                                ops=[];old_value=lexical_dynamic({'type':'Identifier','name':name},sc,ops,None);old_key='@async-lexical-compound-old:'+ident();local=dict(sc);local[old_key]=(old_value,'dynamic');active=extras+((old_key,'dynamic'),)
+                                                ops=[];old_value=lexical_dynamic({'type':'Identifier','name':name},sc,ops,None)
+                                                if current['operator'] in ('&&=','||=','??='): ops.extend(logical_assignment(old_value,sc,extras,write_identifier));return ops
+                                                old_key='@async-lexical-compound-old:'+ident();local=dict(sc);local[old_key]=(old_value,'dynamic');active=extras+((old_key,'dynamic'),)
                                                 def calculate_identifier(value,scope,carried):
                                                     value_key='@async-lexical-compound-value:'+ident();working=dict(scope);working[value_key]=(value,'dynamic');expr={'type':'BinaryExpression','operator':current['operator'][:-1],'left':{'type':'Identifier','name':old_key},'right':{'type':'Identifier','name':value_key}};result_ops=[];result=lexical_dynamic(expr,working,result_ops,None);result_ops.extend(write_identifier(result,scope,carried));return result_ops
                                                 ops.extend(evaluate(current['right'],local,active,calculate_identifier,level+1,chain_exit));return ops
@@ -3052,7 +3060,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     ops=[];result=lexical_dynamic(operation,ref,ops,None);ops.extend(continuation(result,value_scope,value_active));return ops
                                                 if kind=='AssignmentExpression':
                                                     if current['operator']=='=': return evaluate(current['right'],local_key,key_active,perform,level+1,chain_exit)
-                                                    getter_ops=[];old_value=lexical_dynamic(synthetic,local_key,getter_ops,None);old_key='@async-lexical-compound-old:'+ident();with_old=dict(local_key);with_old[old_key]=(old_value,'dynamic');old_active=key_active+((old_key,'dynamic'),)
+                                                    getter_ops=[];old_value=lexical_dynamic(synthetic,local_key,getter_ops,None)
+                                                    if current['operator'] in ('&&=','||=','??='): getter_ops.extend(logical_assignment(old_value,local_key,key_active,perform));return getter_ops
+                                                    old_key='@async-lexical-compound-old:'+ident();with_old=dict(local_key);with_old[old_key]=(old_value,'dynamic');old_active=key_active+((old_key,'dynamic'),)
                                                     def calculate_member(value,value_scope,value_active):
                                                         value_key='@async-lexical-compound-value:'+ident();working=dict(value_scope);working[value_key]=(value,'dynamic');expr={'type':'BinaryExpression','operator':current['operator'][:-1],'left':{'type':'Identifier','name':old_key},'right':{'type':'Identifier','name':value_key}};result_ops=[];result=lexical_dynamic(expr,working,result_ops,None);result_ops.extend(perform(result,value_scope,value_active));return result_ops
                                                     getter_ops.extend(evaluate(current['right'],with_old,old_active,calculate_member,level+1,chain_exit));return getter_ops
