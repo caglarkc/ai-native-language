@@ -15,7 +15,9 @@ def identities(value):
         if isinstance(node,dict):
             for key,v in node.items():
                 defines_handler_binding = key=='bind' and set(node)=={'type','body','bind'}
-                if (key in ('id','result','catchId','programId','revision') or key=='site' and node.get('op')=='jsTemplateObject' or defines_handler_binding) and isinstance(v,str) and ID.fullmatch(v): result.add(v)
+                defines_iterator_output = (key=='done' and node.get('op')=='jsAsyncIteratorUnpack' or
+                                           key=='present' and node.get('op')=='jsAsyncIteratorClose')
+                if (key in ('id','result','catchId','programId','revision') or key=='site' and node.get('op')=='jsTemplateObject' or defines_handler_binding or defines_iterator_output) and isinstance(v,str) and ID.fullmatch(v): result.add(v)
                 stack.append(v)
         elif isinstance(node,list): stack.extend(node)
     return result
