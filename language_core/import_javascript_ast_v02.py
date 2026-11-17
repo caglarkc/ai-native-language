@@ -2140,13 +2140,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if protected or in_control and not in_for_await: fail('UNSUPPORTED_FEATURE','nested JavaScript async generator try')
                                     handler=item.get('handler');finalizer=item.get('finalizer')
                                     if in_for_await:
-                                        if handler is not None or finalizer is None: fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await catch')
-                                        for block in (item.get('block',{}),finalizer):
+                                        if handler is not None and handler.get('param') is not None and handler['param'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await catch binding')
+                                        catch_name=handler['param']['name'] if handler is not None and handler.get('param') is not None else None
+                                        for block,catch_phase in [(item.get('block',{}),False)]+([(handler['body'],True)] if handler else [])+([(finalizer,False)] if finalizer else []):
                                             for child in block.get('body',[]):
                                                 child_kind=child.get('type');part=child.get('expression') if child_kind=='ExpressionStatement' else child.get('argument') if child_kind in ('ReturnStatement','ThrowStatement') else None
                                                 if child_kind not in ('ExpressionStatement','ReturnStatement','ThrowStatement'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try statement')
                                                 if isinstance(part,dict) and part.get('type') in ('YieldExpression','AwaitExpression'): part=part.get('argument')
-                                                if part is not None and not (part.get('type')=='Literal' or part.get('type')=='Identifier' and part.get('name')==for_await_name or part.get('type')=='ArrayExpression' and all(element is None or element.get('type')=='Literal' for element in part.get('elements',[]))): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try operand')
+                                                if part is not None and not (part.get('type')=='Literal' or part.get('type')=='Identifier' and (part.get('name')==for_await_name or catch_phase and part.get('name')==catch_name) or part.get('type')=='ArrayExpression' and all(element is None or element.get('type')=='Literal' for element in part.get('elements',[]))): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try operand')
                                     elif handler is not None and handler.get('param') is not None and handler['param'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async generator catch binding')
                                     for block in [item.get('block',{})]+([handler['body']] if handler else [])+([finalizer] if finalizer else []): inspect_async_generator(block.get('body',[]),True,in_loop,True,in_for_await,for_await_name)
                                     continue
@@ -2185,7 +2186,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     child=pending_async_generator.pop()
                                     if isinstance(child,list): pending_async_generator.extend(child);continue
                                     if not isinstance(child,dict): continue
-                                    if child.get('type')=='AwaitExpression' and child is not awaited: fail('UNSUPPORTED_FEATURE','JavaScript async generator suspension profile')
+                                    if child.get('type')=='AwaitExpression' and child is not awaited and not (in_for_await and any(isinstance(test,dict) and test.get('type')=='YieldExpression' and test.get('argument') is child for test in tests)): fail('UNSUPPORTED_FEATURE','JavaScript async generator suspension profile')
                                     if child.get('type')=='YieldExpression' and child not in tests: fail('UNSUPPORTED_FEATURE','JavaScript async generator nested yield')
                                     if child.get('type') in ('AssignmentExpression','UpdateExpression') and child not in tests: fail('UNSUPPORTED_FEATURE','JavaScript async generator expression mutation')
                                     pending_async_generator.extend(child.values())
@@ -2519,8 +2520,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             else: result,kind=expression(expr,evaluated,dict(sc),depth+1);result=dynamic_value(result,kind,evaluated)
                             evaluated.append({'op':'arrayStore','array':slot,'index':zero,'value':result});region.append({'op':'jsTry','body':evaluated,'catchId':caught,'catch':close_async(sc,'throw',caught),'finally':[]});result=ident();region.append({'op':'arrayLoad','id':result,'array':slot,'index':zero});return result
                         def body_try(item,tail,scope):
-                            try_items=item['block']['body'];final_items=item['finalizer']['body'];try_expansion=[0]
-                            def simple_value(expr,sc,region):
+                            if len(body_names)+3>64: fail('RESOURCE_LIMIT','JavaScript async generator for-await try captures')
+                            try_items=item['block']['body'];handler=item.get('handler');catch_items=handler['body']['body'] if handler else [];catch_name=handler['param']['name'] if handler and handler.get('param') else None;finalizer=item.get('finalizer');final_items=finalizer['body'] if finalizer else [];try_expansion=[0];catch_key='@async-for-await-catch:'+ident()
+                            def try_params():
+                                params,mapped=body_params();value=ident();params.append({'id':value,'type':{'kind':'dynamic'}});mapped[catch_key]=(value,'dynamic');return params,mapped
+                            def try_args(sc): return body_args(sc)+[sc[catch_key][0]]
+                            def simple_value(expr,sc,region,catch_phase=False):
+                                if catch_phase and catch_name is not None and expr is not None and expr.get('type')=='Identifier' and expr.get('name')==catch_name: return sc[catch_key][0]
                                 if expr is None: value=ident();region.append({'op':'jsUndefined','id':value});return value
                                 if expr.get('type')=='ArrayExpression': dynamic_literal_ids.add(id(expr))
                                 value,kind=expression(expr,region,sc,depth+1);return dynamic_value(value,kind,region)
@@ -2532,13 +2538,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if not items: return finish_final(sc,code,saved)
                                 current=items[0];kind=current['type'];expr=current.get('expression') if kind=='ExpressionStatement' else current.get('argument');region=[]
                                 if isinstance(expr,dict) and expr.get('type') in ('YieldExpression','AwaitExpression'):
-                                    is_yield=expr['type']=='YieldExpression';value=simple_value(expr.get('argument'),sc,region);callback,resumed,status=(ident() for _ in range(3));params,inner=body_params();stored_code,stored_value=(ident() for _ in range(2));params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':status,'type':{'kind':'i32' if is_yield else 'bool'}}]+params+[{'id':stored_code,'type':{'kind':'i32'}},{'id':stored_value,'type':{'kind':'dynamic'}}]
+                                    is_yield=expr['type']=='YieldExpression';value=simple_value(expr.get('argument'),sc,region);callback,resumed,status=(ident() for _ in range(3));params,inner=try_params();stored_code,stored_value=(ident() for _ in range(2));params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':status,'type':{'kind':'i32' if is_yield else 'bool'}}]+params+[{'id':stored_code,'type':{'kind':'i32'}},{'id':stored_value,'type':{'kind':'dynamic'}}]
                                     if kind in ('ReturnStatement','ThrowStatement'): success=close_async(inner,'return' if kind=='ReturnStatement' else 'throw',resumed)
                                     else: success=final_steps(items[1:],inner,stored_code,stored_value)
                                     if is_yield:
                                         one,two,is_return,is_throw=(ident() for _ in range(4));callback_body=[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':status,'right':one},{'op':'eq','id':is_throw,'left':status,'right':two},{'op':'if','condition':is_return,'then':close_async(inner,'return',resumed),'else':[{'op':'if','condition':is_throw,'then':close_async(inner,'throw',resumed),'else':success}]}];op='jsAsyncGeneratorYieldStar' if expr.get('delegate') else 'jsAsyncGeneratorYield'
                                     else: callback_body=[{'op':'if','condition':status,'then':close_async(inner,'throw',resumed),'else':success}];op='jsAsyncGeneratorAwait'
-                                    definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});region.append({'op':op,'value':value,'callee':callback,'captures':body_args(sc)+[code,saved]});return region
+                                    definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});region.append({'op':op,'value':value,'callee':callback,'captures':try_args(sc)+[code,saved]});return region
                                 value=simple_value(expr,sc,region)
                                 if kind in ('ReturnStatement','ThrowStatement'): region.extend(close_async(sc,'return' if kind=='ReturnStatement' else 'throw',value));return region
                                 region.extend(final_steps(items[1:],sc,code,saved));return region
@@ -2546,24 +2552,29 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 code=ident();region.append({'op':'const','id':code,'type':{'kind':'i32'},'value':str(status)})
                                 if value is None: value=ident();region.append({'op':'jsUndefined','id':value})
                                 region.extend(final_steps(final_items,sc,code,value));return region
-                            def try_steps(items,sc):
+                            def try_steps(items,sc,catch_phase=False):
                                 try_expansion[0]+=1
                                 if try_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript async generator for-await try expansion')
                                 if not items: return begin_final(sc,0,None,[])
                                 current=items[0];kind=current['type'];expr=current.get('expression') if kind=='ExpressionStatement' else current.get('argument');region=[]
                                 if isinstance(expr,dict) and expr.get('type') in ('YieldExpression','AwaitExpression'):
-                                    is_yield=expr['type']=='YieldExpression';value=simple_value(expr.get('argument'),sc,region);callback,resumed,status=(ident() for _ in range(3));params,inner=body_params();params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':status,'type':{'kind':'i32' if is_yield else 'bool'}}]+params
-                                    if kind in ('ReturnStatement','ThrowStatement'): success=begin_final(inner,1 if kind=='ReturnStatement' else 2,resumed,[])
-                                    else: success=try_steps(items[1:],inner)
-                                    failure=begin_final(inner,2,resumed,[])
+                                    is_yield=expr['type']=='YieldExpression';value=simple_value(expr.get('argument'),sc,region,catch_phase);callback,resumed,status=(ident() for _ in range(3));params,inner=try_params();params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':status,'type':{'kind':'i32' if is_yield else 'bool'}}]+params
+                                    if kind=='ReturnStatement': success=begin_final(inner,1,resumed,[])
+                                    elif kind=='ThrowStatement': success=dispatch_throw(inner,resumed,catch_phase)
+                                    else: success=try_steps(items[1:],inner,catch_phase)
+                                    failure=dispatch_throw(inner,resumed,catch_phase)
                                     if is_yield:
                                         one,two,is_return,is_throw=(ident() for _ in range(4));callback_body=[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':status,'right':one},{'op':'eq','id':is_throw,'left':status,'right':two},{'op':'if','condition':is_return,'then':begin_final(inner,1,resumed,[]),'else':[{'op':'if','condition':is_throw,'then':failure,'else':success}]}];op='jsAsyncGeneratorYieldStar' if expr.get('delegate') else 'jsAsyncGeneratorYield'
                                     else: callback_body=[{'op':'if','condition':status,'then':failure,'else':success}];op='jsAsyncGeneratorAwait'
-                                    definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});region.append({'op':op,'value':value,'callee':callback,'captures':body_args(sc)});return region
-                                value=simple_value(expr,sc,region)
-                                if kind in ('ReturnStatement','ThrowStatement'): return begin_final(sc,1 if kind=='ReturnStatement' else 2,value,region)
-                                region.extend(try_steps(items[1:],sc));return region
-                            return try_steps(try_items,scope)
+                                    definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});region.append({'op':op,'value':value,'callee':callback,'captures':try_args(sc)});return region
+                                value=simple_value(expr,sc,region,catch_phase)
+                                if kind=='ReturnStatement': return begin_final(sc,1,value,region)
+                                if kind=='ThrowStatement': region.extend(dispatch_throw(sc,value,catch_phase));return region
+                                region.extend(try_steps(items[1:],sc,catch_phase));return region
+                            def dispatch_throw(sc,value,catch_phase):
+                                if handler is None or catch_phase: return begin_final(sc,2,value,[])
+                                caught_scope=dict(sc);caught_scope[catch_key]=(value,'dynamic');return try_steps(catch_items,caught_scope,True)
+                            caught=ident();scope=dict(scope);scope[catch_key]=(caught,'dynamic');return [{'op':'jsUndefined','id':caught}]+try_steps(try_items,scope)
                         def body_sequence(items,sc):
                             body_expansion[0]+=1
                             if body_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript async generator for-await expansion')
@@ -2580,7 +2591,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if target[0]!='assign': fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await declaration')
                                     target_name=target[1]['name'] if yielded is not None else target[1];binding=sc.get(target_name)
                                     if binding is None or binding[1]!='cell:dynamic' or not body_mutable.get(target_name,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await suspension assignment')
-                                value=body_value(suspend.get('argument'),sc,region);callback,resumed,status=(ident() for _ in range(3));params,inner=body_params();params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':status,'type':{'kind':'i32' if yielded is not None else 'bool'}}]+params
+                                nested_await=yielded is not None and isinstance(suspend.get('argument'),dict) and suspend['argument'].get('type')=='AwaitExpression'
+                                value=body_value(suspend['argument']['argument'] if nested_await else suspend.get('argument'),sc,region);callback,resumed,status=(ident() for _ in range(3));params,inner=body_params();params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':status,'type':{'kind':'i32' if yielded is not None else 'bool'}}]+params
                                 if kind in ('ReturnStatement','ThrowStatement'): success=close_async(inner,'return' if kind=='ReturnStatement' else 'throw',resumed)
                                 else:
                                     success=[]
@@ -2589,7 +2601,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if yielded is not None:
                                     one,two,is_return,is_throw=(ident() for _ in range(4));callback_body=[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':status,'right':one},{'op':'eq','id':is_throw,'left':status,'right':two},{'op':'if','condition':is_return,'then':close_async(inner,'return',resumed),'else':[{'op':'if','condition':is_throw,'then':close_async(inner,'throw',resumed),'else':success}]}];op='jsAsyncGeneratorYieldStar' if yielded.get('delegate') else 'jsAsyncGeneratorYield'
                                 else: callback_body=[{'op':'if','condition':status,'then':close_async(inner,'throw',resumed),'else':success}];op='jsAsyncGeneratorAwait'
-                                definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});region.append({'op':op,'value':value,'callee':callback,'captures':body_args(sc)});return region
+                                definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body})
+                                if nested_await:
+                                    await_callback,await_value,await_rejected=(ident() for _ in range(3));await_params,await_scope=body_params();await_params=[{'id':await_value,'type':{'kind':'dynamic'}},{'id':await_rejected,'type':{'kind':'bool'}}]+await_params;await_body=[{'op':'if','condition':await_rejected,'then':close_async(await_scope,'throw',await_value),'else':[{'op':op,'value':await_value,'callee':callback,'captures':body_args(await_scope)}]}];definitions.append({'op':'function','id':await_callback,'params':await_params,'returns':{'kind':'dynamic'},'body':await_body});region.append({'op':'jsAsyncGeneratorAwait','value':value,'callee':await_callback,'captures':body_args(sc)})
+                                else: region.append({'op':op,'value':value,'callee':callback,'captures':body_args(sc)})
+                                return region
                             if kind in ('ReturnStatement','ThrowStatement'):
                                 value=body_value(item.get('argument'),sc,region);region.extend(close_async(sc,'return' if kind=='ReturnStatement' else 'throw',value));return region
                             if kind=='ExpressionStatement':
