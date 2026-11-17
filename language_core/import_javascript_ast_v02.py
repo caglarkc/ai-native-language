@@ -2158,6 +2158,50 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if part.get('type')=='ForStatement' and isinstance(part.get('init'),dict) and part['init'].get('type')=='VariableDeclaration':
                                             lexical_closure_names.update(decl.get('id',{}).get('name') for decl in part['init'].get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier')
                                         lexical_scan.extend(part.values())
+                                    def mark_initializer_class(candidate,depth=0):
+                                        if depth>8: fail('RESOURCE_LIMIT','JavaScript lexical nested class depth')
+                                        elements=candidate.get('body',{}).get('body',[]);heritage=candidate.get('superClass');computed=[element.get('key') for element in elements if element.get('computed')];static_eager=[element.get('body') if element.get('type')=='StaticBlock' else element.get('value') for element in elements if element.get('type')=='StaticBlock' or element.get('static') and element.get('type')=='PropertyDefinition'];eager=[heritage,computed,static_eager];supported=True;suspended=[False,False,False];has_private=any(element.get('key',{}).get('type')=='PrivateIdentifier' for element in elements)
+                                        for group_index,group in enumerate(eager):
+                                            pending_eager=[group]
+                                            while pending_eager:
+                                                part=pending_eager.pop()
+                                                if isinstance(part,list): pending_eager.extend(part);continue
+                                                if not isinstance(part,dict): continue
+                                                if part.get('type')=='PrivateIdentifier' and has_private and group_index in (0,1): supported=False;break
+                                                if part.get('type') in ('AwaitExpression','YieldExpression'):
+                                                    suspended[group_index]=True
+                                                    if group_index==2: supported=False
+                                                elif part.get('type') in ('ArrowFunctionExpression','FunctionExpression') and group_index in (0,1):
+                                                    if has_private:
+                                                        private_scan=[part]
+                                                        while private_scan:
+                                                            candidate_part=private_scan.pop()
+                                                            if isinstance(candidate_part,list): private_scan.extend(candidate_part);continue
+                                                            if not isinstance(candidate_part,dict): continue
+                                                            if candidate_part.get('type')=='PrivateIdentifier': supported=False;break
+                                                            private_scan.extend(candidate_part.values())
+                                                        if not supported: break
+                                                    part['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(part));continue
+                                                elif part.get('type')=='ClassExpression' and group_index in (0,1):
+                                                    if has_private:
+                                                        private_scan=[part]
+                                                        while private_scan:
+                                                            candidate_part=private_scan.pop()
+                                                            if isinstance(candidate_part,list): private_scan.extend(candidate_part);continue
+                                                            if not isinstance(candidate_part,dict): continue
+                                                            if candidate_part.get('type')=='PrivateIdentifier': supported=False;break
+                                                            private_scan.extend(candidate_part.values())
+                                                        if not supported: break
+                                                    if not mark_initializer_class(part,depth+1): supported=False;break
+                                                    if part.get('_lexicalClassSuspended'): suspended[group_index]=True
+                                                    continue
+                                                elif part.get('type') in ('AssignmentExpression','UpdateExpression') and group_index in (0,1): pass
+                                                elif part.get('type') in ('AssignmentExpression','UpdateExpression','ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): supported=False;break
+                                                pending_eager.extend(part.values())
+                                        if (suspended[0] or suspended[1]) and len(computed)>64: supported=False
+                                        if supported:
+                                            candidate['_lexicalInitializerClass']=True;candidate['_lexicalClassSuspended']=suspended[0] or suspended[1];async_forawait_closures.add(id(candidate))
+                                        return supported
                                     closure_scan=list(body_items)
                                     while closure_scan:
                                         part=closure_scan.pop()
@@ -2174,26 +2218,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     if candidate.get('type') in ('ArrowFunctionExpression','FunctionExpression'):
                                                         candidate['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(candidate));continue
                                                     if candidate.get('type')=='ClassExpression':
-                                                        elements=candidate.get('body',{}).get('body',[]);heritage=candidate.get('superClass');computed=[element.get('key') for element in elements if element.get('computed')];static_eager=[element.get('body') if element.get('type')=='StaticBlock' else element.get('value') for element in elements if element.get('type')=='StaticBlock' or element.get('static') and element.get('type')=='PropertyDefinition'];eager=[heritage,computed,static_eager];supported=True;suspend_heritage=False;suspend_computed=False
-                                                        for group_index,group in enumerate(eager):
-                                                            pending_eager=[group]
-                                                            while pending_eager:
-                                                                class_part=pending_eager.pop()
-                                                                if isinstance(class_part,list): pending_eager.extend(class_part);continue
-                                                                if not isinstance(class_part,dict): continue
-                                                                if class_part.get('type') in ('AwaitExpression','YieldExpression'):
-                                                                    if group_index==0: suspend_heritage=True
-                                                                    elif group_index==1: suspend_computed=True
-                                                                    else: supported=False
-                                                                elif class_part.get('type') in ('ArrowFunctionExpression','FunctionExpression') and group_index in (0,1):
-                                                                    class_part['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(class_part));continue
-                                                                elif class_part.get('type') in ('AssignmentExpression','UpdateExpression') and group_index in (0,1): pass
-                                                                elif class_part.get('type') in ('AssignmentExpression','UpdateExpression','ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): supported=False;break
-                                                                pending_eager.extend(class_part.values())
-                                                        if (suspend_heritage or suspend_computed) and len(computed)>64: supported=False
-                                                        if supported:
-                                                            candidate['_lexicalInitializerClass']=True;candidate['_lexicalClassSuspended']=suspend_heritage or suspend_computed;async_forawait_closures.add(id(candidate))
-                                                        continue
+                                                        mark_initializer_class(candidate);continue
                                                     if candidate.get('type') in ('FunctionDeclaration','ClassDeclaration'): continue
                                                     pending.extend(candidate.values())
                                             if declaration and all(decl.get('id',{}).get('type')=='Identifier' for decl in declaration) and steps:
@@ -3110,7 +3135,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             if element.get('computed'): sources.append(('key',index,element['key']))
                                         def class_step(index,scope,active):
                                             if index==len(sources):
-                                                ops=[];value=lexical_dynamic(synthetic,scope,ops,None);ops.extend(continuation(value,scope,active));return ops
+                                                ops=[];value=lexical_dynamic(synthetic,scope,ops,None,class_bindings);ops.extend(continuation(value,scope,active));return ops
                                             mode,element_index,source=sources[index]
                                             def after_source(value,value_scope,value_active):
                                                 prefix=[]
