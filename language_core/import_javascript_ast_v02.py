@@ -1215,8 +1215,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     fields.append((name,target['name'],field_default))
                 placeholder={'type':'Identifier','name':'@parameter:'+ident()};object_rests[len(parameters)]=object_rest;parameters.append(placeholder);defaults.append(default);destructures.append(fields);param_bindings.append([name for _,name,_ in fields]+([object_rest] if object_rest is not None else []))
             binding_names=[name for group in param_bindings for name in group]+([rest_name] if rest_name is not None else [])
-            is_async=bool(node.get('async'))
-            if node.get('generator') or len(parameters)>64 or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
+            is_async=bool(node.get('async'));is_generator=bool(node.get('generator'))
+            if is_async and is_generator: fail('UNSUPPORTED_FEATURE','JavaScript async generator')
+            if len(parameters)>64 or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
+            if is_generator and (is_arrow or rest_name is not None or any(default is not None for default in defaults) or any(fields is not None for fields in destructures) or array_destructures or nested_objects): fail('UNSUPPORTED_FEATURE','JavaScript generator parameter profile')
             if is_async:
                 async_body=node.get('body',{});async_items=async_body.get('body') if async_body.get('type')=='BlockStatement' else None
                 if async_body.get('type')=='AwaitExpression': async_items=[{'type':'ReturnStatement','argument':async_body}]
@@ -1431,6 +1433,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             non_simple=rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures) or bool(nested_objects)
             mapped_arguments=uses_own_arguments and not function_strict and not non_simple
             variadic=rest_name is not None or uses_own_arguments
+            if is_generator and variadic: fail('UNSUPPORTED_FEATURE','JavaScript generator arguments profile')
             shadowed=set(binding_names)|{p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
             if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
             actual_array=None;actual_parameters=[]
@@ -2080,6 +2083,47 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             args.append(binding[0])
                         region.append({'op':'jsAsyncContinue','callee':context['check'] if again else context['exit'],'args':args});return region
                     body=lower_async_sequence(async_items,local,arrow_mutable)
+                elif is_generator:
+                    if items is None: fail('INVALID_FORMAT','JavaScript generator body')
+                    fn_strict=function_strict
+                    gen_items=items[1:] if items and items[0].get('directive')=='use strict' else items;accepted_yields=set()
+                    for statement in gen_items:
+                        kind=statement.get('type');candidate=statement.get('expression') if kind=='ExpressionStatement' else statement.get('argument') if kind=='ReturnStatement' else None
+                        if isinstance(candidate,dict) and candidate.get('type')=='YieldExpression':
+                            if candidate.get('delegate'): fail('UNSUPPORTED_FEATURE','JavaScript generator yield delegation')
+                            accepted_yields.add(id(candidate))
+                        elif kind not in ('VariableDeclaration','ExpressionStatement','ReturnStatement','ThrowStatement','EmptyStatement'): fail('UNSUPPORTED_FEATURE','JavaScript generator control flow')
+                    pending=[gen_items]
+                    while pending:
+                        part=pending.pop()
+                        if isinstance(part,list): pending.extend(part);continue
+                        if not isinstance(part,dict): continue
+                        if part.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','JavaScript generator nested function')
+                        if part.get('type')=='YieldExpression' and id(part) not in accepted_yields: fail('UNSUPPORTED_FEATURE','JavaScript generator yield expression')
+                        pending.extend(part.values())
+                    if len(accepted_yields)>64: fail('RESOURCE_LIMIT','JavaScript generator yield count')
+                    allowed_decls={id(item) for item in gen_items if item.get('type')=='VariableDeclaration'}
+                    def lower_generator_sequence(sequence,active_scope,active_mutable):
+                        region=[]
+                        for index,statement in enumerate(sequence):
+                            kind=statement.get('type');candidate=statement.get('expression') if kind=='ExpressionStatement' else statement.get('argument') if kind=='ReturnStatement' else None
+                            if isinstance(candidate,dict) and candidate.get('type')=='YieldExpression':
+                                argument=candidate.get('argument')
+                                if argument is None: value=ident();region.append({'op':'jsUndefined','id':value})
+                                else: value,value_kind=expression(argument,region,active_scope,depth+1);value=dynamic_value(value,value_kind,region)
+                                entries=sorted(active_scope.items())
+                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator live scope')
+                                continuation,resumed,resume_kind=(ident() for _ in range(3));params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':resume_kind,'type':{'kind':'i32'}}];captures=[];next_scope={}
+                                for name,(old,scope_kind) in entries:
+                                    param=ident();params.append({'id':param,'type':descriptor(scope_kind)});captures.append(old);next_scope[name]=(param,scope_kind)
+                                one,two,is_return,is_throw=(ident() for _ in range(4));continued=[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':resume_kind,'right':one},{'op':'eq','id':is_throw,'left':resume_kind,'right':two},{'op':'if','condition':is_return,'then':[{'op':'return','value':resumed}],'else':[{'op':'if','condition':is_throw,'then':[{'op':'jsThrow','value':resumed}],'else':[]}]}]
+                                if kind=='ReturnStatement': continued.append({'op':'return','value':resumed})
+                                else: continued.extend(lower_generator_sequence(sequence[index+1:],next_scope,dict(active_mutable)))
+                                definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});region.append({'op':'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
+                            region.extend(statements([statement],active_scope,active_mutable,depth+1))
+                            if kind in ('ReturnStatement','ThrowStatement'): return region
+                        undefined=ident();region.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}]);return region
+                    body=lower_generator_sequence(gen_items,local,arrow_mutable)
                 elif items is None:
                     body=[];value,kind=expression(body_node,body,local,depth+1);value=dynamic_value(value,kind,body);body.append({'op':'return','value':value})
                 else:
@@ -2107,8 +2151,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             body=prologue+body
             definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
             function=ident();captures=[value for _,value,_ in captured]+([self_cell] if self_cell is not None else [])
-            creation={'op':('jsAsyncFunctionNewVariadic' if variadic else 'jsAsyncFunctionNew') if is_async else 'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName','')}
-            if not is_async: creation['constructible']=not is_arrow and not node.get('_classMethod',False)
+            creation={'op':'jsGeneratorFunctionNew' if is_generator else ('jsAsyncFunctionNewVariadic' if variadic else 'jsAsyncFunctionNew') if is_async else 'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName','')}
+            if not is_async and not is_generator: creation['constructible']=not is_arrow and not node.get('_classMethod',False)
             region.append(creation)
             if not variadic and parameter_length!=len(parameters):
                 key,key_box,value,boxed=(ident() for _ in range(4));region.extend([{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':key_box,'value':key},{'op':'const','id':value,'type':{'kind':'i32'},'value':str(parameter_length)},{'op':'dynamicBox','id':boxed,'value':value},{'op':'jsFunctionOwnDefineData','function':function,'key':key_box,'value':boxed,'writable':False,'enumerable':False,'configurable':True}])
