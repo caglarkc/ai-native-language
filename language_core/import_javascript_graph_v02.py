@@ -452,8 +452,13 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     elif kind in ('BreakStatement','ContinueStatement'):
                         if not loops or statement.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript initializer loop control')
                     elif kind=='ExpressionStatement':
-                        assignment=statement.get('expression',{});target=assignment.get('left',{})
-                        if assignment.get('type')!='AssignmentExpression' or assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
+                        assignment=statement.get('expression',{})
+                        if assignment.get('type')=='UpdateExpression' and assignment.get('operator') in ('++','--'):
+                            target=assignment.get('argument',{})
+                        elif assignment.get('type')=='AssignmentExpression' and assignment.get('operator')=='=':
+                            target=assignment.get('left',{})
+                        else: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
+                        if target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
                     else: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
                 supported_step(decl);module_steps[path].append(copy.deepcopy(decl));after_runtime=True;continue
             if after_runtime:
