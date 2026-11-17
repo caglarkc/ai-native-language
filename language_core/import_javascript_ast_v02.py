@@ -2108,12 +2108,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if declaration.get('id',{}).get('type')=='Identifier': target=('declaration',statement);candidate=declaration.get('init')
                         if isinstance(candidate,dict) and candidate.get('type')=='YieldExpression': return candidate,target
                         return None,None
-                    generator_loop_names=set()
+                    generator_loop_names=set();generator_lexical_loop_names=set();allowed_generator_closures=set()
                     def inspect_generator(statements,in_branch=False,in_loop=False):
                         for statement in statements:
                             kind=statement.get('type');candidate,target=generator_yield_form(statement)
                             if candidate is not None:
                                 if in_branch and target is not None and target[0]=='declaration': fail('UNSUPPORTED_FEATURE','JavaScript generator branch declaration')
+                                argument=candidate.get('argument')
+                                if isinstance(argument,dict) and argument.get('type')=='ArrowFunctionExpression' and not candidate.get('delegate') and not argument.get('async') and not argument.get('generator') and not argument.get('params') and argument.get('body',{}).get('type')=='Identifier' and argument['body'].get('name') in generator_lexical_loop_names: allowed_generator_closures.add(id(argument))
                                 accepted_yields.add(id(candidate))
                             elif kind=='IfStatement':
                                 for arm in (statement.get('consequent'),statement.get('alternate')):
@@ -2129,7 +2131,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             elif kind in ('WhileStatement','ForStatement'):
                                 if kind=='ForStatement':
                                     init=statement.get('init');update=statement.get('update')
-                                    if init is not None and (init.get('type')!='AssignmentExpression' or init.get('left',{}).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript generator for initializer')
+                                    if init is not None and init.get('type')=='VariableDeclaration':
+                                        decls=init.get('declarations',[])
+                                        if init.get('kind') not in ('let','const') or len(decls)!=1 or decls[0].get('id',{}).get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript generator lexical for initializer')
+                                        name=decls[0]['id']['name'];initializer=decls[0].get('init') or {};self_reference=initializer.get('type')=='Identifier' and initializer.get('name')==name
+                                        if not self_reference and (initializer.get('type')!='Literal' or type(initializer.get('value')) not in (int,float)): fail('UNSUPPORTED_FEATURE','JavaScript generator lexical for initializer')
+                                        if init['kind']=='const' and update is not None: fail('UNSUPPORTED_FEATURE','JavaScript generator const for update')
+                                        generator_lexical_loop_names.add(name);statement['_generatorLexical']={'name':name,'kind':init['kind'],'tdz':self_reference}
+                                    elif init is not None and (init.get('type')!='AssignmentExpression' or init.get('left',{}).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript generator for initializer')
                                     if update is not None and (update.get('type') not in ('AssignmentExpression','UpdateExpression') or (update.get('left') if update.get('type')=='AssignmentExpression' else update.get('argument',{})).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript generator for update')
                                 pending_loop=[statement.get('body'),statement.get('update')]
                                 while pending_loop:
@@ -2177,6 +2186,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             if item.get('type')!='ExpressionStatement' or part.get('operator')!='=' or part.get('left',{}).get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript generator try assignment')
                                             part=part.get('right')
                                         if part.get('type')=='YieldExpression':
+                                            argument=part.get('argument')
+                                            if isinstance(argument,dict) and argument.get('type')=='ArrowFunctionExpression' and not part.get('delegate') and not argument.get('async') and not argument.get('generator') and not argument.get('params') and argument.get('body',{}).get('type')=='Identifier' and argument['body'].get('name') in generator_lexical_loop_names: allowed_generator_closures.add(id(argument))
                                             accepted_yields.add(id(part));part=part.get('argument')
                                         if part is not None and not isinstance(part,dict): fail('UNSUPPORTED_FEATURE','JavaScript generator try operand')
                                 for block in blocks: inspect_try_items(block,in_loop)
@@ -2190,7 +2201,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         part=pending.pop()
                         if isinstance(part,list): pending.extend(part);continue
                         if not isinstance(part,dict): continue
-                        if part.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','JavaScript generator nested function')
+                        if part.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'):
+                            if id(part) in allowed_generator_closures: continue
+                            fail('UNSUPPORTED_FEATURE','JavaScript generator nested function')
                         if part.get('type')=='YieldExpression' and id(part) not in accepted_yields: fail('UNSUPPORTED_FEATURE','JavaScript generator yield expression')
                         pending.extend(part.values())
                     if len(accepted_yields)>64: fail('RESOURCE_LIMIT','JavaScript generator yield count')
@@ -2201,8 +2214,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if label is None or label in context['labels']: return context
                             context=context['parent']
                         fail('UNSUPPORTED_FEATURE','JavaScript generator loop target')
+                    def clone_generator_lexical(scope_now,name,region):
+                        binding=scope_now.get(name)
+                        if binding is None or binding[1]!='cell:f64': fail('UNSUPPORTED_FEATURE','JavaScript generator lexical loop state')
+                        length,zero,value,cell=(ident() for _ in range(4));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':value,'array':binding[0],'index':zero},{'op':'arrayNew','id':cell,'element':{'kind':'f64'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope_now[name]=(cell,'cell:f64')
                     def generator_loop_transfer(scope_now,mutable_now,context,again):
                         region=[]
+                        if again and context.get('lexical',{}).get('kind')=='let': clone_generator_lexical(scope_now,context['lexical']['name'],region)
                         if again and context['update'] is not None: region.extend(statements([{'type':'ExpressionStatement','expression':context['update']}],scope_now,mutable_now,depth+1))
                         args=[]
                         for name,expected in zip(context['names'],context['kinds']):
@@ -2479,7 +2497,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if loop_context is None: fail('UNSUPPORTED_FEATURE','JavaScript generator loop transfer')
                                 label=statement.get('label');target_loop=generator_loop_target(loop_context,label.get('name') if label else None);region.extend(generator_loop_transfer(active_scope,active_mutable,target_loop,kind=='ContinueStatement'));return region
                             if kind in ('WhileStatement','ForStatement'):
-                                if kind=='ForStatement' and statement.get('init') is not None: region.extend(statements([{'type':'ExpressionStatement','expression':statement['init']}],active_scope,active_mutable,depth+1))
+                                lexical=statement.get('_generatorLexical');old_mutable=None
+                                if lexical is not None:
+                                    if lexical['tdz']: region.append({'op':'throw','type':'javascript.ReferenceError'});return region
+                                    lexical_name=lexical['name']
+                                    if lexical_name in active_scope or lexical_name in global_bindings or lexical_name in lexical_names: fail('UNSUPPORTED_FEATURE','JavaScript generator lexical for shadowing')
+                                    initial,initial_kind=expression(statement['init']['declarations'][0]['init'],region,active_scope,depth+1)
+                                    if initial_kind=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':initial});initial,initial_kind=converted,'f64'
+                                    if initial_kind!='f64': fail('UNSUPPORTED_FEATURE','JavaScript generator lexical for value')
+                                    old_mutable=mutable.get(lexical_name);mutable[lexical_name]=lexical['kind']=='let';active_mutable[lexical_name]=lexical['kind']=='let'
+                                    if lexical['kind']=='let':
+                                        length,zero,cell=(ident() for _ in range(3));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'f64'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':initial}]);active_scope[lexical_name]=(cell,'cell:f64');clone_generator_lexical(active_scope,lexical_name,region)
+                                    else: active_scope[lexical_name]=(initial,'f64')
+                                elif kind=='ForStatement' and statement.get('init') is not None: region.extend(statements([{'type':'ExpressionStatement','expression':statement['init']}],active_scope,active_mutable,depth+1))
                                 entries=sorted(active_scope.items())
                                 if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator loop live scope')
                                 names=[name for name,_ in entries];kinds=[binding[1] for _,binding in entries];initial=[binding[0] for _,binding in entries];check_id,exit_id=(ident() for _ in range(2))
@@ -2488,10 +2518,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     for name,scope_kind in zip(names,kinds):
                                         param=ident();params.append({'id':param,'type':descriptor(scope_kind)});inner[name]=(param,scope_kind)
                                     return params,inner
-                                exit_params,exit_scope=loop_params();exit_body=lower_generator_sequence(sequence[index+1:],exit_scope,dict(active_mutable),loop_context);definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
+                                exit_params,exit_scope=loop_params();exit_mutable=dict(active_mutable)
+                                if lexical is not None: exit_scope.pop(lexical_name,None);exit_mutable.pop(lexical_name,None)
+                                exit_body=lower_generator_sequence(sequence[index+1:],exit_scope,exit_mutable,loop_context);definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
                                 check_params,check_scope=loop_params();check_body=[];condition_node=statement.get('test') or {'type':'Literal','value':True};condition,condition_kind=expression(condition_node,check_body,check_scope,depth+1);condition=truthy(condition,condition_kind,check_body)
-                                context={'names':names,'kinds':kinds,'check':check_id,'exit':exit_id,'update':statement.get('update') if kind=='ForStatement' else None,'labels':statement.get('_generatorLabels',[]),'parent':loop_context};loop_body=statement.get('body',{});loop_items=loop_body.get('body',[]) if loop_body.get('type')=='BlockStatement' else [loop_body]
-                                yes=lower_generator_sequence(loop_items,dict(check_scope),dict(active_mutable),context);no=generator_loop_transfer(dict(check_scope),dict(active_mutable),context,False);check_body.append({'op':'if','condition':condition,'then':yes,'else':no});definitions.append({'op':'function','id':check_id,'params':check_params,'returns':{'kind':'dynamic'},'body':check_body});region.append({'op':'jsGeneratorContinue','callee':check_id,'args':initial});return region
+                                context={'names':names,'kinds':kinds,'check':check_id,'exit':exit_id,'update':statement.get('update') if kind=='ForStatement' else None,'labels':statement.get('_generatorLabels',[]),'parent':loop_context,'lexical':lexical};loop_body=statement.get('body',{});loop_items=loop_body.get('body',[]) if loop_body.get('type')=='BlockStatement' else [loop_body]
+                                yes=lower_generator_sequence(loop_items,dict(check_scope),dict(active_mutable),context);no=generator_loop_transfer(dict(check_scope),dict(active_mutable),context,False);check_body.append({'op':'if','condition':condition,'then':yes,'else':no});definitions.append({'op':'function','id':check_id,'params':check_params,'returns':{'kind':'dynamic'},'body':check_body});region.append({'op':'jsGeneratorContinue','callee':check_id,'args':initial})
+                                if lexical is not None:
+                                    if old_mutable is None: mutable.pop(lexical_name,None)
+                                    else: mutable[lexical_name]=old_mutable
+                                return region
                             if kind=='IfStatement':
                                 value,value_kind=expression(statement['test'],region,active_scope,depth+1);condition=truthy(value,value_kind,region);tail=sequence[index+1:]
                                 def arm(value): return [] if value is None else value.get('body',[]) if value.get('type')=='BlockStatement' else [value]
