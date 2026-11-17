@@ -2220,7 +2220,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 if kind not in ('ExpressionStatement','ReturnStatement','ThrowStatement'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try statement')
                                                 part=child.get('expression') if kind=='ExpressionStatement' else child.get('argument')
                                                 if isinstance(part,dict) and part.get('type')=='AssignmentExpression': part=part.get('right')
-                                                if isinstance(part,dict) and part.get('type')=='YieldExpression' and isinstance(part.get('argument'),dict) and part['argument'].get('type')=='AwaitExpression': fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try nested await')
+                                                if isinstance(part,dict) and part.get('type')=='YieldExpression' and isinstance(part.get('argument'),dict) and part['argument'].get('type')=='AwaitExpression' and not part.get('_lexicalAwaitYield'): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try nested await')
                                         for block in [item.get('block',{})]+([handler['body']] if handler else [])+([finalizer] if finalizer else []): inspect_protected_items(block.get('body',[]))
                                     elif handler is not None and handler.get('param') is not None and handler['param'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async generator catch binding')
                                     for block in [item.get('block',{})]+([handler['body']] if handler else [])+([finalizer] if finalizer else []): inspect_async_generator(block.get('body',[]),True,in_loop,True,in_for_await,for_await_name,for_await_labels)
@@ -2275,7 +2275,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     labelled['_asyncLexicalLabels']=labels;inspect_lexical_steps([labelled],level,catch_names,tuple(labels))
                                                 elif kind in ('WhileStatement','ForStatement'):
                                                     if kind=='ForStatement' and isinstance(step.get('init'),dict) and step['init'].get('type')=='VariableDeclaration':
-                                                        if local_labels and tuple(step.get('_asyncLexicalLabels',()))!=local_labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator nested lexical context')
                                                         inspect_async_generator([step],True,True,False,in_for_await,for_await_name,for_await_labels+local_labels);yield_count[0]+=1;continue
                                                     if kind=='ForStatement':
                                                         for part in (step.get('init'),step.get('update')):
@@ -2311,6 +2310,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     if isinstance(part,dict) and part.get('type') in ('YieldExpression','AwaitExpression'):
                                                         arg=part.get('argument');is_yield=part['type']=='YieldExpression'
                                                         if is_yield: yield_count[0]+=1
+                                                        if is_yield and isinstance(arg,dict) and arg.get('type')=='AwaitExpression':
+                                                            if assigned and not catch_assignment or not safe_dynamic(arg.get('argument')): fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical nested await')
+                                                            part['_lexicalAwaitYield']=True;continue
                                                         if is_yield and isinstance(arg,dict) and id(arg) in async_forawait_closures and not part.get('delegate'): continue
                                                         if is_yield and isinstance(arg,dict) and arg.get('type')=='ArrayExpression' and all(element is None or numeric_expr(element) for element in arg.get('elements',[])): continue
                                                         if assigned and not catch_assignment and not numeric_expr(arg): fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical dynamic assignment')
@@ -2950,6 +2952,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             callback_body=lexical_route(context,'outer-'+transfer_kind,inner)
                                             definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});routes[transfer_kind]=callback
                                         nested_bridge['_labels'][label]=routes
+                                    for label in loop.get('_asyncLexicalLabels',[]):
+                                        if label in nested_bridge['_labels']: fail('UNSUPPORTED_FEATURE','JavaScript async generator nested lexical duplicate label')
+                                        routes={}
+                                        for transfer_kind in ('break','continue'):
+                                            callback=ident();params=[];inner={}
+                                            for key in keys:
+                                                param=ident();binding_kind=mapped[key][1];params.append({'id':param,'type':descriptor(binding_kind)});inner[key]=(param,binding_kind)
+                                            callback_body=lexical_route(context,transfer_kind,inner)
+                                            definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});routes[transfer_kind]=callback
+                                        nested_bridge['_labels'][label]=routes
                                     return body_lexical_for(item,[],dict(mapped),nested_bridge,nested_alias)
                                 if kind in ('WhileStatement','ForStatement'): return lexical_while(item,items[1:],mapped,context)
                                 if kind=='TryStatement': return lexical_try(item,items[1:],mapped,context)
@@ -2960,7 +2972,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if label.get('name') in loop.get('_asyncLexicalLabels',[]):
                                             if context is not None and not context.get('lexical_label_allowed',False): fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical label nesting')
                                             return lexical_route(context,'break' if kind=='BreakStatement' else 'continue',mapped)
-                                        if label.get('name') not in statement.get('_generatorLabels',[]): fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical outer label')
+                                        if label.get('name') not in statement.get('_generatorLabels',[]):
+                                            if context is not None or bridge is None or label.get('name') not in bridge.get('_labels',{}): fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical outer label')
+                                            outside=outside_scope(mapped);target=bridge['_labels'][label['name']]['break' if kind=='BreakStatement' else 'continue'];return [{'op':'jsAsyncGeneratorContinue','callee':target,'args':[outside[key][0] for key in bridge['names']]}]
                                         return lexical_route(context,'outer-break' if kind=='BreakStatement' else 'outer-continue',mapped)
                                     return lexical_route(context,'break' if kind=='BreakStatement' else 'continue',mapped)
                                 expr=item.get('expression') if kind=='ExpressionStatement' else item.get('argument');assignment=None;assignment_alias=None
@@ -2985,7 +2999,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             ops.extend(lexical_steps(items[1:],mapped,context));return ops
                                         value=numeric(expr,mapped,ops);zero=ident();ops.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':mapped[assignment][0],'index':zero,'value':value}]);ops.extend(lexical_steps(items[1:],mapped,context));return ops
                                 if isinstance(expr,dict) and expr.get('type') in ('YieldExpression','AwaitExpression'):
-                                    is_yield=expr['type']=='YieldExpression';argument=expr.get('argument')
+                                    is_yield=expr['type']=='YieldExpression';argument=expr.get('argument');nested_await=is_yield and isinstance(argument,dict) and argument.get('type')=='AwaitExpression'
+                                    if nested_await: argument=argument['argument']
                                     aliases={} if context is None else context.get('aliases',{})
                                     if argument is None: value=ident();ops.append({'op':'jsUndefined','id':value})
                                     elif argument.get('type')=='Identifier' and argument.get('name') in aliases: value=lexical_dynamic(argument,mapped,ops,context)
@@ -3035,7 +3050,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if is_yield:
                                         one,two,is_return,is_throw=(ident() for _ in range(4));callback_body=[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':status,'right':one},{'op':'eq','id':is_throw,'left':status,'right':two},{'op':'if','condition':is_return,'then':lexical_route(context,'return',inner,resumed),'else':[{'op':'if','condition':is_throw,'then':lexical_route(context,'throw',inner,resumed),'else':success}]}];op='jsAsyncGeneratorYieldStar' if expr.get('delegate') else 'jsAsyncGeneratorYield'
                                     else: callback_body=[{'op':'if','condition':status,'then':lexical_route(context,'throw',inner,resumed),'else':success}];op='jsAsyncGeneratorAwait'
-                                    definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});ops.append({'op':op,'value':value,'callee':callback,'captures':lexical_args(mapped,extras)});return ops
+                                    definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body})
+                                    if nested_await:
+                                        await_callback,await_value,await_rejected=(ident() for _ in range(3));await_params,await_scope=lexical_params(extras);await_params=[{'id':await_value,'type':{'kind':'dynamic'}},{'id':await_rejected,'type':{'kind':'bool'}}]+await_params;await_body=[{'op':'if','condition':await_rejected,'then':lexical_route(context,'throw',await_scope,await_value),'else':[{'op':op,'value':await_value,'callee':callback,'captures':lexical_args(await_scope,extras)}]}];definitions.append({'op':'function','id':await_callback,'params':await_params,'returns':{'kind':'dynamic'},'body':await_body});ops.append({'op':'jsAsyncGeneratorAwait','value':value,'callee':await_callback,'captures':lexical_args(mapped,extras)})
+                                    else: ops.append({'op':op,'value':value,'callee':callback,'captures':lexical_args(mapped,extras)})
+                                    return ops
                                 if kind in ('ReturnStatement','ThrowStatement'):
                                     aliases={} if context is None else context.get('aliases',{})
                                     if expr is None: value=ident();ops.append({'op':'jsUndefined','id':value})
