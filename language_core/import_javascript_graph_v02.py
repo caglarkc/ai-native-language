@@ -114,9 +114,11 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if kind=='BinaryExpression' and node.get('operator') in ('===','!==','<','>','<=','>='):
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1);op=node['operator']
             numeric=type(left) in (int,float) and type(right) in (int,float)
-            if not numeric and (type(left)!=type(right) or type(left) is not bool or op not in ('===','!==')): fail('UNSUPPORTED_FEATURE','JavaScript initializer comparison')
-            if op=='===': return left==right
-            if op=='!==': return left!=right
+            if op in ('===','!=='):
+                equal=(left==right if numeric or type(left) is bool and type(right) is bool
+                       else left is right if left is None or left is undefined_value else False)
+                return equal if op=='===' else not equal
+            if not numeric: fail('UNSUPPORTED_FEATURE','JavaScript initializer comparison')
             if op=='<': return left<right
             if op=='>': return left>right
             if op=='<=': return left<=right
