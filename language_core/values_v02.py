@@ -1692,16 +1692,33 @@ class Heap:
                 from .javascript_unicode_case_v02 import UPPER, LOWER, UNASSIGNED_RANGES, UPPER_VERSION_DRIFT
                 from bisect import bisect_right
                 mapping=UPPER if method=='toUpperCase' else LOWER
+                sigma_context=method=='toLowerCase' and 0x3a3 in units
+                if sigma_context:
+                    from .javascript_unicode_properties_v02 import CASED_RANGES, CASE_IGNORABLE_RANGES
+                    def in_ranges(point,ranges):
+                        i=bisect_right(ranges,(point,0x110000))-1
+                        return i>=0 and point<=ranges[i][1]
+                    # Store whether a cased character is reachable to the right
+                    # through only case-ignorable characters, indexed by UTF-16 unit.
+                    cased_after=bytearray(length);seen_cased=False;scan=length
+                    while scan:
+                        scan-=1;point=units[scan]
+                        if 0xdc00<=point<=0xdfff and scan and 0xd800<=units[scan-1]<=0xdbff:
+                            scan-=1;point=0x10000+((units[scan]-0xd800)<<10)+(point-0xdc00)
+                        cased_after[scan]=seen_cased
+                        if not in_ranges(point,CASE_IGNORABLE_RANGES): seen_cased=in_ranges(point,CASED_RANGES)
+                    seen_cased=False
                 converted=[];index=0
                 while index<length:
-                    unit=units[index];index+=1;point=unit;original=(unit,)
+                    start=index;unit=units[index];index+=1;point=unit;original=(unit,)
                     if 0xd800<=unit<=0xdbff and index<length and 0xdc00<=units[index]<=0xdfff:
                         low=units[index];index+=1;point=0x10000+((unit-0xd800)<<10)+(low-0xdc00);original=(unit,low)
                     range_index=bisect_right(UNASSIGNED_RANGES,(point,0x110000))-1
                     if range_index>=0 and point<=UNASSIGNED_RANGES[range_index][1]: fail('UNSUPPORTED_FEATURE','JavaScript Unicode version mismatch')
                     if method=='toUpperCase' and point in UPPER_VERSION_DRIFT: fail('UNSUPPORTED_FEATURE','JavaScript Unicode version mismatch')
-                    if method=='toLowerCase' and point==0x3a3: fail('UNSUPPORTED_FEATURE','JavaScript contextual lowercase sigma')
-                    mapped=mapping.get(point,original)
+                    mapped=(0x3c2 if seen_cased and not cased_after[start] else 0x3c3,) if sigma_context and point==0x3a3 else mapping.get(point,original)
+                    if sigma_context:
+                        if not in_ranges(point,CASE_IGNORABLE_RANGES): seen_cased=in_ranges(point,CASED_RANGES)
                     if len(converted)+len(mapped)>1000000: fail('RESOURCE_LIMIT','JavaScript case mapping length')
                     converted.extend(mapped)
                 return DynamicValue(Type('text'),Text(tuple(converted)))
