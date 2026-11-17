@@ -134,6 +134,18 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             if not isinstance(raw,str) or not raw.isascii() or not raw.isdigit() or len(raw)>4096: fail('RESOURCE_LIMIT','JavaScript BigInt initializer')
             return static_bigint(raw)
         if kind=='Literal' and node.get('value') is None and node.get('raw')=='null': return None
+        if kind=='Literal' and node.get('value') is None:
+            # JSON.stringify turns the parser's nonfinite Number into null;
+            # recover numeric literals only, never a null or regexp literal.
+            raw=node.get('raw','').replace('_','')
+            if re.fullmatch(r'(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?',raw):
+                value=float(raw)
+                if math.isinf(value): return value
+            elif re.fullmatch(r'0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+',raw):
+                try: value=float(int(raw,0))
+                except OverflowError: value=math.inf
+                if math.isinf(value): return value
+            fail('UNSUPPORTED_FEATURE','JavaScript nonfinite literal')
         if kind=='Literal' and type(node.get('value')) is bool: return node['value']
         if kind=='Literal' and type(node.get('value')) is str: return node['value']
         if kind=='Literal' and type(node.get('value')) in (int,float):
