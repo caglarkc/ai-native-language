@@ -136,7 +136,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             for child in list(value.values()): normalize_classes(child)
     normalize_classes(tree.get('body',[]))
     nodes=tree.get('body')
-    if not isinstance(nodes,list) or not nodes or len(nodes)>1000 or any(n.get('type')!='FunctionDeclaration' or n.get('async') or n.get('generator') for n in nodes): fail('UNSUPPORTED_FEATURE','JavaScript top-level functions')
+    if not isinstance(nodes,list) or not nodes or len(nodes)>1000 or any(n.get('type')!='FunctionDeclaration' or n.get('async') or n.get('generator') and not standalone_realm for n in nodes): fail('UNSUPPORTED_FEATURE','JavaScript top-level functions')
     fn_names=[n['id']['name'] for n in nodes]
     if standalone_realm:
         function_shadows=set(fn_names)
@@ -256,6 +256,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     revision=ident();signatures={}
     for n in nodes:
         name=n['id']['name'];args,returns=entry_sig if name==entry_name else sig(helpers[name])
+        if n.get('generator') and returns!='dynamic': fail('UNSUPPORTED_FEATURE','JavaScript generator signature return')
         if len(n['params'])!=len(args) or any(x.get('type')!='Identifier' for x in n['params']): fail('UNSUPPORTED_FEATURE','JavaScript parameters')
         names=[p['name'] for p in n['params']]
         if len(names)!=len(set(names)) or set(names)&set(fn_names): fail('UNSUPPORTED_FEATURE','JavaScript target shadowing')
@@ -1218,7 +1219,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             is_async=bool(node.get('async'));is_generator=bool(node.get('generator'))
             if is_async and is_generator: fail('UNSUPPORTED_FEATURE','JavaScript async generator')
             if len(parameters)>64 or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
-            if is_generator and (is_arrow or rest_name is not None or any(default is not None for default in defaults) or any(fields is not None for fields in destructures) or array_destructures or nested_objects): fail('UNSUPPORTED_FEATURE','JavaScript generator parameter profile')
+            if is_generator and (is_arrow or any(default is not None for default in defaults) or any(fields is not None for fields in destructures) or array_destructures or nested_objects): fail('UNSUPPORTED_FEATURE','JavaScript generator parameter profile')
             if is_async:
                 async_body=node.get('body',{});async_items=async_body.get('body') if async_body.get('type')=='BlockStatement' else None
                 if async_body.get('type')=='AwaitExpression': async_items=[{'type':'ReturnStatement','argument':async_body}]
@@ -1433,7 +1434,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             non_simple=rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures) or bool(nested_objects)
             mapped_arguments=uses_own_arguments and not function_strict and not non_simple
             variadic=rest_name is not None or uses_own_arguments
-            if is_generator and variadic: fail('UNSUPPORTED_FEATURE','JavaScript generator arguments profile')
             shadowed=set(binding_names)|{p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
             if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
             actual_array=None;actual_parameters=[]
@@ -2087,9 +2087,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if items is None: fail('INVALID_FORMAT','JavaScript generator body')
                     fn_strict=function_strict
                     gen_items=items[1:] if items and items[0].get('directive')=='use strict' else items;accepted_yields=set()
+                    def generator_yield_form(statement):
+                        kind=statement.get('type');candidate=statement.get('expression') if kind=='ExpressionStatement' else statement.get('argument') if kind=='ReturnStatement' else None;target=None
+                        if kind=='ExpressionStatement' and isinstance(candidate,dict) and candidate.get('type')=='AssignmentExpression' and candidate.get('operator')=='=' and candidate.get('left',{}).get('type')=='Identifier': target=('assign',candidate['left']);candidate=candidate.get('right')
+                        elif kind=='VariableDeclaration' and statement.get('kind') in ('let','const') and len(statement.get('declarations',[]))==1:
+                            declaration=statement['declarations'][0]
+                            if declaration.get('id',{}).get('type')=='Identifier': target=('declaration',statement);candidate=declaration.get('init')
+                        if isinstance(candidate,dict) and candidate.get('type')=='YieldExpression': return candidate,target
+                        return None,None
                     for statement in gen_items:
-                        kind=statement.get('type');candidate=statement.get('expression') if kind=='ExpressionStatement' else statement.get('argument') if kind=='ReturnStatement' else None
-                        if isinstance(candidate,dict) and candidate.get('type')=='YieldExpression':
+                        kind=statement.get('type');candidate,target=generator_yield_form(statement)
+                        if candidate is not None:
                             if candidate.get('delegate'): fail('UNSUPPORTED_FEATURE','JavaScript generator yield delegation')
                             accepted_yields.add(id(candidate))
                         elif kind not in ('VariableDeclaration','ExpressionStatement','ReturnStatement','ThrowStatement','EmptyStatement'): fail('UNSUPPORTED_FEATURE','JavaScript generator control flow')
@@ -2106,11 +2114,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     def lower_generator_sequence(sequence,active_scope,active_mutable):
                         region=[]
                         for index,statement in enumerate(sequence):
-                            kind=statement.get('type');candidate=statement.get('expression') if kind=='ExpressionStatement' else statement.get('argument') if kind=='ReturnStatement' else None
-                            if isinstance(candidate,dict) and candidate.get('type')=='YieldExpression':
+                            kind=statement.get('type');candidate,target=generator_yield_form(statement)
+                            if candidate is not None:
+                                if target is not None and target[0]=='declaration' and target[1]['declarations'][0]['id']['name'] in active_scope: fail('UNSUPPORTED_FEATURE','JavaScript generator declaration shadow')
+                                if target is not None and target[0]=='assign':
+                                    name=target[1]['name'];binding=active_scope.get(name)
+                                    if binding is None or not active_mutable.get(name,False) or binding[1].startswith(('cell:tdz-','param:','class:')) or binding[1].startswith('cell:') and binding[1]!='cell:dynamic': fail('UNSUPPORTED_FEATURE','JavaScript generator yield assignment binding')
                                 argument=candidate.get('argument')
                                 if argument is None: value=ident();region.append({'op':'jsUndefined','id':value})
-                                else: value,value_kind=expression(argument,region,active_scope,depth+1);value=dynamic_value(value,value_kind,region)
+                                else:
+                                    if argument.get('type') in ('ObjectExpression','ArrayExpression'): dynamic_literal_ids.add(id(argument))
+                                    value,value_kind=expression(argument,region,active_scope,depth+1);value=dynamic_value(value,value_kind,region)
+                                if target is not None and target[0]=='assign' and not binding[1].startswith('cell:') and binding[1]!='dynamic': active_scope[name]=(dynamic_value(binding[0],binding[1],region),'dynamic')
                                 entries=sorted(active_scope.items())
                                 if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator live scope')
                                 continuation,resumed,resume_kind=(ident() for _ in range(3));params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':resume_kind,'type':{'kind':'i32'}}];captures=[];next_scope={}
@@ -2118,7 +2133,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     param=ident();params.append({'id':param,'type':descriptor(scope_kind)});captures.append(old);next_scope[name]=(param,scope_kind)
                                 one,two,is_return,is_throw=(ident() for _ in range(4));continued=[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':resume_kind,'right':one},{'op':'eq','id':is_throw,'left':resume_kind,'right':two},{'op':'if','condition':is_return,'then':[{'op':'return','value':resumed}],'else':[{'op':'if','condition':is_throw,'then':[{'op':'jsThrow','value':resumed}],'else':[]}]}]
                                 if kind=='ReturnStatement': continued.append({'op':'return','value':resumed})
-                                else: continued.extend(lower_generator_sequence(sequence[index+1:],next_scope,dict(active_mutable)))
+                                else:
+                                    next_mutable=dict(active_mutable)
+                                    if target is not None:
+                                        temp='@generator-resume:'+ident();next_scope[temp]=(resumed,'dynamic');next_mutable[temp]=False
+                                        if target[0]=='declaration': source=copy.deepcopy(target[1]);source['declarations'][0]['init']={'type':'Identifier','name':temp};allowed_decls.add(id(source))
+                                        else: source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target[1],'right':{'type':'Identifier','name':temp}}}
+                                        continued.extend(statements([source],next_scope,next_mutable,depth+1));next_scope.pop(temp,None);next_mutable.pop(temp,None)
+                                    continued.extend(lower_generator_sequence(sequence[index+1:],next_scope,next_mutable))
                                 definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});region.append({'op':'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
                             region.extend(statements([statement],active_scope,active_mutable,depth+1))
                             if kind in ('ReturnStatement','ThrowStatement'): return region
@@ -2151,7 +2173,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             body=prologue+body
             definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
             function=ident();captures=[value for _,value,_ in captured]+([self_cell] if self_cell is not None else [])
-            creation={'op':'jsGeneratorFunctionNew' if is_generator else ('jsAsyncFunctionNewVariadic' if variadic else 'jsAsyncFunctionNew') if is_async else 'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName','')}
+            creation={'op':('jsGeneratorFunctionNewVariadic' if variadic else 'jsGeneratorFunctionNew') if is_generator else ('jsAsyncFunctionNewVariadic' if variadic else 'jsAsyncFunctionNew') if is_async else 'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName','')}
             if not is_async and not is_generator: creation['constructible']=not is_arrow and not node.get('_classMethod',False)
             region.append(creation)
             if not variadic and parameter_length!=len(parameters):
@@ -3176,6 +3198,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     definitions=[]
     for fn in nodes:
         name=fn['id']['name'];fid,kinds,returns=signatures[name];scope={};mutable={};params=[]
+        if fn.get('generator'): continue
         top_receiver=None;top_new_target=None
         if standalone_realm and name in function_shadows:
             top_receiver=ident();top_new_target=ident();params.append({'id':top_receiver,'type':{'kind':'dynamic'}});scope['@this']=(top_receiver,'dynamic');scope['@newtarget']=(top_new_target,'dynamic');mutable['@this']=False;mutable['@newtarget']=False
@@ -4240,6 +4263,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     if standalone_realm:
         realm=ident();realm_setup.append({'op':'jsStandaloneRealm','id':realm})
         for name in sorted(function_shadows):
+            source_fn=next(item for item in nodes if item['id']['name']==name);source_body=source_fn['body']['body'];strict=tree.get('sourceType')=='module' or bool(source_body and source_body[0].get('directive')=='use strict')
+            if source_fn.get('generator'):
+                fn=source_fn;fn_strict=tree.get('sourceType')=='module';scope={};mutable={};lexical_names=set();captured_mutables=set();allowed_decls=set();returns='dynamic';dynamic_literal_ids=set()
+                function_node=dict(source_fn,type='FunctionExpression',id=None,_inferredName=name);value,kind=expression(function_node,realm_setup,scope)
+                if kind!='dynamic': fail('INVALID_PROGRAM','JavaScript generator declaration value')
+                key=ident();realm_setup.extend([{'op':'text','id':key,'units':list(map(ord,name))},{'op':'jsObjectDefineDataDescriptor','object':realm,'key':key,'value':value,'writable':True,'enumerable':True,'configurable':False}]);continue
             target,kinds,result_kind=signatures[name];wrapper,receiver=(ident() for _ in range(2));params=[{'id':receiver,'type':{'kind':'dynamic'}}];operations=[];args=[receiver]
             for kind in kinds:
                 param=ident();params.append({'id':param,'type':{'kind':'dynamic'}})
@@ -4251,7 +4280,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             result=ident();operations.append({'op':'call','id':result,'callee':target,'args':args})
             if result_kind!='dynamic': boxed=ident();operations.append({'op':'dynamicBox','id':boxed,'value':result});result=boxed
             operations.append({'op':'return','value':result});definitions.append({'op':'function','id':wrapper,'params':params,'returns':{'kind':'dynamic'},'body':operations})
-            source_fn=next(item for item in nodes if item['id']['name']==name);source_body=source_fn['body']['body'];strict=tree.get('sourceType')=='module' or bool(source_body and source_body[0].get('directive')=='use strict')
             key,value=(ident() for _ in range(2));realm_setup.extend([{'op':'text','id':key,'units':list(map(ord,name))},{'op':'jsFunctionNewObject','id':value,'callee':wrapper,'arity':len(kinds),'captures':[],'thisMode':'strict' if strict else 'sloppy','name':name,'constructible':True},{'op':'jsObjectDefineDataDescriptor','object':realm,'key':key,'value':value,'writable':True,'enumerable':True,'configurable':False}])
     clock_setup=[]
     if standalone_clock:
@@ -4265,6 +4293,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         function,param,value=(ident() for _ in range(3));definitions.append({'op':'function','id':function,'params':[{'id':param,'type':{'kind':'i64'}}],'returns':{'kind':'i64'},'body':[{'op':'effectCall','id':value,'symbol':'timezone.utcToLocal','args':[param],'params':[{'kind':'i64'}],'type':{'kind':'i64'}},{'op':'return','value':value}]});clock_setup.append({'op':'jsStandaloneTimezoneRulesBind','utcToLocal':function})
     input_checks=[{'op':'jsTruthy','id':ident(),'value':item['id']} for item in input_nodes if item['type']['kind']=='dynamic']
     entry_args=[x['id'] for x in input_nodes]
-    if standalone_realm and entry_name in function_shadows:
+    generator_entry=standalone_realm and next(item for item in nodes if item['id']['name']==entry_name).get('generator')
+    if standalone_realm and entry_name in function_shadows and not generator_entry:
         source_fn=next(item for item in nodes if item['id']['name']==entry_name);source_body=source_fn['body']['body'];strict=tree.get('sourceType')=='module' or bool(source_body and source_body[0].get('directive')=='use strict');receiver=ident();realm_setup.append({'op':'jsUndefined','id':receiver} if strict else {'op':'dynamicBox','id':receiver,'value':realm});entry_args.insert(0,receiver)
-    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+realm_setup+clock_setup+([{'op':'jsDateEnableSetters','id':ident()}] if date_profile=='realm-utc' else [])+[{'op':'call','id':out,'callee':entry_id,'args':entry_args},{'op':'return','value':out}]})
+    if generator_entry:
+        key,function,receiver=(ident() for _ in range(3));realm_setup.extend([{'op':'text','id':key,'units':list(map(ord,entry_name))},{'op':'jsObjectGet','id':function,'object':realm,'key':key},{'op':'jsUndefined','id':receiver}]);boxed=[]
+        for value,kind in zip(entry_args,entry_kinds): boxed.append(dynamic_value(value,kind,realm_setup))
+        entry_call={'op':'jsCall','id':out,'function':function,'receiver':receiver,'args':boxed}
+    else: entry_call={'op':'call','id':out,'callee':entry_id,'args':entry_args}
+    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+realm_setup+clock_setup+([{'op':'jsDateEnableSetters','id':ident()}] if date_profile=='realm-utc' else [])+[entry_call,{'op':'return','value':out}]})

@@ -893,9 +893,10 @@ class Heap:
         self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),DynamicValue(Type('jsobject'),self.js_generator_function_prototype()),False,False,True)
         return ref
 
-    def js_generator_function_new(self,arity,callback,captures,this_mode,name):
+    def js_generator_function_new(self,arity,callback,captures,this_mode,name,variadic=False):
         function=self.js_function_new_object(arity,callback,captures,this_mode,name,False)
         self._js_user_functions[function.value.object_id]['generator_function']=True
+        if variadic: self._js_user_functions[function.value.object_id]['variadic']=True
         backing=self._js_function_own_backing(function)
         self.js_object_set_prototype(backing,DynamicValue(Type('jsobject'),self.js_generator_function_prototype()))
         prototype=self.js_object_new();self.js_object_set_prototype(prototype,DynamicValue(Type('jsobject'),self.js_generator_prototype()))
@@ -1200,6 +1201,7 @@ class Heap:
         if info.get('variadic',False):
             arguments=self.allocate_array(Type('dynamic'),len(args))
             for index,value in enumerate(args): self.array_store(arguments,index,value)
+            if info.get('generator_function'): return self.js_generator_new(function,info['callback'],(actual,arguments,*info['captures']))
             if info.get('async_function'):
                 promise=self.js_promise_new()
                 self.js_async_run(promise,lambda:info['callback'](actual,arguments,*info['captures']),self._js_active_function)
