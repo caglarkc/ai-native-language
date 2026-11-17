@@ -436,7 +436,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 supported_step(decl);module_steps[path].append(copy.deepcopy(decl));after_runtime=True;continue
             if after_runtime:
                 declaration=decl.get('declaration') if k in ('ExportNamedDeclaration','ExportDefaultDeclaration') else decl
-                allowed=k in ('ImportDeclaration','ExportAllDeclaration') or k=='ExportNamedDeclaration' and declaration is None or isinstance(declaration,dict) and (declaration.get('type') in ('FunctionDeclaration','ClassDeclaration') or _collection and manifest.get('runtimeInitialization',False) and declaration.get('type')=='VariableDeclaration')
+                allowed=k in ('ImportDeclaration','ExportAllDeclaration') or k=='ExportNamedDeclaration' and declaration is None or isinstance(declaration,dict) and (declaration.get('type') in ('FunctionDeclaration','ClassDeclaration') or _collection and manifest.get('runtimeInitialization',False) and (declaration.get('type')=='VariableDeclaration' or k=='ExportDefaultDeclaration'))
                 if not allowed: fail('UNSUPPORTED_FEATURE','JavaScript statement after runtime initializer')
             if k in ('ImportDeclaration','ExportAllDeclaration'): continue
             if k=='ExportDefaultDeclaration':
@@ -456,7 +456,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     internal='__p_default_value_'+hashlib.sha256(path.encode('utf-8')).hexdigest()
                     synthetic={'type':'VariableDeclaration','kind':'const','declarations':[{'type':'VariableDeclarator','id':{'type':'Identifier','name':internal},'init':default_decl}]}
                     previous_steps=len(module_steps[path])
-                    add_decl(path,synthetic,False)
+                    add_decl(path,synthetic,False,runtime_decl=after_runtime)
                     if len(module_steps[path])!=previous_steps: after_runtime=True
                     if 'default' in exports[path]: fail('CONFLICT','JavaScript default export')
                     exports[path]['default']=('global',(path,internal));continue
