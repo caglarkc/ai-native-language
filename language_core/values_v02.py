@@ -3644,12 +3644,18 @@ class Heap:
         elif base<0 and not exponent.is_integer(): result=float('nan')
         elif exponent==1: result=base
         elif exponent==2: result=base*base
-        elif base in (-1.0,1.0) and exponent.is_integer(): result=-1.0 if base<0 and abs(exponent)%2==1 else 1.0
-        elif base.is_integer() and exponent.is_integer() and 0<=exponent<=53 and abs(base)<=2**53:
-            integer=pow(int(base),int(exponent))
-            if abs(integer)>2**53: fail('UNSUPPORTED_FEATURE','JavaScript exponentiation rounding')
-            result=float(integer)
-        else: fail('UNSUPPORTED_FEATURE','JavaScript exponentiation rounding')
+        else:
+            numerator,denominator=abs(base).as_integer_ratio()
+            power_of_two=numerator & (numerator-1)==0
+            if power_of_two and exponent.is_integer():
+                power=(numerator.bit_length()-denominator.bit_length())*int(exponent)
+                result=math.inf if power>1023 else 0.0 if power<=-1075 else math.ldexp(1.0,power)
+                if base<0 and abs(exponent)%2==1: result=-result
+            elif base.is_integer() and exponent.is_integer() and 0<=exponent<=53 and abs(base)<=2**53:
+                integer=pow(int(base),int(exponent))
+                if abs(integer)>2**53: fail('UNSUPPORTED_FEATURE','JavaScript exponentiation rounding')
+                result=float(integer)
+            else: fail('UNSUPPORTED_FEATURE','JavaScript exponentiation rounding')
         return DynamicValue(Type('f64'),Float64.from_float(result))
 
     def js_array_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable,*,soft=False):
