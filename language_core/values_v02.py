@@ -2248,6 +2248,7 @@ class Heap:
             return DynamicValue(Type('bool'),self.js_object_set_property_receiver(target_ref,key,value,receiver))
         if name.startswith('global.Reflect.'):
             fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic call')
+        if name=='global.Date': fail('UNSUPPORTED_FEATURE','Date function requires authorized clock and local formatting')
         if name=='global.Date.now':
             if self._js_clock_adapter is None: fail('UNSUPPORTED_FEATURE','Date.now requires an authorized clock adapter')
             return DynamicValue(Type('f64'),Float64.from_float(float(self._js_clock_adapter())))
@@ -2373,6 +2374,7 @@ class Heap:
             self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('f64'),Float64(bits)),False,False,False)
         for name in ('Object','Symbol','Array','String','Number','Boolean','BigInt','RegExp','Promise','parseInt','parseFloat','Map','Set','Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError'):
             self.js_object_define_data_descriptor(ref,Text.from_string(name),self.js_intrinsic_callable(name),True,False,True)
+        self.js_object_define_data_descriptor(ref,Text.from_string('Date'),self.js_date_constructor(),True,False,True)
         json_object=ordinary()
         for name in ('parse','stringify'):
             self.js_object_define_data_descriptor(json_object.value,Text.from_string(name),self.js_intrinsic_callable('JSON.'+name),True,False,True)

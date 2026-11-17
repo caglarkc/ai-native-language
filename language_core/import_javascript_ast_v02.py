@@ -27,6 +27,9 @@ from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, repl
 def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed",date_profile="closed",standalone_realm=False):
     if type(standalone_realm) is not bool: fail('INVALID_FORMAT','JavaScript standalone realm option')
     if standalone_realm and (global_bindings is not None or _tree is not None or _identity_seed is not None): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm requires standalone source')
+    if standalone_realm:
+        if date_profile not in ('closed','dynamic-realm'): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm Date profile')
+        date_profile='dynamic-realm'
     if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','JavaScript numeric coercion profile')
     if date_profile not in ('closed','locked-utc','locked-utc-clock','realm-utc','dynamic-realm'): fail('INVALID_FORMAT','JavaScript Date profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','JavaScript source')
@@ -64,7 +67,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             elif isinstance(item,list): pending_date.extend((v,parent,key,grand) for v in item)
     if global_bindings is None: global_bindings={}
     if standalone_realm:
-        names=('Object','Symbol','Reflect','Array','String','Number','Boolean','BigInt','RegExp','Promise','parseInt','parseFloat','Map','Set','Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','JSON','Math')
+        names=('Object','Symbol','Reflect','Array','String','Number','Boolean','BigInt','RegExp','Promise','parseInt','parseFloat','Map','Set','Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','JSON','Math','Date')
         global_bindings={name:{'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptIntrinsic':True} for name in names}
     if not isinstance(global_bindings,dict): fail('INVALID_FORMAT','JavaScript globals')
     if date_profile=='dynamic-realm' and (not isinstance(global_bindings.get('Date'),dict) or global_bindings['Date'].get('scriptProperty')!='Date'): fail('UNSUPPORTED_FEATURE','dynamic Date requires explicit realm binding')
@@ -133,13 +136,32 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     if not isinstance(nodes,list) or not nodes or len(nodes)>1000 or any(n.get('type')!='FunctionDeclaration' or n.get('async') or n.get('generator') for n in nodes): fail('UNSUPPORTED_FEATURE','JavaScript top-level functions')
     fn_names=[n['id']['name'] for n in nodes]
     if standalone_realm:
-        if set(fn_names)&set(global_bindings): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function shadowing')
+        function_shadows=set(fn_names)&set(global_bindings)
+        if function_shadows:
+            pending=[(nodes,None,None)]
+            while pending:
+                part,parent,key=pending.pop()
+                if isinstance(part,list): pending.extend((child,parent,key) for child in part);continue
+                if not isinstance(part,dict): continue
+                if part.get('type')=='Identifier' and part.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript standalone realm observable function shadow')
+                if part.get('type')=='Identifier' and part.get('name') in function_shadows:
+                    declaration=isinstance(parent,dict) and parent.get('type')=='FunctionDeclaration' and key=='id'
+                    direct_call=isinstance(parent,dict) and parent.get('type')=='CallExpression' and key=='callee' and not parent.get('optional')
+                    if not (declaration or direct_call): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function shadow reference')
+                pending.extend((value,part,field) for field,value in part.items())
+            for name in function_shadows: global_bindings.pop(name)
+        allowed_var_shadows=set()
+        for function_node in nodes:
+            params={param.get('name') for param in function_node.get('params',[]) if param.get('type')=='Identifier'}
+            for item in function_node.get('body',{}).get('body',[]):
+                declarations=item.get('declarations',[]) if item.get('type')=='VariableDeclaration' and item.get('kind')=='var' else []
+                if declarations and all(decl.get('id',{}).get('type')=='Identifier' and decl['id'].get('name') in global_bindings and decl['id'].get('name') not in params for decl in declarations): allowed_var_shadows.add(id(item))
         pending=[nodes]
         while pending:
             part=pending.pop()
             if isinstance(part,list): pending.extend(part);continue
             if not isinstance(part,dict): continue
-            if part.get('type')=='VariableDeclaration' and part.get('kind')=='var':
+            if part.get('type')=='VariableDeclaration' and part.get('kind')=='var' and id(part) not in allowed_var_shadows:
                 for declaration in part.get('declarations',[]):
                     bindings=[declaration.get('id',{})]
                     while bindings:
@@ -2088,7 +2110,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if '@newtarget' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript new.target binding')
             return scope['@newtarget']
         if k=='Identifier':
-            if standalone_realm and node['name'] in global_bindings and node['name'] in lexical_names and node['name'] not in scope: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm lexical shadow before initialization')
+            if standalone_realm and node['name'] in global_bindings and node['name'] in lexical_names and node['name'] not in scope:
+                undefined=ident();region.extend([{'op':'jsUndefined','id':undefined},{'op':'throw','type':'javascript.ReferenceError'}]);return undefined,'dynamic'
             if node['name'] not in scope and node['name'] in global_bindings:
                 binding=global_bindings[node['name']]
                 if 'scriptProperty' in binding:
@@ -2463,7 +2486,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='UnaryExpression':
             if node['operator']=='typeof':
                 argument=node.get('argument',{});name=argument.get('name') if argument.get('type')=='Identifier' else None;binding=global_bindings.get(name,{}) if name not in scope else {}
-                if standalone_realm and name in global_bindings and name in lexical_names and name not in scope: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm lexical shadow before initialization')
+                if standalone_realm and name in global_bindings and name in lexical_names and name not in scope: binding={}
                 if 'scriptProperty' in binding and not binding.get('scriptInstantiated'):
                     raw=binding['scriptProperty'].encode('utf-16-le');obj,key,present=(ident() for _ in range(3));region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':[raw[i] | raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'jsObjectHas','id':present,'object':obj,'key':key}])
                     loaded,result,missing=(ident() for _ in range(3));entry,yes,no,out=(ident() for _ in range(4));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':present,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'jsObjectGet','id':loaded,'object':obj,'key':key},{'op':'jsTypeof','id':result,'value':loaded}],'term':{'kind':'yield','value':result}},{'id':no,'params':[],'body':[{'op':'text','id':missing,'units':list(map(ord,'undefined'))}],'term':{'kind':'yield','value':missing}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'text','nullable':False},'entry':entry,'args':[],'blocks':blocks});return out,'text'
@@ -3051,7 +3074,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         name=fn['id']['name'];fid,kinds,returns=signatures[name];scope={};mutable={};params=[]
         for param,t in zip(fn['params'],kinds):
             pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':descriptor(t)})
-        top=fn['body']['body'];fn_strict=tree.get('sourceType')=='module' or bool(top and top[0].get('directive')=='use strict');top=top[1:] if top and top[0].get('directive')=='use strict' else top;allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
+        top=fn['body']['body'];fn_strict=tree.get('sourceType')=='module' or bool(top and top[0].get('directive')=='use strict');top=top[1:] if top and top[0].get('directive')=='use strict' else top
+        if standalone_realm:
+            var_names=[];rewritten=[]
+            for statement in top:
+                if id(statement) not in allowed_var_shadows: rewritten.append(statement);continue
+                for declaration in statement['declarations']:
+                    name=declaration['id']['name']
+                    if name not in var_names: var_names.append(name)
+                    if declaration.get('init') is not None: rewritten.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':declaration['id'],'right':declaration['init']}})
+            top=[{'type':'VariableDeclaration','kind':'let','declarations':[{'type':'VariableDeclarator','id':{'type':'Identifier','name':name},'init':None}]} for name in var_names]+rewritten
+        allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
         # JavaScript functions that reach the end return undefined. Keep an
         # explicit terminal in dynamic-return CFGs, including mixed branches.
         if returns=='dynamic' and (not top or top[-1].get('type') not in ('ReturnStatement','ThrowStatement')):
@@ -3293,6 +3326,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         value=ident();region.append({'op':'jsUndefined','id':value});t='dynamic'
                     else: value,t=expression(item['argument'],region,scope)
                     if returns=='dynamic': value=dynamic_value(value,t,region);t='dynamic'
+                    if returns=='bool' and t=='dynamic': converted=ident();region.append({'op':'dynamicUnbox','id':converted,'value':value,'type':{'kind':'bool'}});value,t=converted,'bool'
                     if returns=='f64' and t=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value,t=converted,'f64'
                     if t!=returns: fail('INVALID_PROGRAM','JavaScript return type')
                     region.append({'op':'return','value':value});break
@@ -3402,7 +3436,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         region.append({'op':'arrayStore','array':array,'index':index,'value':dynamic_value(value,t,region) if element=='dynamic' else array_box(value,element,region)});continue
                     if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
                     var=target['name']
-                    if standalone_realm and var in global_bindings and var in lexical_names and var not in scope: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm lexical shadow before initialization')
+                    if standalone_realm and var in global_bindings and var in lexical_names and var not in scope:
+                        expression(assignment['right'],region,scope,depth+1);region.append({'op':'throw','type':'javascript.ReferenceError'});break
                     if assignment['right'].get('type') in ('ArrowFunctionExpression','FunctionExpression'): assignment['right']['_inferredName']=var
                     if var=='globalThis' and var not in scope and unshadowed_builtin('globalThis',scope):
                         obj=ident();key=ident();present=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':list(map(ord,'globalThis'))},{'op':'jsObjectHas','id':present,'object':obj,'key':key}])
