@@ -2091,6 +2091,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 elif is_generator:
                     if items is None: fail('INVALID_FORMAT','JavaScript generator body')
                     fn_strict=function_strict
+                    if local_lexicals.intersection(local): fail('UNSUPPORTED_FEATURE','JavaScript generator lexical shadow')
                     generator_body_id=None;generator_body_params=None;generator_body_captures=None;generator_scope=local
                     if generator_prepared:
                         entries=sorted(local.items())
@@ -2107,12 +2108,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if declaration.get('id',{}).get('type')=='Identifier': target=('declaration',statement);candidate=declaration.get('init')
                         if isinstance(candidate,dict) and candidate.get('type')=='YieldExpression': return candidate,target
                         return None,None
-                    for statement in gen_items:
-                        kind=statement.get('type');candidate,target=generator_yield_form(statement)
-                        if candidate is not None:
-                            if candidate.get('delegate'): fail('UNSUPPORTED_FEATURE','JavaScript generator yield delegation')
-                            accepted_yields.add(id(candidate))
-                        elif kind not in ('VariableDeclaration','ExpressionStatement','ReturnStatement','ThrowStatement','EmptyStatement'): fail('UNSUPPORTED_FEATURE','JavaScript generator control flow')
+                    def inspect_generator(statements,in_branch=False):
+                        for statement in statements:
+                            kind=statement.get('type');candidate,target=generator_yield_form(statement)
+                            if candidate is not None:
+                                if candidate.get('delegate'): fail('UNSUPPORTED_FEATURE','JavaScript generator yield delegation')
+                                if in_branch and target is not None and target[0]=='declaration': fail('UNSUPPORTED_FEATURE','JavaScript generator branch declaration')
+                                accepted_yields.add(id(candidate))
+                            elif kind=='IfStatement':
+                                for arm in (statement.get('consequent'),statement.get('alternate')):
+                                    if arm is not None: inspect_generator(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True)
+                            elif kind not in ('VariableDeclaration','ExpressionStatement','ReturnStatement','ThrowStatement','EmptyStatement') or in_branch and kind=='VariableDeclaration': fail('UNSUPPORTED_FEATURE','JavaScript generator control flow')
+                    inspect_generator(gen_items)
                     pending=[gen_items]
                     while pending:
                         part=pending.pop()
@@ -2123,10 +2130,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         pending.extend(part.values())
                     if len(accepted_yields)>64: fail('RESOURCE_LIMIT','JavaScript generator yield count')
                     allowed_decls={id(item) for item in gen_items if item.get('type')=='VariableDeclaration'}
+                    generator_expansion=[0]
                     def lower_generator_sequence(sequence,active_scope,active_mutable):
+                        generator_expansion[0]+=1
+                        if generator_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript generator control expansion')
                         region=[]
                         for index,statement in enumerate(sequence):
                             kind=statement.get('type');candidate,target=generator_yield_form(statement)
+                            if kind=='IfStatement':
+                                value,value_kind=expression(statement['test'],region,active_scope,depth+1);condition=truthy(value,value_kind,region);tail=sequence[index+1:]
+                                def arm(value): return [] if value is None else value.get('body',[]) if value.get('type')=='BlockStatement' else [value]
+                                yes=lower_generator_sequence(arm(statement.get('consequent'))+tail,dict(active_scope),dict(active_mutable));no=lower_generator_sequence(arm(statement.get('alternate'))+tail,dict(active_scope),dict(active_mutable));region.append({'op':'if','condition':condition,'then':yes,'else':no});return region
                             if candidate is not None:
                                 if target is not None and target[0]=='declaration' and target[1]['declarations'][0]['id']['name'] in active_scope: fail('UNSUPPORTED_FEATURE','JavaScript generator declaration shadow')
                                 if target is not None and target[0]=='assign':
