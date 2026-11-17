@@ -964,7 +964,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         private_names.add(private_key);previous={'static':is_static,'kind':'method' if kind=='method' else 'accessor','methods':{}};private_methods[private_key]=previous
                     if previous['static']!=is_static or (previous['kind']=='method')!=(kind=='method') or kind in previous['methods']: fail('INVALID_PROGRAM','duplicate JavaScript private method')
                     previous['methods'][kind]=element['value'];continue
-                if element.get('type')!='MethodDefinition' or not isinstance(name,str) or element.get('kind') not in ('constructor','method','get','set') or element.get('value',{}).get('async') or element.get('value',{}).get('generator'): fail('UNSUPPORTED_FEATURE','JavaScript class element')
+                if element.get('type')!='MethodDefinition' or not isinstance(name,str) or element.get('kind') not in ('constructor','method','get','set') or (element.get('value',{}).get('async') or element.get('value',{}).get('generator')) and not (element.get('kind')=='method' and element.get('value',{}).get('async') and element.get('value',{}).get('generator')): fail('UNSUPPORTED_FEATURE','JavaScript class element')
                 if element['kind']=='constructor': constructors.append((name,element['value']))
                 else: methods.append((name,element['value'],bool(element.get('static')),element['kind']))
             if len(constructors)>1: fail('INVALID_PROGRAM','JavaScript class constructor')
@@ -2287,8 +2287,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             elif kind=='ConditionalExpression': children=(node.get('test'),node.get('consequent'),node.get('alternate'))
                                             elif kind=='ChainExpression': children=(node.get('expression'),)
                                             elif kind=='MemberExpression':
-                                                if node.get('object',{}).get('type')=='Super' or node.get('property',{}).get('type')=='PrivateIdentifier': return False
-                                                children=(node.get('object'),node.get('property')) if node.get('computed') else (node.get('object'),)
+                                                if node.get('object',{}).get('type')=='Super': children=(node.get('property'),) if node.get('computed') else ()
+                                                else: children=(node.get('object'),node.get('property')) if node.get('computed') else (node.get('object'),)
                                             elif kind=='CallExpression':
                                                 if node.get('callee',{}).get('type')=='Super' or len(node.get('arguments',[]))>64: return False
                                                 children=(node.get('callee'),*(arg.get('argument') if arg.get('type')=='SpreadElement' else arg for arg in node.get('arguments',[])))
@@ -2296,8 +2296,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 if kind=='AssignmentExpression' and node.get('operator') not in ('=','+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^=','&&=','||=','??=') or kind=='UpdateExpression' and node.get('operator') not in ('++','--'): return False
                                                 target=node.get('left') if kind=='AssignmentExpression' else node.get('argument');target_kind=target.get('type') if isinstance(target,dict) else None
                                                 if target_kind=='Identifier': children=(node.get('right'),) if kind=='AssignmentExpression' else ()
-                                                elif target_kind=='MemberExpression' and not target.get('optional') and target.get('object',{}).get('type')!='Super' and target.get('property',{}).get('type')!='PrivateIdentifier':
-                                                    children=(target.get('object'),target.get('property')) if target.get('computed') else (target.get('object'),)
+                                                elif target_kind=='MemberExpression' and not target.get('optional'):
+                                                    children=(target.get('property'),) if target.get('object',{}).get('type')=='Super' and target.get('computed') else () if target.get('object',{}).get('type')=='Super' else (target.get('object'),target.get('property')) if target.get('computed') else (target.get('object'),)
                                                     if kind=='AssignmentExpression': children=children+(node.get('right'),)
                                                 else: return False
                                             else: return safe_dynamic(node)
@@ -3051,7 +3051,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             def after_key(key_value,key_scope,key_active):
                                                 key_name='@async-lexical-reference-key:'+ident();local_key=dict(key_scope)
                                                 if target.get('computed'): local_key[key_name]=(key_value,'dynamic');key_active=key_active+((key_name,'dynamic'),)
-                                                synthetic={'type':'MemberExpression','object':{'type':'Identifier','name':base_key},'property':{'type':'Identifier','name':key_name} if target.get('computed') else target['property'],'computed':target.get('computed',False),'optional':False}
+                                                synthetic={'type':'MemberExpression','object':{'type':'Super'} if target.get('object',{}).get('type')=='Super' else {'type':'Identifier','name':base_key},'property':{'type':'Identifier','name':key_name} if target.get('computed') else target['property'],'computed':target.get('computed',False),'optional':False}
                                                 def perform(value,value_scope,value_active):
                                                     ref=dict(value_scope)
                                                     if kind=='AssignmentExpression':
@@ -3069,6 +3069,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 return perform(None,local_key,key_active)
                                             if target.get('computed'): return evaluate(target['property'],local,carried,after_key,level+1,chain_exit)
                                             return after_key(None,local,carried)
+                                        if target.get('object',{}).get('type')=='Super':
+                                            if '@this' not in sc or '@home' not in sc: fail('UNSUPPORTED_FEATURE','JavaScript super lexical receiver')
+                                            return after_base(sc['@this'][0],sc,extras)
                                         return evaluate(target['object'],sc,extras,after_base,level+1,chain_exit)
                                     if kind in ('MemberExpression','CallExpression'):
                                         def optional_branch(value,scope,active,proceed):
@@ -3078,7 +3081,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             def after_object(obj,object_scope,object_active):
                                                 object_key='@async-lexical-receiver:'+ident();local=dict(object_scope);local[object_key]=(obj,'dynamic');captured=object_active+((object_key,'dynamic'),)
                                                 def property_ready(key_value,key_scope,key_active):
-                                                    synthetic={'type':'MemberExpression','object':{'type':'Identifier','name':object_key},'computed':node.get('computed',False),'optional':False}
+                                                    synthetic={'type':'MemberExpression','object':{'type':'Super'} if node.get('object',{}).get('type')=='Super' else {'type':'Identifier','name':object_key},'computed':node.get('computed',False),'optional':False}
                                                     if node.get('computed'):
                                                         key_name='@async-lexical-key:'+ident();key_scope=dict(key_scope);key_scope[key_name]=(key_value,'dynamic');synthetic['property']={'type':'Identifier','name':key_name}
                                                     else: synthetic['property']=node['property']
@@ -3087,6 +3090,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     if node.get('computed'): return evaluate(node['property'],local,captured,property_ready,level+1,chain_exit)
                                                     return property_ready(None,local,captured)
                                                 return optional_branch(obj,object_scope,object_active,proceed) if node.get('optional') else proceed()
+                                            if node.get('object',{}).get('type')=='Super':
+                                                if '@this' not in scope or '@home' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript super lexical receiver')
+                                                return after_object(scope['@this'][0],scope,active)
                                             return evaluate(node['object'],scope,active,after_object,level+1,chain_exit)
                                         if kind=='MemberExpression': return member(current,sc,extras,lambda value,receiver,scope,active:continuation(value,scope,active))
                                         def arguments(function,receiver,scope,active):
