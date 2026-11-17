@@ -57,6 +57,15 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     def text_units(value):
         data=value.encode('utf-16-le','surrogatepass')
         return [data[i] | data[i+1]<<8 for i in range(0,len(data),2)]
+    def static_string(value):
+        if value is undefined_value: return 'undefined'
+        if value is None: return 'null'
+        if type(value) is bool: return 'true' if value else 'false'
+        if type(value) is str: return value
+        if type(value) in (int,float):
+            from .values_v02 import Float64, js_number_to_string
+            return js_number_to_string(Float64.from_float(float(value)))
+        fail('UNSUPPORTED_FEATURE','JavaScript initializer string conversion')
     def static_truthy(value):
         if value is undefined_value or value is None: return False
         if type(value) is bool: return value
@@ -106,8 +115,8 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             return static_value(node['consequent'] if static_truthy(condition) else node['alternate'],path,depth+1)
         if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%'):
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1)
-            if node['operator']=='+' and type(left) is str and type(right) is str:
-                value=left+right
+            if node['operator']=='+' and (type(left) is str or type(right) is str):
+                value=static_string(left)+static_string(right)
                 if len(text_units(value))>1000000: fail('RESOURCE_LIMIT','JavaScript initializer text')
                 return value
             if type(left) not in (int,float) or type(right) not in (int,float): fail('UNSUPPORTED_FEATURE','JavaScript initializer numeric operands')
