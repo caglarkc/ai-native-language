@@ -494,6 +494,12 @@ class Heap:
         self._check(Type('dynamic'),value)
         if value.type.kind not in ('jsundefined','jsnull','jsobject','jsfunction','jssymbol','bool','i32','f64','bigint','text'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value type')
         return value.type.kind,value.value
+    def js_number_to_f64(self,value):
+        kind,raw=self._js_value(value)
+        if kind=='f64': return raw
+        if kind=='i32': return Float64.from_float(float(raw))
+        raise VMThrow('javascript.TypeError')
+
     def js_typeof(self,value):
         kind,_=self._js_value(value)
         return Text.from_string({'jsundefined':'undefined','jsnull':'object','jsobject':'object','jsfunction':'function','jssymbol':'symbol','bool':'boolean','i32':'number','f64':'number','bigint':'bigint','text':'string'}[kind])

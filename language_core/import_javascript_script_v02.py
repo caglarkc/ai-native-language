@@ -262,6 +262,8 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             for kind in signature['params']:
                 param=ident();value=ident();params.append({'id':param,'type':{'kind':'dynamic'}})
                 if kind=='dynamic': args.append(param)
+                elif kind=='f64':
+                    operations.append({'op':'jsNumberToF64','id':value,'value':param});args.append(value)
                 else:
                     operations.append({'op':'dynamicUnbox','id':value,'value':param,'type':{'kind':'text','nullable':False} if kind=='text' else {'kind':kind}});args.append(value)
             result=ident();operations.append({'op':'call','id':result,'callee':function_symbols[name],'args':args})

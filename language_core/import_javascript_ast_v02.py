@@ -142,23 +142,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         function_shadows=set(fn_names)
         if function_shadows&{'globalThis','undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function binding')
         for name in function_shadows: global_bindings[name]={'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptFunction':True}
-        if function_shadows:
-            pending=[nodes]
-            while pending:
-                part=pending.pop()
-                if isinstance(part,list): pending.extend(part);continue
-                if not isinstance(part,dict): continue
-                if part.get('type')=='FunctionDeclaration' and not any(part is function for function in nodes) and part.get('id',{}).get('name') in function_shadows: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm nested function shadow')
-                if part.get('type') in ('VariableDeclaration','CatchClause'):
-                    for declaration in part.get('declarations',[]) if part.get('type')=='VariableDeclaration' else [part]:
-                        binding=declaration.get('id') if part.get('type')=='VariableDeclaration' else declaration.get('param');search=[binding]
-                        while search:
-                            item=search.pop()
-                            if isinstance(item,list): search.extend(item);continue
-                            if not isinstance(item,dict): continue
-                            if item.get('type')=='Identifier' and item.get('name') in function_shadows: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm local function shadow')
-                            search.extend(item.values())
-                pending.extend(part.values())
         allowed_var_shadows=set();var_shadow_patterns={}
         def parse_var_object(pattern,level=0):
             if level>8: fail('RESOURCE_LIMIT','JavaScript var destructuring depth')
@@ -273,7 +256,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     revision=ident();signatures={}
     for n in nodes:
         name=n['id']['name'];args,returns=entry_sig if name==entry_name else sig(helpers[name])
-        if standalone_realm and name in function_shadows and 'f64' in args: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function shadow numeric parameter')
         if len(n['params'])!=len(args) or any(x.get('type')!='Identifier' for x in n['params']): fail('UNSUPPORTED_FEATURE','JavaScript parameters')
         names=[p['name'] for p in n['params']]
         if len(names)!=len(set(names)) or set(names)&set(fn_names): fail('UNSUPPORTED_FEATURE','JavaScript target shadowing')
@@ -2108,7 +2090,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if len(local_function_names)!=len(local_function_nodes): fail('UNSUPPORTED_FEATURE','duplicate JavaScript function declarations')
                     for declaration in local_function_nodes:
                         name=declaration.get('id',{}).get('name')
-                        if not isinstance(name,str) or not name or name in local or name in local_lexicals or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript function declaration binding')
+                        if not isinstance(name,str) or not name or name in local or name in local_lexicals or name in signatures and not standalone_realm: fail('UNSUPPORTED_FEATURE','JavaScript function declaration binding')
                         length=ident();index=ident();cell=ident();hoisted.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length}]);local[name]=(cell,'cell:dynamic');arrow_mutable[name]=True;hoisted_cells[name]=(cell,index)
                     for declaration in local_function_nodes:
                         name=declaration['id']['name'];function_node=dict(declaration,type='FunctionExpression',id=None,_inferredName=name);value,kind=expression(function_node,hoisted,local,depth+1)
@@ -2587,6 +2569,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 except (OverflowError,ValueError): fail('UNSUPPORTED_FEATURE','JavaScript negative number')
                 if not math.isfinite(number): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite literal')
                 out=ident();region.append({'op':'f64','id':out,'bits':struct.pack('>d',number).hex()});return out,'f64'
+            if standalone_realm and node['operator']=='-' and node.get('argument',{}).get('type')=='Identifier' and node['argument'].get('name')=='Infinity' and unshadowed_builtin('Infinity',scope):
+                value,kind=expression(node['argument'],region,scope,depth+1);value=dynamic_value(value,kind,region);number,out=(ident() for _ in range(2));region.extend([{'op':'jsNumberToF64','id':number,'value':value},{'op':'f64Neg','id':out,'value':number}]);return out,'f64'
             if node['operator']=='+' and numeric_coercion=='extended':
                 value,t=expression(node['argument'],region,scope,depth+1);value=dynamic_value(value,t,region)
                 out=ident();region.append({'op':'jsToNumber','id':out,'value':value});return out,'f64'
@@ -3118,8 +3102,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if binding.get('scriptFunction'):
                 function,_=expression(node['callee'],region,scope,depth+1)
                 receiver=ident();region.append({'op':'jsUndefined','id':receiver})
-                args=widen_args([expression(arg,region,scope,depth+1) for arg in node['arguments']])
-                if len(args)!=len(expected) or any(want!='dynamic' and t!=want for (_,t),want in zip(args,expected)): fail('INVALID_PROGRAM','JavaScript call signature')
+                if len(node['arguments'])>64 or any(arg.get('type')=='SpreadElement' for arg in node['arguments']): fail('UNSUPPORTED_FEATURE','JavaScript script function call arguments')
+                args=[expression(arg,region,scope,depth+1) for arg in node['arguments']]
                 args=[dynamic_value(value,t,region) for value,t in args]
                 result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':receiver,'args':args})
                 if callee_returns=='dynamic': return result,'dynamic'
@@ -3473,7 +3457,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if target.get('type')!='Identifier' or declaration.get('init') is None and item['kind']!='let': fail('UNSUPPORTED_FEATURE','JavaScript declaration')
                         var=target['name']
                         forward=var in scope and scope[var][1] in ('cell:tdz-let','cell:tdz-const')
-                        if (var in scope and not forward) or var in signatures: fail('UNSUPPORTED_FEATURE','JavaScript binding shadowing')
+                        if (var in scope and not forward) or var in signatures and not standalone_realm: fail('UNSUPPORTED_FEATURE','JavaScript binding shadowing')
                         if declaration.get('init') is None:
                             value=ident();region.append({'op':'jsUndefined','id':value});t='dynamic'
                         else:
@@ -4034,7 +4018,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if len(local_function_names)!=len(local_function_nodes): fail('UNSUPPORTED_FEATURE','duplicate JavaScript function declarations')
         for declaration in local_function_nodes:
             name=declaration.get('id',{}).get('name')
-            if not isinstance(name,str) or not name or name in scope or name in lexical_names or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript function declaration binding')
+            if not isinstance(name,str) or not name or name in scope or name in lexical_names or name in signatures and not standalone_realm: fail('UNSUPPORTED_FEATURE','JavaScript function declaration binding')
             length=ident();index=ident();cell=ident();parameter_cells.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length}]);scope[name]=(cell,'cell:dynamic');mutable[name]=True;hoisted_cells[name]=(cell,index)
         for declaration in local_function_nodes:
             name=declaration['id']['name'];function_node=dict(declaration,type='FunctionExpression',id=None,_inferredName=name);value,kind=expression(function_node,parameter_cells,scope)
@@ -4216,6 +4200,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             for kind in kinds:
                 param=ident();params.append({'id':param,'type':{'kind':'dynamic'}})
                 if kind=='dynamic': args.append(param)
+                elif kind=='f64':
+                    value=ident();operations.append({'op':'jsNumberToF64','id':value,'value':param});args.append(value)
                 else:
                     value=ident();operations.append({'op':'dynamicUnbox','id':value,'value':param,'type':descriptor(kind)});args.append(value)
             result=ident();operations.append({'op':'call','id':result,'callee':target,'args':args})
