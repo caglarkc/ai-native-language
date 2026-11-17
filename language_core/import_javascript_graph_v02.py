@@ -398,17 +398,31 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         fail('UNSUPPORTED_FEATURE','JavaScript module export name')
     pending_local_exports=[]
     for path in names:
+        def flatten_var_block(statement,depth=0):
+            if depth>64: fail('RESOURCE_LIMIT','JavaScript module block depth')
+            if statement.get('type')=='VariableDeclaration' and statement.get('kind')=='var': return [statement]
+            if statement.get('type')!='BlockStatement': return None
+            flattened=[]
+            for child in statement.get('body',[]):
+                part=flatten_var_block(child,depth+1)
+                if part is None: return None
+                flattened.extend(part)
+            return flattened
+        body=[]
+        for statement in trees[path].get('body',[]):
+            flattened=flatten_var_block(statement) if statement.get('type')=='BlockStatement' else None
+            body.extend(flattened if flattened is not None else [statement])
         # A module's top-level var names are initialized to undefined before
         # its body executes. Unsupported nested var forms still fail later.
         hoisted_vars=set()
-        for statement in trees[path].get('body',[]):
+        for statement in body:
             declaration=statement.get('declaration') if statement.get('type')=='ExportNamedDeclaration' else statement
             if isinstance(declaration,dict) and declaration.get('type')=='VariableDeclaration' and declaration.get('kind')=='var':
                 for item in declaration.get('declarations',[]):
                     target=item.get('id',{})
                     if target.get('type')=='Identifier': hoisted_vars.add(target['name'])
         exports[path]={};imports[path]=set();import_order[path]=[];aliases[path]={};module_globals[path]={};module_values[path]={name:undefined_value for name in hoisted_vars};module_steps[path]=[];after_runtime=False
-        for decl in trees[path].get('body',[]):
+        for decl in body:
             k=decl.get('type')
             if k=='ExpressionStatement' and decl.get('expression',{}).get('type')=='CallExpression':
                 call=decl['expression'];callee=call.get('callee',{})
