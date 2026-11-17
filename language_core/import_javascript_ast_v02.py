@@ -2165,19 +2165,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     if candidate.get('type') in ('ArrowFunctionExpression','FunctionExpression'):
                                                         candidate['_lexicalInitializerClosure']=True;async_forawait_closures.add(id(candidate));continue
                                                     if candidate.get('type')=='ClassExpression':
-                                                        elements=candidate.get('body',{}).get('body',[]);eager=[candidate.get('superClass')]
-                                                        for element in elements:
-                                                            if element.get('computed'): eager.append(element.get('key'))
-                                                            if element.get('type')=='StaticBlock': eager.append(element.get('body'))
-                                                            elif element.get('static') and element.get('type')=='PropertyDefinition': eager.append(element.get('value'))
-                                                        supported=True
-                                                        while eager:
-                                                            class_part=eager.pop()
-                                                            if isinstance(class_part,list): eager.extend(class_part);continue
-                                                            if not isinstance(class_part,dict): continue
-                                                            if class_part.get('type') in ('AwaitExpression','YieldExpression','AssignmentExpression','UpdateExpression','ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): supported=False;break
-                                                            eager.extend(class_part.values())
-                                                        if supported: candidate['_lexicalInitializerClass']=True;async_forawait_closures.add(id(candidate))
+                                                        elements=candidate.get('body',{}).get('body',[]);heritage=candidate.get('superClass');computed=[element.get('key') for element in elements if element.get('computed')];static_eager=[element.get('body') if element.get('type')=='StaticBlock' else element.get('value') for element in elements if element.get('type')=='StaticBlock' or element.get('static') and element.get('type')=='PropertyDefinition'];eager=[heritage,computed,static_eager];supported=True;suspend_heritage=False;suspend_computed=False
+                                                        for group_index,group in enumerate(eager):
+                                                            pending_eager=[group]
+                                                            while pending_eager:
+                                                                class_part=pending_eager.pop()
+                                                                if isinstance(class_part,list): pending_eager.extend(class_part);continue
+                                                                if not isinstance(class_part,dict): continue
+                                                                if class_part.get('type') in ('AwaitExpression','YieldExpression'):
+                                                                    if group_index==0: suspend_heritage=True
+                                                                    elif group_index==1: suspend_computed=True
+                                                                    else: supported=False
+                                                                elif class_part.get('type') in ('AssignmentExpression','UpdateExpression','ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): supported=False;break
+                                                                pending_eager.extend(class_part.values())
+                                                        if (suspend_heritage or suspend_computed) and (candidate.get('id') is not None or candidate.get('_classSelfName') or heritage is not None and bool(computed) or suspend_heritage and suspend_computed): supported=False
+                                                        if supported:
+                                                            candidate['_lexicalInitializerClass']=True;candidate['_lexicalClassSuspended']=suspend_heritage or suspend_computed;async_forawait_closures.add(id(candidate))
                                                         continue
                                                     if candidate.get('type') in ('FunctionDeclaration','ClassDeclaration'): continue
                                                     pending.extend(candidate.values())
@@ -2302,7 +2305,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             return True
                                         def safe_update_value(node,level=0):
                                             if not isinstance(node,dict) or level>16: return False
-                                            if node.get('_lexicalInitializerClosure') or node.get('_lexicalInitializerClass'): return True
+                                            if node.get('_lexicalInitializerClosure'): return True
+                                            if node.get('_lexicalInitializerClass'):
+                                                if node.get('_lexicalClassSuspended'):
+                                                    eager=([node['superClass']] if node.get('superClass') is not None else [])+[element['key'] for element in node.get('body',{}).get('body',[]) if element.get('computed')]
+                                                    if not all(safe_update_value(value,level+1) for value in eager): return False
+                                                    node['_lexicalRecursiveSuspension']=True
+                                                return True
                                             kind=node.get('type')
                                             if kind in ('AwaitExpression','YieldExpression'):
                                                 if not safe_update_value(node.get('argument'),level+1): return False
@@ -2326,7 +2335,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                             part=pending.pop()
                                                             if isinstance(part,list): pending.extend(part);continue
                                                             if not isinstance(part,dict): continue
-                                                            if part.get('type')=='Super': return False
+                                                            if part.get('type')=='Super': continue
                                                             pending.extend(part.values())
                                                 children=tuple(child for prop in properties for child in ((prop.get('argument'),) if prop.get('type')=='SpreadElement' else (prop.get('key'),prop.get('value')) if prop.get('computed') else (prop.get('value'),)))
                                             elif kind=='ChainExpression': children=(node.get('expression'),)
@@ -3073,6 +3082,25 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             if kind=='Identifier': return lexical_tdz(sc)
                                             fail('UNSUPPORTED_FEATURE','JavaScript lexical initializer TDZ evaluation order')
                                         ops=[];value=lexical_dynamic(current,sc,ops,None);ops.extend(continuation(value,sc,extras));return ops
+                                    if kind=='ClassExpression' and current.get('_lexicalClassSuspended'):
+                                        synthetic=copy.deepcopy(current);synthetic.pop('_lexicalRecursiveSuspension',None);synthetic.pop('_lexicalClassSuspended',None);sources=[]
+                                        if current.get('superClass') is not None: sources.append(('heritage',None,current['superClass']))
+                                        for index,element in enumerate(current.get('body',{}).get('body',[])):
+                                            if element.get('computed'): sources.append(('key',index,element['key']))
+                                        def class_step(index,scope,active):
+                                            if index==len(sources):
+                                                ops=[];value=lexical_dynamic(synthetic,scope,ops,None);ops.extend(continuation(value,scope,active));return ops
+                                            mode,element_index,source=sources[index]
+                                            def after_source(value,value_scope,value_active):
+                                                prefix=[]
+                                                if mode=='key':
+                                                    length,zero,slot,caught,converted=(ident() for _ in range(5));prefix.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':length}]);body=[{'op':'jsToPropertyKeyValue','id':converted,'value':value},{'op':'arrayStore','array':slot,'index':zero,'value':converted}];prefix.append({'op':'jsTry','body':body,'catchId':caught,'catch':abrupt(value_scope,'throw',caught),'finally':[]});value=ident();prefix.append({'op':'arrayLoad','id':value,'array':slot,'index':zero})
+                                                key='@async-lexical-class-eager:'+ident();inner=dict(value_scope);inner[key]=(value,'dynamic');identifier={'type':'Identifier','name':key}
+                                                if mode=='heritage': synthetic['superClass']=identifier
+                                                else: synthetic['body']['body'][element_index]['key']=identifier
+                                                prefix.extend(class_step(index+1,inner,value_active+((key,'dynamic'),)));return prefix
+                                            return evaluate(source,scope,active,after_source,level+1,chain_exit)
+                                        return class_step(0,sc,extras)
                                     if kind=='ChainExpression': return evaluate(current['expression'],sc,extras,continuation,level+1,continuation)
                                     if kind in ('AwaitExpression','YieldExpression'):
                                         def after_argument(value,scope,active):
@@ -4588,7 +4616,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         receiver=ident();fid=ident();local={'@this':(receiver,receiver_kind)};arguments=[{'id':receiver,'type':descriptor(receiver_kind)}];shadowed={p['name'] for p in parameters}
                         for param in parameters:
                             pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
-                        captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
+                        captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name not in ('@this','@newtarget') and not (name.startswith('@arguments') or name.startswith('@argmap:') or name.startswith('@arglive:')) and (mutable.get(name) is False or kind.startswith('cell:'))]
                         if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript method capture limit')
                         for name,value,kind in captured:
                             pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
@@ -4638,7 +4666,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 receiver=ident();fid=ident();local={'@this':(receiver,'dynamic' if receiver_dynamic else 'jsobject')};arguments=[{'id':receiver,'type':descriptor('dynamic' if receiver_dynamic else 'jsobject')}];shadowed={p['name'] for p in params}
                                 for param in params:
                                     pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
-                                captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
+                                captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name not in ('@this','@newtarget') and not (name.startswith('@arguments') or name.startswith('@argmap:') or name.startswith('@arglive:')) and (mutable.get(name) is False or kind.startswith('cell:'))]
                                 if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript accessor capture limit')
                                 for name,value,kind in captured:
                                     pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
@@ -4660,7 +4688,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 region.append({'op':'jsObjectDefineReceiverAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured],'thisMode':this_mode} if receiver_dynamic else {'op':'jsObjectDefineCallableIteratorAccessor','object':obj,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if symbol else {'op':'jsObjectDefineCallableSymbolAccessor' if arbitrary_symbol else 'jsObjectDefineCallablePropertyAccessor' if dynamic_property else 'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]});continue
                             receiver=ident();fid=ident();local={'@this':(receiver,'dynamic' if receiver_dynamic else 'jsobject')};arguments=[{'id':receiver,'type':descriptor('dynamic' if receiver_dynamic else 'jsobject')}];body=[]
                             shadowed={p.get('name') for p in params if p.get('type')=='Identifier'}
-                            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
+                            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name not in ('@this','@newtarget') and not (name.startswith('@arguments') or name.startswith('@argmap:') or name.startswith('@arglive:')) and (mutable.get(name) is False or kind.startswith('cell:'))]
                             if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript accessor capture limit')
                             captured_params=[]
                             for name,value,kind in captured:
