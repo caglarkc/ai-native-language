@@ -426,7 +426,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             k=decl.get('type')
             if k=='ExpressionStatement' and decl.get('expression',{}).get('type')=='CallExpression':
                 call=decl['expression'];callee=call.get('callee',{})
-                if not manifest.get('runtimeInitialization',False) or not _collection or callee.get('type')!='Identifier' or call.get('optional') or not isinstance(call.get('arguments'),list): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer call')
+                if not manifest.get('runtimeInitialization',False) or not _collection or not isinstance(callee,dict) or call.get('optional') or not isinstance(call.get('arguments'),list): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer call')
                 module_steps[path].append(copy.deepcopy(call));after_runtime=True;continue
             if (after_runtime or manifest.get('runtimeInitialization',False) and _collection) and k=='ExpressionStatement' and decl.get('expression',{}).get('type') in ('AssignmentExpression','UpdateExpression'):
                 assignment=decl['expression'];target=assignment.get('left',{})
@@ -652,6 +652,12 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 if (path,internal) in functions or internal in module_globals[path] or internal in aliases[path] or source_mentions(internal): fail('CONFLICT','JavaScript initializer name')
                 statement={'type':'ExpressionStatement','expression':call} if call['type'] in ('AssignmentExpression','UpdateExpression') else call
                 fn={'type':'FunctionDeclaration','id':{'type':'Identifier','name':internal},'params':[],'body':{'type':'BlockStatement','body':[statement,{'type':'ReturnStatement','argument':{'type':'Literal','value':0}}]}}
+                functions[(path,internal)]=fn;signatures[path][internal]={'params':[],'returns':'i32'}
+                exports[path][internal]=('function',(path,internal));synthetic_exports.add((path,internal));runtime_steps.append({'module':path,'name':internal});continue
+            if call.get('type')=='CallExpression' and call.get('callee',{}).get('type')!='Identifier':
+                internal='__p_init_call_'+hashlib.sha256((path+'\0'+str(len(runtime_steps))).encode('utf-8')).hexdigest()
+                if (path,internal) in functions or internal in module_globals[path] or internal in aliases[path] or source_mentions(internal): fail('CONFLICT','JavaScript initializer name')
+                fn={'type':'FunctionDeclaration','id':{'type':'Identifier','name':internal},'params':[],'body':{'type':'BlockStatement','body':[{'type':'ExpressionStatement','expression':call},{'type':'ReturnStatement','argument':{'type':'Literal','value':0}}]}}
                 functions[(path,internal)]=fn;signatures[path][internal]={'params':[],'returns':'i32'}
                 exports[path][internal]=('function',(path,internal));synthetic_exports.add((path,internal));runtime_steps.append({'module':path,'name':internal});continue
             name=call['callee']['name']
