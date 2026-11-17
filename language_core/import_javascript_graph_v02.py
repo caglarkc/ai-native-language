@@ -56,7 +56,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         names.append(path)
     if names!=sorted(set(names)) or set(sources)!=set(names) or set(signatures)!=set(names): fail('INVALID_FORMAT','JavaScript source set')
     functions={};global_vars={};exports={};imports={};import_order={};aliases={};module_globals={};module_values={};state=[];module_steps={};declared_vars=set();var_state_indices={}
-    undefined_value=object()
+    undefined_value=object();optional_skip=object()
     class StaticBigInt(int): pass
     def static_bigint(value):
         from .values_v02 import bounded_bigint
@@ -150,8 +150,13 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             if not math.isfinite(value): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite initializer')
             return value
         if kind=='Identifier' and node.get('name') in module_values[path]: return module_values[path][node['name']]
-        if kind=='MemberExpression' and not node.get('optional'):
+        if kind=='ChainExpression':
+            value=static_value(node['expression'],path,depth+1)
+            return undefined_value if value is optional_skip else value
+        if kind=='MemberExpression':
             target=static_value(node['object'],path,depth+1)
+            if target is optional_skip: return optional_skip
+            if node.get('optional') and (target is None or target is undefined_value): return optional_skip
             if type(target) is not str: fail('UNSUPPORTED_FEATURE','JavaScript initializer member receiver')
             prop=node.get('property',{})
             if node.get('computed'):
