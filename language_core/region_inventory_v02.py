@@ -28,8 +28,13 @@ def inventory(program):
         nonlocal functions, blocks, handlers
         for op in items:
             kind=op['op']; operations[kind] += 1
-            if kind in ('const','input','cfg'): visit_type(op['type'])
-            if kind=='arrayNew': visit_type(op['element'])
+            if kind in ('const','input','cfg','globalLoad','globalStore',
+                        'dynamicIs','dynamicUnbox','dynamicRefIs','dynamicRefUnbox'):
+                visit_type(op['type'])
+            if kind in ('arrayNew','dictNew'): visit_type(op['element'])
+            if kind=='effectCall':
+                visit_type(op['type'])
+                for param in op['params']: visit_type(param)
             if kind=='function':
                 functions += 1
                 for param in op['params']: visit_type(param['type'])
