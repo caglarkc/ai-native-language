@@ -957,7 +957,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     continue
                 if element.get('type')=='MethodDefinition' and private_key is not None:
                     kind=element.get('kind');is_static=bool(element.get('static'))
-                    if kind not in ('method','get','set') or element.get('computed') or element.get('value',{}).get('async') or element.get('value',{}).get('generator'): fail('UNSUPPORTED_FEATURE','JavaScript private method form')
+                    if kind not in ('method','get','set') or element.get('computed') or kind!='method' and (element.get('value',{}).get('async') or element.get('value',{}).get('generator')): fail('UNSUPPORTED_FEATURE','JavaScript private method form')
                     previous=private_methods.get(private_key)
                     if previous is None:
                         if private_key in private_names: fail('INVALID_PROGRAM','duplicate JavaScript private name')
@@ -1052,7 +1052,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 for private_key,entry in private_methods.items():
                     home=private_static_home if entry['static'] else private_home
                     for mode,method in entry['methods'].items():
-                        method=copy.deepcopy(method);method['_classMethod']=True;method['_inferredName']=('get ' if mode=='get' else 'set ' if mode=='set' else '')+'#'+private_key.split(':',1)[1];method_scope=dict(class_scope);method_scope['@home']=(home,'jsobject');old_home=mutable.get('@home');mutable['@home']=False
+                        method=copy.deepcopy(method);method['_classMethod']=True;method['_privateClassSelfName']=self_name;method['_inferredName']=('get ' if mode=='get' else 'set ' if mode=='set' else '')+'#'+private_key.split(':',1)[1];method_scope=dict(class_scope);method_scope['@home']=(home,'jsobject');old_home=mutable.get('@home');mutable['@home']=False
                         try: fn,kind=expression(method,region,method_scope,depth+1)
                         finally:
                             if old_home is None: mutable.pop('@home',None)
@@ -1736,7 +1736,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     extended=operand.get('type') not in ('Identifier','Literal')
                                 if extended:
                                     entries=sorted(active_scope.items())
-                                    if len(entries)>61 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup live scope')
+                                    if len(entries)>61 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name!=node.get('_privateClassSelfName') for name,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup live scope')
                                     names=[name for name,_ in entries];kinds=[binding[1] for _,binding in entries];outer_args=[binding[0] for _,binding in entries]
                                     def scope_params():
                                         ps=[];sc={}
@@ -1867,7 +1867,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         nested_code_key='@nested-completion-code:'+ident();nested_value_key='@nested-completion-value:'+ident()
                                         if phase=='finally': inner_scope[nested_code_key]=(code,'i32');inner_scope[nested_value_key]=(saved,'dynamic')
                                         entries=sorted(inner_scope.items())
-                                        if len(entries)>63 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','nested JavaScript async try live scope')
+                                        if len(entries)>63 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name!=node.get('_privateClassSelfName') for name,binding in entries): fail('UNSUPPORTED_FEATURE','nested JavaScript async try live scope')
                                         nested_names=[name for name,_ in entries]
                                         def bridge_params(with_value=False):
                                             params=[];mapped={}
@@ -3993,7 +3993,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if binding is None or not active_mutable.get(name,False) or binding[1].startswith(('cell:tdz-','param:','class:')) or binding[1].startswith('cell:') and binding[1]!='cell:dynamic': fail('UNSUPPORTED_FEATURE','JavaScript generator try assignment binding')
                                         if not binding[1].startswith('cell:') and binding[1]!='dynamic': active_scope[name]=(dynamic_value(binding[0],binding[1],region),'dynamic')
                                 entries=sorted(active_scope.items())
-                                if len(entries)>61 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator try live scope')
+                                if len(entries)>61 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name!=node.get('_privateClassSelfName') for name,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator try live scope')
                                 names=[name for name,_ in entries];kinds=[binding[1] for _,binding in entries];finish_id,tail_id=(ident() for _ in range(2));catch_id=ident() if handler else None
                                 catch_outer='@generator-catch-outer:'+ident()
                                 def mapped_params(items):
@@ -4068,7 +4068,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     inner_scope=dict(sc);code_key='@generator-nested-code:'+ident();value_key='@generator-nested-value:'+ident()
                                     if phase=='finally': inner_scope[code_key]=(code,'i32');inner_scope[value_key]=(saved,'dynamic')
                                     inner_entries=sorted(inner_scope.items())
-                                    if len(inner_entries)>63 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in inner_entries): fail('UNSUPPORTED_FEATURE','nested JavaScript generator try live scope')
+                                    if len(inner_entries)>63 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name!=node.get('_privateClassSelfName') for name,binding in inner_entries): fail('UNSUPPORTED_FEATURE','nested JavaScript generator try live scope')
                                     inner_names=[name for name,_ in inner_entries];normal_id,return_id,throw_id,control_id=(ident() for _ in range(4));normal_params,normal_scope=mapped_params(inner_entries)
                                     normal_body=final_steps(remaining,normal_scope,normal_scope[code_key][0],normal_scope[value_key][0]) if phase=='finally' else phase_steps(remaining,normal_scope,phase);definitions.append({'op':'function','id':normal_id,'params':normal_params,'returns':{'kind':'dynamic'},'body':normal_body})
                                     return_params,return_scope=mapped_params(inner_entries);return_value=ident();return_params.append({'id':return_value,'type':{'kind':'dynamic'}})
@@ -4299,7 +4299,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 shadow_key=None;outer_mutable=active_mutable.get(name)
                                 if name in active_scope: shadow_key='@generator-for-of-shadow:'+ident();active_scope[shadow_key]=active_scope.pop(name);active_mutable[shadow_key]=False;active_mutable.pop(name,None)
                                 iterator_key='@generator-for-of:'+ident();active_scope[iterator_key]=(iterator,'jsiterator');active_mutable[iterator_key]=False;entries=sorted(active_scope.items())
-                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator for-of live scope')
+                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name!=node.get('_privateClassSelfName') for name,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator for-of live scope')
                                 names=[key for key,_ in entries];kinds=[binding[1] for _,binding in entries];initial=[binding[0] for _,binding in entries];check_id,exit_id=(ident() for _ in range(2))
                                 def for_of_params():
                                     params=[];inner={}
@@ -4351,7 +4351,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if is_async_generator: async_generator_assign(statement['init'],active_scope,active_mutable,region)
                                     else: region.extend(statements([{'type':'ExpressionStatement','expression':statement['init']}],active_scope,active_mutable,depth+1))
                                 entries=sorted(active_scope.items())
-                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator loop live scope')
+                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name!=node.get('_privateClassSelfName') for name,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator loop live scope')
                                 names=[name for name,_ in entries];kinds=[binding[1] for _,binding in entries];initial=[binding[0] for _,binding in entries];check_id,exit_id=(ident() for _ in range(2))
                                 def loop_params():
                                     params=[];inner={}
@@ -4397,7 +4397,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     elif binding is None or binding[1] not in ('dynamic','cell:dynamic') or not active_mutable.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator await assignment binding')
                                 if awaited['argument'].get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(awaited['argument']))
                                 value,value_kind=expression(awaited['argument'],region,active_scope,depth+1);value=dynamic_value(value,value_kind,region);entries=sorted(active_scope.items())
-                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async generator await scope')
+                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name!=node.get('_privateClassSelfName') for name,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async generator await scope')
                                 continuation,resolved,rejected=(ident() for _ in range(3));params=[{'id':resolved,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}];captures=[];next_scope={}
                                 for key,(old,scope_kind) in entries:
                                     param=ident();params.append({'id':param,'type':descriptor(scope_kind)});captures.append(old);next_scope[key]=(param,scope_kind)
@@ -4423,7 +4423,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     value,value_kind=expression(argument,region,active_scope,depth+1);value=dynamic_value(value,value_kind,region)
                                 if target is not None and target[0]=='assign' and not binding[1].startswith('cell:') and binding[1]!='dynamic': active_scope[name]=(dynamic_value(binding[0],binding[1],region),'dynamic')
                                 entries=sorted(active_scope.items())
-                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name not in default_live_param_names and not node.get('_lexicalInitializerClosure') for name,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator live scope')
+                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) or binding[1].startswith('cell:tdz-') and name not in default_live_param_names and name!=node.get('_privateClassSelfName') and not node.get('_lexicalInitializerClosure') for name,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript generator live scope')
                                 continuation,resumed,resume_kind=(ident() for _ in range(3));params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':resume_kind,'type':{'kind':'i32'}}];captures=[];next_scope={}
                                 for name,(old,scope_kind) in entries:
                                     param=ident();params.append({'id':param,'type':descriptor(scope_kind)});captures.append(old);next_scope[name]=(param,scope_kind)
