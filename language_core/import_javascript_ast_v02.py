@@ -2133,10 +2133,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if labelled.get('type')!='ForOfStatement' or not labelled.get('await'): fail('UNSUPPORTED_FEATURE','JavaScript async generator labelled statement')
                                     labelled['_generatorLabels']=labels;inspect_async_generator([labelled],in_control,in_loop,protected,in_for_await,for_await_name,for_await_labels);continue
                                 elif item_kind=='ForOfStatement':
-                                    if in_control or not item.get('await'): fail('UNSUPPORTED_FEATURE','nested JavaScript async generator for-await')
+                                    if not item.get('await') or in_control and not (in_for_await and protected): fail('UNSUPPORTED_FEATURE','nested JavaScript async generator for-await')
                                     left=item.get('left',{});decls=left.get('declarations',[])
                                     if left.get('type')!='VariableDeclaration' or left.get('kind') not in ('let','const') or len(decls)!=1 or decls[0].get('id',{}).get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await binding')
                                     name=decls[0]['id']['name'];body=item.get('body',{});body_items=body.get('body',[]) if body.get('type')=='BlockStatement' else [body]
+                                    if in_control:
+                                        nested_scan=list(body_items)
+                                        while nested_scan:
+                                            part=nested_scan.pop()
+                                            if isinstance(part,list): nested_scan.extend(part);continue
+                                            if not isinstance(part,dict): continue
+                                            if part.get('type') in ('ForOfStatement','TryStatement','WhileStatement','ForStatement','LabeledStatement'): fail('UNSUPPORTED_FEATURE','deeper JavaScript async generator for-await')
+                                            nested_scan.extend(part.values())
                                     pending_body=list(body_items)
                                     while pending_body:
                                         child=pending_body.pop()
@@ -2159,6 +2167,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     for arm in (child.get('consequent'),child.get('alternate')):
                                                         if arm is not None: inspect_protected_items(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],level+1)
                                                     continue
+                                                if kind=='ForOfStatement' and child.get('await'): continue
                                                 if kind=='TryStatement':
                                                     nested_handler=child.get('handler');nested_final=child.get('finalizer')
                                                     for block in [child.get('block',{})]+([nested_handler['body']] if nested_handler else [])+([nested_final] if nested_final else []): inspect_protected_items(block.get('body',[]),level+1)
@@ -2358,7 +2367,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             for block in [item.get('block',{})]+([nested_handler['body']] if nested_handler else [])+([nested_final] if nested_final else []): inspect_try_items(block.get('body',[]),in_loop,True)
                                             continue
                                         if item.get('type')=='ForOfStatement':
-                                            if nested: fail('UNSUPPORTED_FEATURE','nested protected JavaScript generator for-of')
+                                            if nested and not (statement.get('_asyncForAwaitTry') and item.get('await')): fail('UNSUPPORTED_FEATURE','nested protected JavaScript generator for-of')
                                             inspect_generator([item],True,False);continue
                                         if item.get('type') in ('WhileStatement','ForStatement'):
                                             if in_loop and not statement.get('_asyncForAwaitTry'): fail('UNSUPPORTED_FEATURE','nested JavaScript generator try loop')
@@ -2492,9 +2501,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             value=ident();region.append({'op':'jsUndefined','id':value});return value
                         if node.get('type') in ('ObjectExpression','ArrayExpression'): dynamic_literal_ids.add(id(node))
                         length,zero,slot=(ident() for _ in range(3));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':length}]);body=[];value,kind=expression(node,body,dict(sc),depth+1);value=dynamic_value(value,kind,body);body.append({'op':'arrayStore','array':slot,'index':zero,'value':value});region.extend(generator_guard_throw(sc,context,body));result=ident();region.append({'op':'arrayLoad','id':result,'array':slot,'index':zero});return result
-                    def lower_async_for_await(statement,tail,scope_now,mutable_now):
+                    def lower_async_for_await(statement,tail,scope_now,mutable_now,outer_bridge=None):
                         info=statement['_generatorForOf'];name=info['name'];region=[]
-                        if info['tdz']: region.append({'op':'throw','type':'javascript.ReferenceError'});return region
+                        def propagate_outer(sc,kind,value):
+                            if outer_bridge is None: return [{'op':'return' if kind=='return' else 'jsThrow','value':value}]
+                            return [{'op':'jsAsyncGeneratorContinue','callee':outer_bridge[kind],'args':[sc[key][0] for key in outer_bridge['names']]+[value]}]
+                        if info['tdz']:
+                            if outer_bridge is None: region.append({'op':'throw','type':'javascript.ReferenceError'})
+                            else:
+                                caught=ident();region.append({'op':'jsTry','body':[{'op':'throw','type':'javascript.ReferenceError'}],'catchId':caught,'catch':propagate_outer(scope_now,'throw',caught),'finally':[]})
+                            return region
                         if name in scope_now: fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await shadow')
                         body=statement['body'];body_items=body.get('body',[]) if body.get('type')=='BlockStatement' else [body];assignments=set();pending_body=[(child,frozenset()) for child in body_items]
                         while pending_body:
@@ -2519,7 +2535,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 length,zero,cell=(ident() for _ in range(3));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':binding[0]}]);scope_now[assigned]=(cell,'cell:dynamic')
                         source=statement['right']
                         if source.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(source))
-                        original,source_kind=expression(source,region,scope_now,depth+1);original=dynamic_value(original,source_kind,region);iterator=ident();region.append({'op':'jsAsyncIteratorOpen','id':iterator,'value':original});iterator_key='@async-generator-iterator:'+ident();scope_now[iterator_key]=(iterator,'jsiterator');mutable_now[iterator_key]=False;entries=sorted(scope_now.items())
+                        if outer_bridge is None:
+                            original,source_kind=expression(source,region,scope_now,depth+1);original=dynamic_value(original,source_kind,region);iterator=ident();region.append({'op':'jsAsyncIteratorOpen','id':iterator,'value':original})
+                        else:
+                            length,zero,slot,caught=(ident() for _ in range(4));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'jsiterator'},'length':length}]);opened=[];original,source_kind=expression(source,opened,scope_now,depth+1);original=dynamic_value(original,source_kind,opened);created=ident();opened.extend([{'op':'jsAsyncIteratorOpen','id':created,'value':original},{'op':'arrayStore','array':slot,'index':zero,'value':created}]);region.append({'op':'jsTry','body':opened,'catchId':caught,'catch':propagate_outer(scope_now,'throw',caught),'finally':[]});iterator=ident();region.append({'op':'arrayLoad','id':iterator,'array':slot,'index':zero})
+                        iterator_key='@async-generator-iterator:'+ident();scope_now[iterator_key]=(iterator,'jsiterator');mutable_now[iterator_key]=False;entries=sorted(scope_now.items())
                         if len(entries)>62 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await scope')
                         names=[key for key,_ in entries];kinds=[binding[1] for _,binding in entries];initial=[binding[0] for _,binding in entries];check_id,exit_id=(ident() for _ in range(2))
                         def params_for_entries():
@@ -2528,18 +2548,26 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 param=ident();params.append({'id':param,'type':descriptor(scope_kind)});mapped[key]=(param,scope_kind)
                             return params,mapped
                         def next_args(sc): return [sc[key][0] for key in names]
-                        exit_params,exit_scope=params_for_entries();exit_scope.pop(iterator_key);exit_mutable=dict(mutable_now);exit_mutable.pop(iterator_key,None);exit_body=lower_generator_sequence(tail,exit_scope,exit_mutable);definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
+                        exit_params,exit_scope=params_for_entries();exit_scope.pop(iterator_key);exit_mutable=dict(mutable_now);exit_mutable.pop(iterator_key,None);exit_body=lower_generator_sequence(tail,exit_scope,exit_mutable) if outer_bridge is None else [{'op':'jsAsyncGeneratorContinue','callee':outer_bridge['normal'],'args':[exit_scope[key][0] for key in outer_bridge['names']]}];definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
                         def close_async(sc,completion,pending=None):
-                            region=[];length,zero,values,presence=(ident() for _ in range(4));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':values,'element':{'kind':'dynamic'},'length':length},{'op':'arrayNew','id':presence,'element':{'kind':'bool'},'length':length}]);awaitable,present,caught=(ident() for _ in range(3));close=[{'op':'jsAsyncIteratorClose','id':awaitable,'present':present,'iterator':sc[iterator_key][0]},{'op':'arrayStore','array':values,'index':zero,'value':awaitable},{'op':'arrayStore','array':presence,'index':zero,'value':present}];failure=pending if completion=='throw' else caught;region.append({'op':'jsTry','body':close,'catchId':caught,'catch':[{'op':'jsThrow','value':failure}],'finally':[]});loaded,has_close=(ident() for _ in range(2));region.extend([{'op':'arrayLoad','id':loaded,'array':values,'index':zero},{'op':'arrayLoad','id':has_close,'array':presence,'index':zero}])
+                            region=[];length,zero,values,presence=(ident() for _ in range(4));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':values,'element':{'kind':'dynamic'},'length':length},{'op':'arrayNew','id':presence,'element':{'kind':'bool'},'length':length}]);awaitable,present,caught=(ident() for _ in range(3));close=[{'op':'jsAsyncIteratorClose','id':awaitable,'present':present,'iterator':sc[iterator_key][0]},{'op':'arrayStore','array':values,'index':zero,'value':awaitable},{'op':'arrayStore','array':presence,'index':zero,'value':present}];failure=pending if completion=='throw' else caught;region.append({'op':'jsTry','body':close,'catchId':caught,'catch':propagate_outer(sc,'throw',failure),'finally':[]});loaded,has_close=(ident() for _ in range(2));region.extend([{'op':'arrayLoad','id':loaded,'array':values,'index':zero},{'op':'arrayLoad','id':has_close,'array':presence,'index':zero}])
                             def finish(mapped,pending_value):
                                 if completion=='break': return [{'op':'jsAsyncGeneratorContinue','callee':exit_id,'args':next_args(mapped)}]
-                                return [{'op':'return' if completion=='return' else 'jsThrow','value':pending_value}]
+                                return propagate_outer(mapped,completion,pending_value)
                             callback,resolved,rejected=(ident() for _ in range(3));mapped_params,mapped=params_for_entries();params=[{'id':resolved,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}]+mapped_params;captures=next_args(sc);saved=None
                             if pending is not None: saved=ident();params.append({'id':saved,'type':{'kind':'dynamic'}});captures.append(pending)
-                            error=saved if completion=='throw' else resolved;rejection=[{'op':'jsThrow','value':error}];valid=[{'op':'jsAsyncIteratorCloseValidate','value':resolved}]
+                            error=saved if completion=='throw' else resolved;rejection=propagate_outer(mapped,'throw',error);valid=[{'op':'jsAsyncIteratorCloseValidate','value':resolved}]
                             if completion=='throw': ignored=ident();valid=[{'op':'jsTry','body':valid,'catchId':ignored,'catch':[],'finally':[]}]
+                            elif outer_bridge is not None: invalid=ident();valid=[{'op':'jsTry','body':valid,'catchId':invalid,'catch':propagate_outer(mapped,'throw',invalid),'finally':[]}]
                             valid.extend(finish(mapped,saved));definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':[{'op':'if','condition':rejected,'then':rejection,'else':valid}]});region.append({'op':'if','condition':has_close,'then':[{'op':'jsAsyncGeneratorAwait','value':loaded,'callee':callback,'captures':captures}],'else':finish(sc,pending)});return region
-                        check_params,check_scope=params_for_entries();check_value,check_callback=(ident() for _ in range(2));check_body=[{'op':'jsAsyncIteratorNext','id':check_value,'iterator':check_scope[iterator_key][0]}];next_params,next_scope=params_for_entries();resolved,rejected=(ident() for _ in range(2));next_params=[{'id':resolved,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}]+next_params;rejected_body=[{'op':'jsAsyncIteratorMarkDone','iterator':next_scope[iterator_key][0]},{'op':'jsThrow','value':resolved}];value,done=(ident() for _ in range(2));normal=[{'op':'jsAsyncIteratorUnpack','id':value,'done':done,'iterator':next_scope[iterator_key][0],'result':resolved}]
+                        check_params,check_scope=params_for_entries();check_value,check_callback=(ident() for _ in range(2));check_body=[]
+                        if outer_bridge is None: check_body.append({'op':'jsAsyncIteratorNext','id':check_value,'iterator':check_scope[iterator_key][0]})
+                        else:
+                            length,zero,slot,caught,raw=(ident() for _ in range(5));check_body.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':length},{'op':'jsTry','body':[{'op':'jsAsyncIteratorNext','id':raw,'iterator':check_scope[iterator_key][0]},{'op':'arrayStore','array':slot,'index':zero,'value':raw}],'catchId':caught,'catch':propagate_outer(check_scope,'throw',caught),'finally':[]},{'op':'arrayLoad','id':check_value,'array':slot,'index':zero}])
+                        next_params,next_scope=params_for_entries();resolved,rejected=(ident() for _ in range(2));next_params=[{'id':resolved,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}]+next_params;rejected_body=[{'op':'jsAsyncIteratorMarkDone','iterator':next_scope[iterator_key][0]}]+propagate_outer(next_scope,'throw',resolved);value,done=(ident() for _ in range(2))
+                        if outer_bridge is None: normal=[{'op':'jsAsyncIteratorUnpack','id':value,'done':done,'iterator':next_scope[iterator_key][0],'result':resolved}]
+                        else:
+                            length,zero,values,done_values,caught,raw_value,raw_done=(ident() for _ in range(7));normal=[{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':values,'element':{'kind':'dynamic'},'length':length},{'op':'arrayNew','id':done_values,'element':{'kind':'bool'},'length':length},{'op':'jsTry','body':[{'op':'jsAsyncIteratorUnpack','id':raw_value,'done':raw_done,'iterator':next_scope[iterator_key][0],'result':resolved},{'op':'arrayStore','array':values,'index':zero,'value':raw_value},{'op':'arrayStore','array':done_values,'index':zero,'value':raw_done}],'catchId':caught,'catch':propagate_outer(next_scope,'throw',caught),'finally':[]},{'op':'arrayLoad','id':value,'array':values,'index':zero},{'op':'arrayLoad','id':done,'array':done_values,'index':zero}]
                         body_names=names+[name];body_kinds=kinds+['cell:dynamic' if statement['left']['kind']=='let' else 'dynamic'];body_mutable=dict(mutable_now);body_mutable[name]=statement['left']['kind']=='let';body_expansion=[0]
                         def body_params():
                             params=[];mapped={}
@@ -2554,8 +2582,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if condition: result=async_generator_condition(expr,dict(sc),evaluated);result=dynamic_value(result,'bool',evaluated)
                             else: result,kind=expression(expr,evaluated,dict(sc),depth+1);result=dynamic_value(result,kind,evaluated)
                             evaluated.append({'op':'arrayStore','array':slot,'index':zero,'value':result});region.append({'op':'jsTry','body':evaluated,'catchId':caught,'catch':close_async(sc,'throw',caught),'finally':[]});result=ident();region.append({'op':'arrayLoad','id':result,'array':slot,'index':zero});return result
-                        def body_try(item,tail,scope,bridge=None):
+                        def body_try(item,tail,scope,bridge=None,outer_lexical=None):
                             if len(body_names)+3>64: fail('RESOURCE_LIMIT','JavaScript async generator for-await try captures')
+                            outer_lexical={} if outer_lexical is None else dict(outer_lexical)
                             try_items=item['block']['body'];handler=item.get('handler');catch_items=handler['body']['body'] if handler else [];catch_name=handler['param']['name'] if handler and handler.get('param') else None;finalizer=item.get('finalizer');final_items=finalizer['body'] if finalizer else [];try_expansion=[0];catch_key='@async-for-await-catch:'+ident()
                             inherited=sorted((key,binding[1]) for key,binding in scope.items() if key not in body_names)
                             if len(body_names)+len(inherited)+3>64: fail('RESOURCE_LIMIT','JavaScript async generator nested try captures')
@@ -2576,6 +2605,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 return close_async(sc,kind,value)
                             def try_scope(sc,catch_phase):
                                 local=dict(sc);local_mutable=dict(body_mutable)
+                                for lexical_name,lexical_key in outer_lexical.items(): local[lexical_name]=sc[lexical_key];local_mutable[lexical_name]=True
                                 if catch_phase and catch_name is not None: local[catch_name]=sc[catch_key];local_mutable[catch_name]=True
                                 return local,local_mutable
                             def try_value(expr,sc,region,catch_phase,on_throw,condition=False):
@@ -2586,8 +2616,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 else: value,kind=expression(expr,evaluated,local,depth+1);value=dynamic_value(value,kind,evaluated)
                                 evaluated.append({'op':'arrayStore','array':slot,'index':zero,'value':value});region.append({'op':'jsTry','body':evaluated,'catchId':caught,'catch':on_throw(caught),'finally':[]});value=ident();region.append({'op':'arrayLoad','id':value,'array':slot,'index':zero});return value
                             def try_store(target,value,sc,region,catch_phase):
-                                key=catch_key if catch_phase and catch_name is not None and target==catch_name else target;binding=sc.get(key)
-                                if binding is None or binding[1]!='cell:dynamic' or key!=catch_key and not body_mutable.get(key,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try assignment')
+                                key=catch_key if catch_phase and catch_name is not None and target==catch_name else outer_lexical.get(target,target);binding=sc.get(key)
+                                if binding is None or binding[1]!='cell:dynamic' or key!=catch_key and key not in outer_lexical.values() and not body_mutable.get(key,False): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try assignment')
                                 async_generator_store(key,value,sc,region)
                             def try_assign(expr,sc,region,catch_phase,on_throw):
                                 local,local_mutable=try_scope(sc,catch_phase);target=expr.get('left') if expr['type']=='AssignmentExpression' else expr.get('argument');binding=local.get(target.get('name')) if isinstance(target,dict) else None
@@ -2596,7 +2626,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             def finish_final(sc,code,saved):
                                 one,two,three,four,is_return,is_throw,is_break,is_continue=(ident() for _ in range(8));return [{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'const','id':three,'type':{'kind':'i32'},'value':'3'},{'op':'const','id':four,'type':{'kind':'i32'},'value':'4'},{'op':'eq','id':is_return,'left':code,'right':one},{'op':'eq','id':is_throw,'left':code,'right':two},{'op':'eq','id':is_break,'left':code,'right':three},{'op':'eq','id':is_continue,'left':code,'right':four},{'op':'if','condition':is_return,'then':propagate(sc,'return',saved),'else':[{'op':'if','condition':is_throw,'then':propagate(sc,'throw',saved),'else':[{'op':'if','condition':is_break,'then':propagate(sc,'break'),'else':[{'op':'if','condition':is_continue,'then':propagate(sc,'continue'),'else':propagate(sc,'normal')}]}]}]}]
                             def nested_bridge(nested,remaining,sc,phase,catch_phase=False,loop_context=None,code=None,saved=None):
-                                if catch_phase: fail('UNSUPPORTED_FEATURE','nested JavaScript async generator for-await catch')
                                 nested_scope=dict(sc);code_key='@async-for-await-pending-code:'+ident();value_key='@async-for-await-pending-value:'+ident()
                                 if phase=='finally': nested_scope[code_key]=(code,'i32');nested_scope[value_key]=(saved,'dynamic')
                                 bridge_entries=sorted(nested_scope.items())
@@ -2608,15 +2637,20 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         param=ident();params.append({'id':param,'type':descriptor(kind)});mapped[key]=(param,kind)
                                     value=None
                                     if completion in ('return','throw'): value=ident();params.append({'id':value,'type':{'kind':'dynamic'}})
-                                    if completion=='normal': body=final_steps(remaining,mapped,mapped[code_key][0],mapped[value_key][0],loop_context) if phase=='finally' else try_steps(remaining,mapped,False,loop_context)
+                                    if completion=='normal': body=final_steps(remaining,mapped,mapped[code_key][0],mapped[value_key][0],loop_context) if phase=='finally' else try_steps(remaining,mapped,catch_phase,loop_context)
                                     elif phase=='finally':
                                         if completion in ('break','continue') and loop_context is not None: body=inner_loop_transfer(mapped,loop_context,completion=='continue',mapped[code_key][0],mapped[value_key][0])
                                         else: body=propagate(mapped,completion,value)
-                                    elif completion=='throw': body=dispatch_throw(mapped,value,False)
+                                    elif completion=='throw': body=dispatch_throw(mapped,value,catch_phase)
                                     elif completion in ('break','continue') and loop_context is not None: body=inner_loop_transfer(mapped,loop_context,completion=='continue')
                                     else: body=begin_final(mapped,{'return':1,'break':3,'continue':4}[completion],value,[])
                                     definitions.append({'op':'function','id':function,'params':params,'returns':{'kind':'dynamic'},'body':body});callbacks[completion]=function
-                                callbacks['names']=bridge_names;return body_try(nested,[],nested_scope,callbacks)
+                                callbacks['names']=bridge_names;lexical=dict(outer_lexical)
+                                if catch_phase and catch_name is not None: lexical[catch_name]=catch_key
+                                if nested.get('type')=='ForOfStatement':
+                                    if catch_phase or lexical: fail('UNSUPPORTED_FEATURE','nested JavaScript async generator for-await in catch')
+                                    return lower_async_for_await(nested,[],nested_scope,dict(body_mutable),callbacks)
+                                return body_try(nested,[],nested_scope,callbacks,lexical)
                             def inner_loop_transfer(sc,context,again,code=None,saved=None):
                                 args=try_args(sc)
                                 if context['phase']=='finally': args.extend([code,saved])
@@ -2649,7 +2683,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if loop_context is not None and current.get('label') is None: return inner_loop_transfer(sc,loop_context,kind=='ContinueStatement',code,saved)
                                     return propagate(sc,'break') if kind=='BreakStatement' else propagate(sc,'continue')
                                 if kind in ('WhileStatement','ForStatement'): return protected_loop(current,items[1:],sc,'finally',False,loop_context,code,saved)
-                                if kind=='TryStatement': return nested_bridge(current,items[1:],sc,'finally',False,loop_context,code,saved)
+                                if kind in ('TryStatement','ForOfStatement'): return nested_bridge(current,items[1:],sc,'finally',False,loop_context,code,saved)
                                 if kind=='IfStatement':
                                     value=try_value(current['test'],sc,region,False,on_throw,True);condition=truthy(value,'dynamic',region);arm=lambda v: [] if v is None else v.get('body',[]) if v.get('type')=='BlockStatement' else [v];yes=final_steps(arm(current['consequent'])+items[1:],dict(sc),code,saved,loop_context);no=final_steps(arm(current.get('alternate'))+items[1:],dict(sc),code,saved,loop_context);region.append({'op':'if','condition':condition,'then':yes,'else':no});return region
                                 assignment=None
@@ -2683,7 +2717,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if loop_context is not None and current.get('label') is None: return inner_loop_transfer(sc,loop_context,kind=='ContinueStatement')
                                     return begin_final(sc,3 if kind=='BreakStatement' else 4,None,region)
                                 if kind in ('WhileStatement','ForStatement'): return protected_loop(current,items[1:],sc,'try',catch_phase,loop_context)
-                                if kind=='TryStatement': return nested_bridge(current,items[1:],sc,'try',catch_phase,loop_context)
+                                if kind in ('TryStatement','ForOfStatement'): return nested_bridge(current,items[1:],sc,'try',catch_phase,loop_context)
                                 if kind=='IfStatement':
                                     value=try_value(current['test'],sc,region,catch_phase,on_throw,True);condition=truthy(value,'dynamic',region);arm=lambda v: [] if v is None else v.get('body',[]) if v.get('type')=='BlockStatement' else [v];yes=try_steps(arm(current['consequent'])+items[1:],dict(sc),catch_phase,loop_context);no=try_steps(arm(current.get('alternate'))+items[1:],dict(sc),catch_phase,loop_context);region.append({'op':'if','condition':condition,'then':yes,'else':no});return region
                                 assignment=None
