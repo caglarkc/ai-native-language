@@ -343,7 +343,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     fail('UNSUPPORTED_FEATURE','JavaScript runtime var redeclaration')
                 if (runtime_decl and (init is not None or decl['kind']!='var') or
                     isinstance(init,dict) and init.get('type') in ('ObjectExpression','ArrayExpression')):
-                    if not _collection or not manifest.get('runtimeInitialization',False) or repeated or len(decl['declarations'])!=1:
+                    if not _collection or not manifest.get('runtimeInitialization',False) or repeated:
                         fail('UNSUPPORTED_FEATURE','JavaScript runtime module initializer')
                     alias='__p_value_init_'+hashlib.sha256((path+'\0'+name).encode('utf-8')).hexdigest()
                     if alias.encode('utf-8') in sources[path] or alias in module_globals[path]: fail('CONFLICT','JavaScript initializer alias')
@@ -358,6 +358,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     state.append({'name':binding['name'],'type':{'kind':'dynamic'},'initial':{'kind':'jsundefined'}})
                     rhs=copy.deepcopy(init) if init is not None else {'type':'UnaryExpression','operator':'void','prefix':True,'argument':{'type':'Literal','value':0,'raw':'0'}}
                     module_steps[path].append({'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':alias},'right':rhs})
+                    runtime_decl=True
                     if decl['kind']=='var': declared_vars.add(key)
                     if exported: exports[path][name]=('global',key)
                     continue
