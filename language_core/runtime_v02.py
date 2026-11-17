@@ -761,10 +761,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','body','catchId','catch','finally'))
                 check(op['body'],TypeScope(scope),depth+1,expected_return)
                 local=TypeScope(scope);new_id(op['catchId']);local[op['catchId']]=Type('dynamic')
-                if op['finally']==[]: await_region_depth[0]+=1;yield_region_depth[0]+=1
+                if op['finally']==[]: await_region_depth[0]+=1;yield_region_depth[0]+=1;async_generator_region_depth[0]+=1
                 try: check(op['catch'],local,depth+1,expected_return)
                 finally:
-                    if op['finally']==[]: await_region_depth[0]-=1;yield_region_depth[0]-=1
+                    if op['finally']==[]: await_region_depth[0]-=1;yield_region_depth[0]-=1;async_generator_region_depth[0]-=1
                 check(op['finally'],TypeScope(scope),depth+1,expected_return)
             elif kind=='try':
                 record(op,('op','body','handlers','finally')); handlers=op['handlers']
