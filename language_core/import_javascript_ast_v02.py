@@ -24,7 +24,9 @@ from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, repl
 
 
 
-def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed",date_profile="closed"):
+def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed",date_profile="closed",standalone_realm=False):
+    if type(standalone_realm) is not bool: fail('INVALID_FORMAT','JavaScript standalone realm option')
+    if standalone_realm and (global_bindings is not None or _tree is not None or _identity_seed is not None): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm requires standalone source')
     if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','JavaScript numeric coercion profile')
     if date_profile not in ('closed','locked-utc','locked-utc-clock','realm-utc','dynamic-realm'): fail('INVALID_FORMAT','JavaScript Date profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','JavaScript source')
@@ -61,6 +63,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 pending_date.extend((v,item,k,parent) for k,v in item.items())
             elif isinstance(item,list): pending_date.extend((v,parent,key,grand) for v in item)
     if global_bindings is None: global_bindings={}
+    if standalone_realm: global_bindings={'Promise':{'kind':'dynamic','mutable':True,'scriptProperty':'Promise','scriptIntrinsic':True}}
     if not isinstance(global_bindings,dict): fail('INVALID_FORMAT','JavaScript globals')
     if date_profile=='dynamic-realm' and (not isinstance(global_bindings.get('Date'),dict) or global_bindings['Date'].get('scriptProperty')!='Date'): fail('UNSUPPORTED_FEATURE','dynamic Date requires explicit realm binding')
     # Date setters in this sealed standalone profile cannot observe a replaced
@@ -1116,7 +1119,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             is_async=bool(node.get('async'))
             if node.get('generator') or len(parameters)>64 or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
             if is_async:
-                if rest_name is not None: fail('UNSUPPORTED_FEATURE','JavaScript async rest parameter profile')
                 async_body=node.get('body',{});async_items=async_body.get('body') if async_body.get('type')=='BlockStatement' else None
                 if async_body.get('type')=='AwaitExpression': async_items=[{'type':'ReturnStatement','argument':async_body}]
                 accepted_awaits=set();await_assigned_names=set();async_cleanup_assigned_names=set();async_statement_ids=set()
@@ -1210,7 +1212,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             elif kind=='TryStatement':
                                 body_items=stmt.get('block',{}).get('body',[]);handler=stmt.get('handler');finalizer=stmt.get('finalizer')
                                 if handler is not None and handler.get('param') is not None and handler['param'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async catch binding')
-                                extended=len(body_items)!=1 or contains_async_await(handler['body'] if handler else None) or contains_async_await(finalizer) or any(item.get('type')=='IfStatement' for block in ([handler['body']] if handler else [])+([finalizer] if finalizer else []) for item in block.get('body',[])) or contains_loop_transfer(stmt)
+                                extended=len(body_items)!=1 or contains_async_await(handler['body'] if handler else None) or contains_async_await(finalizer) or any(item.get('type') in ('IfStatement','TryStatement') for block in [stmt['block']]+([handler['body']] if handler else [])+([finalizer] if finalizer else []) for item in block.get('body',[])) or contains_loop_transfer(stmt)
                                 if not extended and body_items:
                                     candidate=body_items[0].get('argument') if body_items[0].get('type')=='ReturnStatement' else body_items[0].get('expression',{})
                                     operand=candidate.get('argument',{}) if isinstance(candidate,dict) and candidate.get('type')=='AwaitExpression' else {}
@@ -1219,6 +1221,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     def validate_cleanup(items,in_branch=False):
                                         for pos,item in enumerate(items):
                                             kind=item.get('type')
+                                            if kind=='TryStatement':
+                                                nested_handler=item.get('handler');nested_final=item.get('finalizer')
+                                                if nested_handler is not None and nested_handler.get('param') is not None and nested_handler['param'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript nested async catch binding')
+                                                for nested_block in [item['block']]+([nested_handler['body']] if nested_handler else [])+([nested_final] if nested_final else []):
+                                                    if contains_loop_transfer(nested_block): fail('UNSUPPORTED_FEATURE','JavaScript nested async try loop transfer')
+                                                    validate_cleanup(nested_block.get('body',[]),False)
+                                                continue
                                             if kind=='IfStatement':
                                                 for arm in (item.get('consequent'),item.get('alternate')):
                                                     if arm is not None: validate_cleanup(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True)
@@ -1323,7 +1332,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             non_simple=rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures) or bool(nested_objects)
             mapped_arguments=uses_own_arguments and not function_strict and not non_simple
             variadic=rest_name is not None or uses_own_arguments
-            if is_async and variadic: fail('UNSUPPORTED_FEATURE','JavaScript async variadic parameters')
             shadowed=set(binding_names)|{p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
             if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
             actual_array=None;actual_parameters=[]
@@ -1587,7 +1595,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             context=context['parent'];depth+=1
                             if context is None: fail('UNSUPPORTED_FEATURE','JavaScript async loop target')
                         return 3+2*depth+(1 if again else 0)
-                    def lower_async_sequence(sequence,active_scope,active_mutable,loop_context=None):
+                    def lower_async_sequence(sequence,active_scope,active_mutable,loop_context=None,nested_context=None):
                         async_expansion[0]+=1
                         if async_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript async control expansion')
                         body=[]
@@ -1599,7 +1607,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 body.extend(lower_async_sequence([labelled]+sequence[index+1:],active_scope,active_mutable,loop_context));return body
                             if kind=='TryStatement':
                                 handler=statement.get('handler');finalizer=statement.get('finalizer');try_items=statement['block']['body'];catch_items=handler['body']['body'] if handler else [];final_items=finalizer['body'] if finalizer else []
-                                extended=len(try_items)!=1 or contains_async_await(catch_items) or contains_async_await(final_items) or any(item.get('type')=='IfStatement' for item in catch_items+final_items) or contains_loop_transfer(statement)
+                                extended=len(try_items)!=1 or contains_async_await(catch_items) or contains_async_await(final_items) or any(item.get('type') in ('IfStatement','TryStatement') for item in try_items+catch_items+final_items) or contains_loop_transfer(statement) or nested_context is not None
                                 if not extended and try_items:
                                     candidate=try_items[0].get('argument') if try_items[0].get('type')=='ReturnStatement' else try_items[0].get('expression',{})
                                     operand=candidate.get('argument',{}) if isinstance(candidate,dict) and candidate.get('type')=='AwaitExpression' else {}
@@ -1630,7 +1638,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     catch_outer='@async-catch-outer:'+ident()
                                     def shadow_keys(sc,name): return sorted(key for key in sc if key.startswith('@async-shadow:'+name+':'))
                                     def scope_args(sc): return [sc[catch_outer][0] if name==catch_name and catch_outer in sc else sc[shadow_keys(sc,name)[0]][0] if shadow_keys(sc,name) else sc[name][0] for name in names]
-                                    finish_id,tail_id=(ident() for _ in range(2));tail_params,tail_scope=scope_params();tail_body=lower_async_sequence(sequence[index+1:],tail_scope,dict(active_mutable),loop_context);definitions.append({'op':'function','id':tail_id,'params':tail_params,'returns':{'kind':'dynamic'},'body':tail_body})
+                                    finish_id,tail_id=(ident() for _ in range(2));tail_params,tail_scope=scope_params();tail_body=lower_async_sequence(sequence[index+1:],tail_scope,dict(active_mutable),loop_context,nested_context);definitions.append({'op':'function','id':tail_id,'params':tail_params,'returns':{'kind':'dynamic'},'body':tail_body})
                                     def send_finish(sc,status,value,region):
                                         code=ident();region.append({'op':'const','id':code,'type':{'kind':'i32'},'value':str(status)})
                                         if value is None: value=ident();region.append({'op':'jsUndefined','id':value})
@@ -1655,7 +1663,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         while target_loop is not None:
                                             if depth_index>=32: fail('RESOURCE_LIMIT','JavaScript async loop depth')
                                             break_code,continue_code,is_break,is_continue=(ident() for _ in range(4));region.extend([{'op':'const','id':break_code,'type':{'kind':'i32'},'value':str(3+2*depth_index)},{'op':'const','id':continue_code,'type':{'kind':'i32'},'value':str(4+2*depth_index)},{'op':'eq','id':is_break,'left':code,'right':break_code},{'op':'eq','id':is_continue,'left':code,'right':continue_code}]);normal=[{'op':'if','condition':is_break,'then':cleanup_loop_transfer(sc,False,target_loop),'else':[{'op':'if','condition':is_continue,'then':cleanup_loop_transfer(sc,True,target_loop),'else':normal}]}];target_loop=target_loop['parent'];depth_index+=1
-                                        region.append({'op':'if','condition':is_return,'then':[{'op':'return','value':saved}],'else':[{'op':'if','condition':is_throw,'then':[{'op':'jsThrow','value':saved}],'else':normal}]});return region
+                                        if nested_context is None: returned=[{'op':'return','value':saved}];thrown=[{'op':'jsThrow','value':saved}]
+                                        else: returned=[{'op':'jsAsyncContinue','callee':nested_context['return'],'args':[sc[name][0] for name in nested_context['names']]+[saved]}];thrown=[{'op':'jsAsyncContinue','callee':nested_context['throw'],'args':[sc[name][0] for name in nested_context['names']]+[saved]}]
+                                        region.append({'op':'if','condition':is_return,'then':returned,'else':[{'op':'if','condition':is_throw,'then':thrown,'else':normal}]});return region
                                     def cleanup_assignment(expr,sc,region,phase):
                                         name=expr['left']['name'];binding=sc.get(name)
                                         if binding is None or not binding[1].startswith('cell:') or binding[1]!='cell:tdz-const' and not active_mutable.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup assignment target')
@@ -1730,13 +1740,48 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if init is None: value=ident();region.append({'op':'jsUndefined','id':value})
                                         else: value=pure_value(init,sc,region) if phase=='finally' else guarded_value(init,sc,region,phase)
                                         zero,one,ready,boxed=(ident() for _ in range(4));region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':binding[0],'index':zero,'value':value},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':ready,'type':{'kind':'bool'},'value':True},{'op':'dynamicBox','id':boxed,'value':ready},{'op':'arrayStore','array':binding[0],'index':one,'value':boxed}]);return sc
+                                    def nested_cleanup_bridge(item,remaining,sc,phase,code=None,saved=None):
+                                        inner_scope=dict(sc)
+                                        nested_code_key='@nested-completion-code:'+ident();nested_value_key='@nested-completion-value:'+ident()
+                                        if phase=='finally': inner_scope[nested_code_key]=(code,'i32');inner_scope[nested_value_key]=(saved,'dynamic')
+                                        entries=sorted(inner_scope.items())
+                                        if len(entries)>63 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:','cell:tdz-')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','nested JavaScript async try live scope')
+                                        nested_names=[name for name,_ in entries]
+                                        def bridge_params(with_value=False):
+                                            params=[];mapped={}
+                                            for name,(_,kind) in entries:
+                                                pid=ident();params.append({'id':pid,'type':descriptor(kind)});mapped[name]=(pid,kind)
+                                            if with_value:
+                                                value=ident();params.append({'id':value,'type':{'kind':'dynamic'}});return params,mapped,value
+                                            return params,mapped
+                                        normal_id,return_id,throw_id=(ident() for _ in range(3));normal_params,normal_scope=bridge_params()
+                                        if phase=='finally': normal_body=final_steps(remaining,normal_scope,normal_scope[nested_code_key][0],normal_scope[nested_value_key][0])
+                                        else: normal_body=phase_steps(remaining,normal_scope,phase)
+                                        definitions.append({'op':'function','id':normal_id,'params':normal_params,'returns':{'kind':'dynamic'},'body':normal_body})
+                                        return_params,return_scope,return_value=bridge_params(True)
+                                        if phase=='finally' and nested_context is not None: return_body=[{'op':'jsAsyncContinue','callee':nested_context['return'],'args':[return_scope[name][0] for name in nested_context['names']]+[return_value]}]
+                                        else: return_body=[{'op':'return','value':return_value}] if phase=='finally' else send_finish(return_scope,1,return_value,[])
+                                        definitions.append({'op':'function','id':return_id,'params':return_params,'returns':{'kind':'dynamic'},'body':return_body})
+                                        throw_params,throw_scope,throw_value=bridge_params(True)
+                                        if phase=='finally' and nested_context is not None: throw_body=[{'op':'jsAsyncContinue','callee':nested_context['throw'],'args':[throw_scope[name][0] for name in nested_context['names']]+[throw_value]}]
+                                        elif phase=='finally': throw_body=[{'op':'jsThrow','value':throw_value}]
+                                        elif phase=='try' and catch_id is not None: throw_body=[{'op':'jsAsyncContinue','callee':catch_id,'args':scope_args(throw_scope)+[throw_value]}]
+                                        else: throw_body=send_finish(throw_scope,2,throw_value,[])
+                                        definitions.append({'op':'function','id':throw_id,'params':throw_params,'returns':{'kind':'dynamic'},'body':throw_body})
+                                        context={'normal':normal_id,'return':return_id,'throw':throw_id,'names':nested_names}
+                                        return lower_async_sequence([item],inner_scope,dict(active_mutable),None,context)
                                     def final_steps(items,sc,code,saved):
                                         region=[]
                                         if not items: return dispatch_completion(sc,code,saved,region)
                                         item=items[0];kind=item['type'];expr=item.get('expression') if kind=='ExpressionStatement' else item.get('argument')
+                                        if nested_context is not None and kind in ('ExpressionStatement','ReturnStatement','ThrowStatement','IfStatement','VariableDeclaration'):
+                                            check=item.get('test') if kind=='IfStatement' else item['declarations'][0].get('init') if kind=='VariableDeclaration' else expr.get('argument',{}) if isinstance(expr,dict) and expr.get('type')=='AwaitExpression' else expr
+                                            if check is None and kind=='VariableDeclaration': pass
+                                            elif not isinstance(check,dict) or check.get('type') not in ('Literal','Identifier') or check.get('type')=='Identifier' and (check.get('name') not in sc or sc[check['name']][1].startswith(('cell:tdz-','param:'))): fail('UNSUPPORTED_FEATURE','nested JavaScript async finally effect')
                                         if kind in ('BreakStatement','ContinueStatement'):
                                             if loop_context is None: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup loop transfer')
                                             label=item.get('label');target_loop=async_loop_target(loop_context,label.get('name') if label else None);region.extend(cleanup_loop_transfer(sc,kind=='ContinueStatement',target_loop));return region
+                                        if kind=='TryStatement': region.extend(nested_cleanup_bridge(item,items[1:],sc,'finally',code,saved));return region
                                         if kind=='@asyncCleanupScopeBegin':
                                             inner=begin_cleanup_scope(item,sc,region);region.extend(final_steps(items[1:],inner,code,saved));return region
                                         if kind=='@asyncCleanupScopeEnd':
@@ -1761,11 +1806,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if expr.get('type')=='AwaitExpression':
                                             value=pure_value(expr['argument'],sc,region);cont,awaited,rejected=(ident() for _ in range(3));ps,inner=scope_params();status_param,saved_param=(ident() for _ in range(2));params=[{'id':awaited,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}]+ps;extra=branch_scope_params(sc,params,inner);params.extend([{'id':status_param,'type':{'kind':'i32'}},{'id':saved_param,'type':{'kind':'dynamic'}}])
                                             if len(scope_args(sc))+len(extra)+2>64: fail('RESOURCE_LIMIT','JavaScript async cleanup captures')
-                                            success=[{'op':'return','value':awaited}] if kind=='ReturnStatement' else [{'op':'jsThrow','value':awaited}] if kind=='ThrowStatement' else final_steps(items[1:],inner,status_param,saved_param)
-                                            cb=[{'op':'if','condition':rejected,'then':[{'op':'jsThrow','value':awaited}],'else':success}];definitions.append({'op':'function','id':cont,'params':params,'returns':{'kind':'dynamic'},'body':cb});region.append({'op':'jsAsyncAwait','value':value,'callee':cont,'captures':scope_args(sc)+extra+[code,saved]});return region
+                                            def final_abrupt(which,value):
+                                                if nested_context is None: return [{'op':'return' if which=='return' else 'jsThrow','value':value}]
+                                                return [{'op':'jsAsyncContinue','callee':nested_context[which],'args':[inner[name][0] for name in nested_context['names']]+[value]}]
+                                            success=final_abrupt('return',awaited) if kind=='ReturnStatement' else final_abrupt('throw',awaited) if kind=='ThrowStatement' else final_steps(items[1:],inner,status_param,saved_param)
+                                            cb=[{'op':'if','condition':rejected,'then':final_abrupt('throw',awaited),'else':success}];definitions.append({'op':'function','id':cont,'params':params,'returns':{'kind':'dynamic'},'body':cb});region.append({'op':'jsAsyncAwait','value':value,'callee':cont,'captures':scope_args(sc)+extra+[code,saved]});return region
                                         value=pure_value(expr,sc,region)
-                                        if kind=='ReturnStatement': region.append({'op':'return','value':value});return region
-                                        if kind=='ThrowStatement': region.append({'op':'jsThrow','value':value});return region
+                                        if kind in ('ReturnStatement','ThrowStatement'):
+                                            if nested_context is None: region.append({'op':'return' if kind=='ReturnStatement' else 'jsThrow','value':value})
+                                            else: region.append({'op':'jsAsyncContinue','callee':nested_context['return' if kind=='ReturnStatement' else 'throw'],'args':[sc[name][0] for name in nested_context['names']]+[value]})
+                                            return region
                                         region.extend(final_steps(items[1:],sc,code,saved));return region
                                     finish_params,finish_scope=scope_params();finish_code,finish_value=(ident() for _ in range(2));finish_params.extend([{'id':finish_code,'type':{'kind':'i32'}},{'id':finish_value,'type':{'kind':'dynamic'}}]);definitions.append({'op':'function','id':finish_id,'params':finish_params,'returns':{'kind':'dynamic'},'body':final_steps(final_items,finish_scope,finish_code,finish_value)})
                                     def phase_steps(items,sc,phase):
@@ -1775,6 +1825,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if kind in ('BreakStatement','ContinueStatement'):
                                             if loop_context is None: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup loop transfer')
                                             label=item.get('label');target_loop=async_loop_target(loop_context,label.get('name') if label else None);return send_finish(sc,async_transfer_code(loop_context,target_loop,kind=='ContinueStatement'),None,region)
+                                        if kind=='TryStatement': region.extend(nested_cleanup_bridge(item,items[1:],sc,phase));return region
                                         if kind=='@asyncCleanupScopeBegin':
                                             inner=begin_cleanup_scope(item,sc,region);region.extend(phase_steps(items[1:],inner,phase));return region
                                         if kind=='@asyncCleanupScopeEnd':
@@ -1913,6 +1964,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'Identifier','name':'@await-value'}}};continued.extend(statements([source],next_scope,next_mutable,depth+1));next_scope.pop('@await-value',None);next_mutable.pop('@await-value',None)
                                 continued.extend(lower_async_sequence(sequence[index+1:],next_scope,next_mutable,loop_context))
                             definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});body.append({'op':'jsAsyncAwait','value':value,'callee':continuation,'captures':captures});return body
+                        if nested_context is not None:
+                            body.append({'op':'jsAsyncContinue','callee':nested_context['normal'],'args':[active_scope[name][0] for name in nested_context['names']]});return body
                         if loop_context is not None:
                             body.extend(async_loop_transfer(active_scope,active_mutable,loop_context,True));return body
                         if not body or body[-1].get('op') not in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait','jsAsyncContinue'):
@@ -1955,7 +2008,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             body=prologue+body
             definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
             function=ident();captures=[value for _,value,_ in captured]+([self_cell] if self_cell is not None else [])
-            creation={'op':'jsAsyncFunctionNew' if is_async else 'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName','')}
+            creation={'op':('jsAsyncFunctionNewVariadic' if variadic else 'jsAsyncFunctionNew') if is_async else 'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName','')}
             if not is_async: creation['constructible']=not is_arrow and not node.get('_classMethod',False)
             region.append(creation)
             if not variadic and parameter_length!=len(parameters):
@@ -3959,4 +4012,4 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     entry_id,entry_kinds,entry_return=signatures[entry_name]
     input_nodes=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_kinds];out=ident()
     input_checks=[{'op':'jsTruthy','id':ident(),'value':item['id']} for item in input_nodes if item['type']['kind']=='dynamic']
-    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+([{'op':'jsDateEnableSetters','id':ident()}] if date_profile=='realm-utc' else [])+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})
+    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+([{'op':'jsStandaloneRealm','id':ident()}] if standalone_realm else [])+([{'op':'jsDateEnableSetters','id':ident()}] if date_profile=='realm-utc' else [])+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})

@@ -18,6 +18,10 @@ python3 -m language_core emit-javascript-v02 program.json --output output.js
 
 İçe alma için Node ve depoda kurulu Acorn ayrıştırıcısı gerekir. İmza kaynak davranışına uygun seçilmelidir; desteklenmeyen yapılar hata verir. Bu yol tek girişli bir ortak program üretir ve aşağıdaki öneri akışında kullanılabilir. Çok girişli projeler için ayrı proje koleksiyonu arayüzü gerekir.
 
+Tek fonksiyon alımında `--numeric-coercion extended`, desteklenen JavaScript tür dönüşümleriyle ilgili genişletilmiş profili seçer. `--date-profile` ile `closed`, `locked-utc`, `locked-utc-clock` veya `realm-utc` seçilebilir; varsayılan `closed` profilidir. Bu seçenekler yalnız ilgili sınırlı içe alma kurallarını açar, JavaScript'in bütün sayı veya tarih davranışlarının doğrulandığı anlamına gelmez.
+
+`--standalone-realm`, tek fonksiyon için deneysel ve bağımsız bir JavaScript global ortamı oluşturur. Bu profilde `Promise` bağı ve `globalThis.Promise` aynı değiştirilebilir özelliği kullanır; diğer yerleşiklerin yalın isimlerle tamamı henüz bağlanmış değildir. Ortam tek değerlendirmeye aittir ve Promise görevleri kendiliğinden yürütülmez. Bu seçenek genel tarayıcı veya Node ortamını taklit etmez.
+
 Üretilen dosya orijinal fonksiyon imzasını doğrudan dışa açmaz; `run` adlı çalışma zamanı arayüzünü sunar. Örnekte `f64` girişi ve çıktısı IEEE 754 bitlerini taşıyan `{bits: BigInt}` nesneleridir; sonuç `run(...).result.value` içindedir. Bu arayüz genel amaçlı JavaScript modülleriyle doğrudan uyumluluk garantisi değildir.
 
 Tek giriş seçilen modüllü kaynaklar da bir manifest ile içe alınabilir:

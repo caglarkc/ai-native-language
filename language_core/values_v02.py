@@ -871,9 +871,10 @@ class Heap:
         self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('AsyncFunction')),True,False,False,True)
         return ref
 
-    def js_async_function_new(self,arity,callback,captures,this_mode,name):
+    def js_async_function_new(self,arity,callback,captures,this_mode,name,variadic=False):
         function=self.js_function_new_object(arity,callback,captures,this_mode,name,False)
         self._js_user_functions[function.value.object_id]['async_function']=True
+        if variadic: self._js_user_functions[function.value.object_id]['variadic']=True
         self.js_object_set_prototype(self._js_function_own_backing(function),DynamicValue(Type('jsobject'),self.js_async_function_prototype()))
         return function
 
@@ -1118,6 +1119,10 @@ class Heap:
         if info.get('variadic',False):
             arguments=self.allocate_array(Type('dynamic'),len(args))
             for index,value in enumerate(args): self.array_store(arguments,index,value)
+            if info.get('async_function'):
+                promise=self.js_promise_new()
+                self.js_async_run(promise,lambda:info['callback'](actual,arguments,*info['captures']),self._js_active_function)
+                return promise
             result=info['callback'](actual,arguments,*info['captures']);self._check(Type('dynamic'),result);return result
         arguments=list(args[:info['arity']])
         while len(arguments)<info['arity']: arguments.append(DynamicValue(Type('jsundefined'),None))
@@ -1172,7 +1177,7 @@ class Heap:
         if name=='AsyncFunction.constructor': fail('UNSUPPORTED_FEATURE','JavaScript AsyncFunction constructor')
         if name=='global.Promise': raise VMThrow('javascript.TypeError')
         if name=='Promise.species': return receiver
-        if name in ('global.Promise.resolve','global.Promise.reject'): return self.js_promise_static(name.rsplit('.',1)[1],receiver,args)
+        if name in ('global.Promise.resolve','global.Promise.reject','global.Promise.all','global.Promise.allSettled','global.Promise.any','global.Promise.race','global.Promise.withResolvers','global.Promise.try'): return self.js_promise_static(name.rsplit('.',1)[1],receiver,args)
         if name.startswith('Promise.prototype.'): return self.js_promise_method(name.rsplit('.',1)[1],receiver,args)
         if name.startswith('global.Math.'): return self.js_math_call(name[12:],args)
         if name=='global.RegExp': return self.js_regexp_construct(args,function)
@@ -2355,6 +2360,33 @@ class Heap:
             result=key.units in obj['properties'] and (name=='hasOwnProperty' or key.units not in obj['non_enumerable'])
             self._log(('js_property_has',receiver_value.object_id,key.units,True));return DynamicValue(Type('bool'),result)
         fail('UNSUPPORTED_FEATURE','JavaScript builtin function call')
+    def js_standalone_realm(self):
+        """Create an explicitly requested, heap-lifetime JavaScript global object."""
+        if self._js_global_this is not None: fail('CONFLICT','JavaScript realm already configured')
+        def ordinary():
+            obj=self.js_object_new();self.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+            return DynamicValue(Type('jsobject'),obj)
+        global_object=ordinary();ref=global_object.value
+        self.js_object_define_data_descriptor(ref,Text.from_string('globalThis'),global_object,True,False,True)
+        self.js_object_define_data_descriptor(ref,Text.from_string('undefined'),DynamicValue(Type('jsundefined'),None),False,False,False)
+        for name,bits in (('NaN',0x7ff8000000000000),('Infinity',0x7ff0000000000000)):
+            self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('f64'),Float64(bits)),False,False,False)
+        for name in ('Object','Symbol','Array','String','Number','Boolean','BigInt','RegExp','Promise','parseInt','parseFloat','Map','Set','Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError'):
+            self.js_object_define_data_descriptor(ref,Text.from_string(name),self.js_intrinsic_callable(name),True,False,True)
+        json_object=ordinary()
+        for name in ('parse','stringify'):
+            self.js_object_define_data_descriptor(json_object.value,Text.from_string(name),self.js_intrinsic_callable('JSON.'+name),True,False,True)
+        self.js_object_update_property_data_descriptor(json_object.value,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('JSON')),True,False,False,True)
+        self.js_object_define_data_descriptor(ref,Text.from_string('JSON'),json_object,True,False,True)
+        self.js_object_define_data_descriptor(ref,Text.from_string('Math'),self.js_math_object(),True,False,True)
+        reflect=ordinary()
+        for name in ('apply','construct','defineProperty','deleteProperty','get','getOwnPropertyDescriptor','getPrototypeOf','has','isExtensible','ownKeys','preventExtensions','set','setPrototypeOf'):
+            self.js_object_define_data_descriptor(reflect.value,Text.from_string(name),self.js_intrinsic_callable('Reflect.'+name),True,False,True)
+        self.js_object_update_property_data_descriptor(reflect.value,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('Reflect')),True,False,False,True)
+        self.js_object_define_data_descriptor(ref,Text.from_string('Reflect'),reflect,True,False,True)
+        self.configure_js_global_this(global_object)
+        return global_object.value
+
     def configure_js_global_this(self, value):
         """Install an explicitly host-provided global-this object once per heap.
 
@@ -3523,8 +3555,9 @@ class Heap:
         self.js_object_update_accessor_value_descriptor(backing,self.js_symbol_well_known('species'),getter=DynamicValue(Type('jsfunction'),getter),setter=DynamicValue(Type('jsundefined'),None),enumerable=False,configurable=True)
         return function
 
-    def js_promise_new(self):
-        ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_promise_prototype()))
+    def js_promise_new(self,prototype=None):
+        if prototype is None: prototype=self.js_promise_prototype()
+        ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),prototype))
         obj=self._js_object(ref);obj['promise_state']='pending';obj['promise_value']=None;obj['promise_reactions']=[]
         return DynamicValue(Type('jsobject'),ref)
 
@@ -3567,10 +3600,10 @@ class Heap:
         raise error
 
     def js_promise_construct(self,args,new_target):
-        if not self._js_same_value(new_target,self.js_intrinsic_callable('Promise')): fail('UNSUPPORTED_FEATURE','JavaScript Promise subclass')
         executor=args[0] if args else DynamicValue(Type('jsundefined'),None)
         if self._js_value(executor)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
-        promise=self.js_promise_new();undefined=DynamicValue(Type('jsundefined'),None)
+        prototype=self._js_constructor_prototype(new_target,self.js_promise_prototype)
+        promise=self.js_promise_new(prototype);undefined=DynamicValue(Type('jsundefined'),None)
         resolve,reject,once=self.js_promise_resolvers(promise)
         try: self.js_call(executor,undefined,[resolve,reject])
         except VMThrow as error:
@@ -3580,13 +3613,99 @@ class Heap:
             if not once[0]: once[0]=True;self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
         return promise
 
+    def js_promise_capability(self,constructor):
+        self._js_require_constructor(constructor)
+        if self._js_same_value(constructor,self.js_intrinsic_callable('Promise')):
+            promise=self.js_promise_new();resolve,reject,_=self.js_promise_resolvers(promise)
+            return promise,resolve,reject
+        undefined=DynamicValue(Type('jsundefined'),None);functions=[undefined,undefined]
+        def executor(this,resolve,reject):
+            if any(self._js_value(value)[0]!='jsundefined' for value in functions): raise VMThrow('javascript.TypeError')
+            functions[:]=[resolve,reject]
+            return undefined
+        executor_value=self.js_function_new_object(2,executor,(),'strict','',False)
+        promise=self.js_construct(constructor,[executor_value])
+        if any(self._js_value(value)[0]!='jsfunction' for value in functions): raise VMThrow('javascript.TypeError')
+        return promise,functions[0],functions[1]
+
     def js_promise_static(self,method,receiver,args):
+        self._js_require_constructor(receiver)
+        undefined=DynamicValue(Type('jsundefined'),None)
+        if method=='withResolvers':
+            promise,resolve,reject=self.js_promise_capability(receiver)
+            result=self.js_object_new();self.js_object_set_prototype(result,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+            for key,value in (('promise',promise),('resolve',resolve),('reject',reject)): self.js_object_define_data(result,Text.from_string(key),value)
+            return DynamicValue(Type('jsobject'),result)
+        if method=='try':
+            promise,resolve,reject=self.js_promise_capability(receiver)
+            try: result=self.js_call(args[0] if args else undefined,undefined,args[1:])
+            except VMThrow as error: self.js_call(reject,undefined,[self.js_promise_throw_value(error)])
+            else: self.js_call(resolve,undefined,[result])
+            return promise
         if not self._js_same_value(receiver,self.js_intrinsic_callable('Promise')): fail('UNSUPPORTED_FEATURE','JavaScript Promise custom constructor')
-        value=args[0] if args else DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(value)
+        if method in ('all','allSettled','any','race'): return self.js_promise_combinator(method,receiver,args[0] if args else undefined)
+        if method not in ('resolve','reject'): fail('UNSUPPORTED_FEATURE','JavaScript Promise static method')
+        value=args[0] if args else undefined;kind,raw=self._js_value(value)
         if method=='resolve' and kind=='jsobject' and 'promise_state' in self._js_object(raw):
             ctor=self.js_object_get_property_receiver(raw,DynamicValue(Type('text'),Text.from_string('constructor')),value)
             if self._js_same_value(ctor,receiver): return value
         result=self.js_promise_new();self.js_promise_settle(result,'fulfilled' if method=='resolve' else 'rejected',value);return result
+
+    def js_promise_combinator(self,method,receiver,iterable):
+        promise=self.js_promise_new();undefined=DynamicValue(Type('jsundefined'),None)
+        values=self.js_array_new();remaining=[1];index=0;iterator=None
+        def finish():
+            if remaining[0]!=0: return
+            if method=='any':
+                error=self.js_object_new();self._js_object(error)['error_object']=True
+                self.js_object_set_prototype(error,DynamicValue(Type('jsobject'),self.js_error_prototype('AggregateError')))
+                self.js_object_define_data_descriptor(error,Text.from_string('errors'),DynamicValue(Type('jsobject'),values),True,False,True)
+                self.js_promise_settle(promise,'rejected',DynamicValue(Type('jsobject'),error))
+            elif method!='race': self.js_promise_settle(promise,'fulfilled',DynamicValue(Type('jsobject'),values))
+        def callback_for(position,rejected,called):
+            def callback(this,value):
+                if method=='allSettled' or method=='all' and not rejected or method=='any' and rejected:
+                    if called[0]: return undefined
+                    called[0]=True
+                if method=='race' or method=='all' and rejected or method=='any' and not rejected:
+                    self.js_promise_settle(promise,'rejected' if rejected else 'fulfilled',value)
+                else:
+                    if method=='allSettled':
+                        record=self.js_object_new();self.js_object_set_prototype(record,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+                        self.js_object_define_data(record,Text.from_string('status'),DynamicValue(Type('text'),Text.from_string('rejected' if rejected else 'fulfilled')))
+                        self.js_object_define_data(record,Text.from_string('reason' if rejected else 'value'),value)
+                        value=DynamicValue(Type('jsobject'),record)
+                    self.js_object_define_data(values,Text.from_string(str(position)),value);remaining[0]-=1;finish()
+                return undefined
+            return self.js_function_new_object(1,callback,(),'strict','',False)
+        try:
+            resolve=self.js_object_get_property_receiver(self.js_property_base(receiver),DynamicValue(Type('text'),Text.from_string('resolve')),receiver)
+            if self._js_value(resolve)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+            kind,raw=self._js_value(iterable)
+            if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            source=self._js_function_own_backing(iterable) if kind=='jsfunction' else raw if kind=='jsobject' else self.js_to_object(iterable)
+            method_value=self.js_object_get_property_receiver(source,self.js_symbol_iterator(),iterable)
+            iterator_value=self.js_call(method_value,iterable,[])
+            if self._js_value(iterator_value)[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','function-valued JavaScript iterator object')
+            iterator=self.js_iterator_from_object(self.js_require_object(iterator_value))
+            while True:
+                item=self.js_iterator_next(iterator)
+                if self.js_iterator_done(iterator): break
+                try:
+                    if index>=1000000: fail('RESOURCE_LIMIT','JavaScript Promise iterable limit')
+                    self.js_object_define_data(values,Text.from_string(str(index)),undefined)
+                    remaining[0]+=1;called=[False]
+                    next_promise=self.js_call(resolve,receiver,[item])
+                    then=self.js_object_get_property_receiver(self.js_property_base(next_promise),DynamicValue(Type('text'),Text.from_string('then')),next_promise)
+                    self.js_call(then,next_promise,[callback_for(index,False,called),callback_for(index,True,called)])
+                    index+=1
+                except VMThrow:
+                    try: self.js_iterator_close(iterator)
+                    except VMThrow: pass
+                    raise
+            remaining[0]-=1;finish()
+        except VMThrow as error: self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+        return promise
 
     def js_promise_method(self,method,receiver,args):
         kind,ref=self._js_value(receiver);undefined=DynamicValue(Type('jsundefined'),None)
@@ -3601,7 +3720,9 @@ class Heap:
         if ck!='jsundefined':
             if ck not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
             species=self.js_object_get_property_receiver(self.js_property_base(constructor),self.js_symbol_well_known('species'),constructor)
-            if self._js_value(species)[0] not in ('jsnull','jsundefined') and not self._js_same_value(species,self.js_intrinsic_callable('Promise')): fail('UNSUPPORTED_FEATURE','JavaScript Promise species')
+            if self._js_value(species)[0] not in ('jsnull','jsundefined') and not self._js_same_value(species,self.js_intrinsic_callable('Promise')):
+                self._js_require_constructor(species)
+                fail('UNSUPPORTED_FEATURE','JavaScript Promise species')
         if method=='finally':
             on_finally=args[0] if args else undefined
             then=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('then')),receiver)
