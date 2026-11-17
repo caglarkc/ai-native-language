@@ -2947,7 +2947,7 @@ class Heap:
         except CoreError as error:
             # These failures are only emitted after the deterministic ISO
             # grammar matched; all unknown formats and host failures stay out.
-            if error.code=='UNSUPPORTED_FEATURE' and str(error) in ('Date ISO range','Date ISO offset','Date ISO TimeClip'):
+            if error.code=='UNSUPPORTED_FEATURE' and str(error) in ('Date ISO year','Date ISO range','Date ISO offset','Date ISO TimeClip'):
                 return Float64(0x7ff8000000000000)
             raise
     def js_date_parse_iso(self, value):
