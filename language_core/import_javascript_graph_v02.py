@@ -87,6 +87,26 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     def signed32(value):
         value &= 0xffffffff
         return value-0x100000000 if value&0x80000000 else value
+    def number_power(base,exponent):
+        # ECMAScript special cases precede the host floating-point power.
+        if math.isnan(exponent): return float('nan')
+        if exponent==0: return 1.0
+        if math.isnan(base): return float('nan')
+        magnitude=abs(base)
+        if math.isinf(exponent):
+            if magnitude==1: return float('nan')
+            return math.inf if (magnitude>1)==(exponent>0) else 0.0
+        odd=exponent.is_integer() and abs(exponent)%2==1
+        negative=math.copysign(1,base)<0 and odd
+        if math.isinf(base):
+            result=math.inf if exponent>0 else 0.0
+            return -result if negative else result
+        if base==0:
+            result=0.0 if exponent>0 else math.inf
+            return -result if negative else result
+        if base<0 and not exponent.is_integer(): return float('nan')
+        try: return math.pow(base,exponent)
+        except OverflowError: return -math.inf if negative else math.inf
     def static_string_bigint(value):
         # StringToBigInt whitespace and grammar, bounded by the P BigInt policy.
         text=value.strip('\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
@@ -188,6 +208,8 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     if (left<0)!=(right<0): quotient=-quotient
                     value=quotient if operator=='/' else left-quotient*right
                 return static_bigint(value)
+            if node['operator']=='**':
+                return number_power(static_number(left),static_number(right))
             if node['operator'] in ('&','|','^','<<','>>','>>>'):
                 operator=node['operator'];a=static_uint32(left);b=static_uint32(right)
                 if operator=='>>>':
