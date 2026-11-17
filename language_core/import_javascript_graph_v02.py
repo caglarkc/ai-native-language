@@ -339,8 +339,16 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 if repeated and init is None:
                     if exported: exports[path][name]=('global',key)
                     continue
-                if runtime_decl and repeated and init is not None:
-                    fail('UNSUPPORTED_FEATURE','JavaScript runtime var redeclaration')
+                if runtime_decl and repeated:
+                    binding=module_globals[path][name]
+                    if binding.get('kind')=='dynamic':
+                        binding.pop('objectOnly',None)
+                        for item in state:
+                            if item['name']==binding['name']: item.pop('constraint',None);break
+                    module_values[path].pop(name,None)
+                    module_steps[path].append({'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':copy.deepcopy(init)})
+                    if exported: exports[path][name]=('global',key)
+                    continue
                 if (runtime_decl and (init is not None or decl['kind']!='var') or
                     isinstance(init,dict) and init.get('type') in ('ObjectExpression','ArrayExpression')):
                     if not _collection or not manifest.get('runtimeInitialization',False) or repeated:
