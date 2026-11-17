@@ -177,6 +177,15 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if kind=='UnaryExpression' and node.get('operator')=='void':
             static_value(node['argument'],path,depth+1)
             return undefined_value
+        if kind=='UnaryExpression' and node.get('operator')=='typeof':
+            value=static_value(node['argument'],path,depth+1)
+            if value is undefined_value: return 'undefined'
+            if value is None: return 'object'
+            if type(value) is bool: return 'boolean'
+            if type(value) is StaticBigInt: return 'bigint'
+            if type(value) in (int,float): return 'number'
+            if type(value) is str: return 'string'
+            fail('UNSUPPORTED_FEATURE','JavaScript initializer typeof')
         if kind=='UnaryExpression' and node.get('operator')=='-' and node.get('argument',{}).get('type')=='Literal':
             value=node['argument'].get('value')
             if type(value) is int and 0<value<=1<<31 and number_profile=='i32': return -value
