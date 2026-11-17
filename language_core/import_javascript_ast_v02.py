@@ -1693,6 +1693,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     async_expansion=[0]
                     def async_loop_target(context,label):
                         while context is not None:
+                            if context.get('protected') is not None: break
                             if label is None or label in context['labels']: return context
                             context=context['parent']
                         fail('UNSUPPORTED_FEATURE','JavaScript async loop target')
@@ -2231,6 +2232,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             if nested_handler is not None and nested_handler.get('param') is not None and nested_handler['param'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','nested JavaScript generator catch binding')
                                             for block in [item.get('block',{})]+([nested_handler['body']] if nested_handler else [])+([nested_final] if nested_final else []): inspect_try_items(block.get('body',[]),in_loop,True)
                                             continue
+                                        if item.get('type')=='ForOfStatement':
+                                            if in_loop or nested: fail('UNSUPPORTED_FEATURE','nested protected JavaScript generator for-of')
+                                            inspect_generator([item],True,False);continue
                                         if item.get('type') in ('WhileStatement','ForStatement'):
                                             if in_loop: fail('UNSUPPORTED_FEATURE','nested JavaScript generator try loop')
                                             if item.get('type')=='ForStatement':
@@ -2301,21 +2305,27 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             args.append(binding[0])
                         region.append({'op':'jsGeneratorContinue','callee':context['check'] if again else context['exit'],'args':args});return region
                     def generator_guard_throw(scope_now,context,body):
-                        current=context
+                        current=context;protected=None
                         while current is not None:
                             key=current.get('iterator_key')
                             if key is not None: body=[{'op':'jsIteratorGuardThrow','iterator':scope_now[key][0],'body':body}]
+                            if current.get('protected') is not None: protected=current['protected']
                             current=current.get('parent')
+                        if protected is not None:
+                            caught=ident();body=[{'op':'jsTry','body':body,'catchId':caught,'catch':[{'op':'jsGeneratorContinue','callee':protected['throw'],'args':[scope_now[name][0] for name in protected['names']]+[caught]}],'finally':[]}]
                         return body
                     def generator_complete(scope_now,context,which,value):
                         if which=='throw': return generator_guard_throw(scope_now,context,[{'op':'jsThrow','value':value}])
-                        region=[];current=context
+                        region=[];current=context;protected=None
                         while current is not None:
                             key=current.get('iterator_key')
                             if key is not None:
                                 caught=ident();region.append({'op':'jsTry','body':[{'op':'jsIteratorClose','iterator':scope_now[key][0]}],'catchId':caught,'catch':generator_complete(scope_now,current.get('parent'),'throw',caught),'finally':[]})
+                            if current.get('protected') is not None: protected=current['protected']
                             current=current.get('parent')
-                        region.append({'op':'return','value':value});return region
+                        if protected is None: region.append({'op':'return','value':value})
+                        else: region.append({'op':'jsGeneratorContinue','callee':protected['return'],'args':[scope_now[name][0] for name in protected['names']]+[value]})
+                        return region
                     def generator_transfer_to(scope_now,mutable_now,current,target,again):
                         region=[]
                         while current is not target:
@@ -2497,8 +2507,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if phase_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript generator try expansion')
                                     if not items: return try_loop_transfer(sc,phase,loop_context,True) if loop_context is not None else finish(sc,0,None,[])
                                     item=items[0];item_kind=item['type'];expr=item.get('expression') if item_kind=='ExpressionStatement' else item.get('argument');region=[]
-                                    if item_kind=='TryStatement':
-                                        if loop_context is not None: fail('UNSUPPORTED_FEATURE','nested JavaScript generator try in loop')
+                                    if item_kind in ('TryStatement','ForOfStatement'):
+                                        if loop_context is not None or item_kind=='ForOfStatement' and outer_loop_context is not None: fail('UNSUPPORTED_FEATURE','nested JavaScript generator protected loop')
                                         region.extend(nested_try_bridge(item,items[1:],sc,phase));return region
                                     if item_kind in ('BreakStatement','ContinueStatement'):
                                         label=item.get('label');again=item_kind=='ContinueStatement'
@@ -2547,8 +2557,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         thrown=generator_complete(sc,outer_loop_context,'throw',saved) if nested_context is None else [{'op':'jsGeneratorContinue','callee':nested_context['throw'],'args':[sc[name][0] for name in nested_context['names']]+[saved]}]
                                         region.append({'op':'if','condition':is_return,'then':returned,'else':[{'op':'if','condition':is_throw,'then':thrown,'else':normal}]});return region
                                     item=items[0];item_kind=item['type'];expr=item.get('expression') if item_kind=='ExpressionStatement' else item.get('argument')
-                                    if item_kind=='TryStatement':
-                                        if loop_context is not None: fail('UNSUPPORTED_FEATURE','nested JavaScript generator try in loop')
+                                    if item_kind in ('TryStatement','ForOfStatement'):
+                                        if loop_context is not None or item_kind=='ForOfStatement' and outer_loop_context is not None: fail('UNSUPPORTED_FEATURE','nested JavaScript generator protected loop')
                                         region.extend(nested_try_bridge(item,items[1:],sc,'finally',code,saved));return region
                                     if item_kind in ('BreakStatement','ContinueStatement'):
                                         label=item.get('label');again=item_kind=='ContinueStatement'
@@ -2600,20 +2610,36 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if loop_context is None: fail('UNSUPPORTED_FEATURE','JavaScript generator loop transfer')
                                 label=statement.get('label');target_loop=generator_loop_target(loop_context,label.get('name') if label else None);region.extend(generator_transfer_to(active_scope,active_mutable,loop_context,target_loop,kind=='ContinueStatement'));return region
                             if kind=='ForOfStatement':
+                                boundary=loop_context
+                                if nested_context is not None:
+                                    if loop_context is not None or statement['_generatorForOf']['name'] in active_scope: fail('UNSUPPORTED_FEATURE','protected JavaScript generator for-of shadow')
+                                    body_search=[statement.get('body')]
+                                    while body_search:
+                                        part=body_search.pop()
+                                        if isinstance(part,list): body_search.extend(part);continue
+                                        if not isinstance(part,dict): continue
+                                        if part.get('type') in ('TryStatement','WhileStatement','ForStatement','LabeledStatement'): fail('UNSUPPORTED_FEATURE','nested protected JavaScript generator for-of body')
+                                        body_search.extend(part.values())
+                                    boundary={'protected':nested_context,'parent':None}
+                                protected_ancestor=boundary
+                                while protected_ancestor is not None:
+                                    protected=protected_ancestor.get('protected')
+                                    if protected is not None and statement['_generatorForOf']['name'] in protected['names']: fail('UNSUPPORTED_FEATURE','protected JavaScript generator for-of shadow')
+                                    protected_ancestor=protected_ancestor.get('parent')
                                 if statement['_generatorForOf']['tdz']:
-                                    region.extend(generator_guard_throw(active_scope,loop_context,[{'op':'throw','type':'javascript.ReferenceError'}]));return region
+                                    region.extend(generator_guard_throw(active_scope,boundary,[{'op':'throw','type':'javascript.ReferenceError'}]));return region
                                 name=statement['_generatorForOf']['name']
                                 for assigned_name in statement['_generatorForOf']['outer_assigned']:
                                     binding=active_scope.get(assigned_name)
                                     if binding is None or binding[1]!='cell:dynamic' or not active_mutable.get(assigned_name,False): fail('UNSUPPORTED_FEATURE','JavaScript generator for-of outer assignment binding')
                                 source=statement['right']
                                 if source.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(source))
-                                if loop_context is None: original,source_kind=expression(source,region,active_scope,depth+1);original=dynamic_value(original,source_kind,region)
-                                else: original=generator_for_of_operand(source,active_scope,region,loop_context)
+                                if boundary is None: original,source_kind=expression(source,region,active_scope,depth+1);original=dynamic_value(original,source_kind,region)
+                                else: original=generator_for_of_operand(source,active_scope,region,boundary)
                                 boxed,symbol,method,called,obj,iterator=(ident() for _ in range(6));acquire=[{'op':'jsToObject','id':boxed,'value':original},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed,'key':symbol,'receiver':original},{'op':'jsCall','id':called,'function':method,'receiver':original,'args':[]},{'op':'jsRequireObject','id':obj,'value':called},{'op':'jsIteratorFromObject','id':iterator,'object':obj}]
-                                if loop_context is None: region.extend(acquire)
+                                if boundary is None: region.extend(acquire)
                                 else:
-                                    length,zero,slot=(ident() for _ in range(3));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'jsiterator'},'length':length}]);acquire.append({'op':'arrayStore','array':slot,'index':zero,'value':iterator});region.extend(generator_guard_throw(active_scope,loop_context,acquire));iterator=ident();region.append({'op':'arrayLoad','id':iterator,'array':slot,'index':zero})
+                                    length,zero,slot=(ident() for _ in range(3));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'jsiterator'},'length':length}]);acquire.append({'op':'arrayStore','array':slot,'index':zero,'value':iterator});region.extend(generator_guard_throw(active_scope,boundary,acquire));iterator=ident();region.append({'op':'arrayLoad','id':iterator,'array':slot,'index':zero})
                                 shadow_key=None;outer_mutable=active_mutable.get(name)
                                 if name in active_scope: shadow_key='@generator-for-of-shadow:'+ident();active_scope[shadow_key]=active_scope.pop(name);active_mutable[shadow_key]=False;active_mutable.pop(name,None)
                                 iterator_key='@generator-for-of:'+ident();active_scope[iterator_key]=(iterator,'jsiterator');active_mutable[iterator_key]=False;entries=sorted(active_scope.items())
@@ -2628,12 +2654,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if shadow_key is not None:
                                     exit_scope[name]=exit_scope.pop(shadow_key);exit_mutable.pop(shadow_key,None)
                                     if outer_mutable is not None: exit_mutable[name]=outer_mutable
-                                exit_body=lower_generator_sequence(sequence[index+1:],exit_scope,exit_mutable,loop_context);definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
+                                exit_body=lower_generator_sequence(sequence[index+1:],exit_scope,exit_mutable,loop_context,nested_context);definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
                                 check_params,check_scope=for_of_params();current=check_scope[iterator_key][0];value,done,has_value=(ident() for _ in range(3));check_body=[]
-                                if loop_context is None: check_body.append({'op':'jsIteratorNext','id':value,'iterator':current})
+                                if boundary is None: check_body.append({'op':'jsIteratorNext','id':value,'iterator':current})
                                 else:
-                                    length,zero,slot=(ident() for _ in range(3));check_body.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':length}]);next_body=[{'op':'jsIteratorNext','id':value,'iterator':current},{'op':'arrayStore','array':slot,'index':zero,'value':value}];check_body.extend(generator_guard_throw(check_scope,loop_context,next_body));value=ident();check_body.append({'op':'arrayLoad','id':value,'array':slot,'index':zero})
-                                check_body.extend([{'op':'jsIteratorDone','id':done,'iterator':current},{'op':'not','id':has_value,'value':done}]);context={'names':names,'kinds':kinds,'check':check_id,'exit':exit_id,'update':None,'labels':statement.get('_generatorLabels',[]),'parent':loop_context,'lexical':None,'iterator_key':iterator_key,'for_of_name':name};body_node=statement['body'];body_items=body_node.get('body',[]) if body_node.get('type')=='BlockStatement' else [body_node];yes_scope=dict(check_scope);yes_mutable=dict(active_mutable);old_mutable=mutable.get(name);assigned=statement['_generatorForOf']['assigned'];yes_mutable[name]=assigned;mutable[name]=assigned
+                                    length,zero,slot=(ident() for _ in range(3));check_body.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':length}]);next_body=[{'op':'jsIteratorNext','id':value,'iterator':current},{'op':'arrayStore','array':slot,'index':zero,'value':value}];check_body.extend(generator_guard_throw(check_scope,boundary,next_body));value=ident();check_body.append({'op':'arrayLoad','id':value,'array':slot,'index':zero})
+                                check_body.extend([{'op':'jsIteratorDone','id':done,'iterator':current},{'op':'not','id':has_value,'value':done}]);context={'names':names,'kinds':kinds,'check':check_id,'exit':exit_id,'update':None,'labels':statement.get('_generatorLabels',[]),'parent':boundary,'lexical':None,'iterator_key':iterator_key,'for_of_name':name};body_node=statement['body'];body_items=body_node.get('body',[]) if body_node.get('type')=='BlockStatement' else [body_node];yes_scope=dict(check_scope);yes_mutable=dict(active_mutable);old_mutable=mutable.get(name);assigned=statement['_generatorForOf']['assigned'];yes_mutable[name]=assigned;mutable[name]=assigned
                                 prefix=[]
                                 if assigned:
                                     length,zero,cell=(ident() for _ in range(3));prefix.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);yes_scope[name]=(cell,'cell:dynamic')
