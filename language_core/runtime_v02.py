@@ -302,7 +302,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 fn=functions[op['callee']];expected=[resolve(scope,x) for x in op['args']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript generator continuation signature')
 
-            elif kind=='jsGeneratorYield':
+            elif kind in ('jsGeneratorYield','jsGeneratorYieldStar'):
                 record(op,('op','value','callee','captures'))
                 if depth!=1+yield_region_depth[0] or expected_return!=Type('dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript yield control context')
                 if resolve(scope,op['value'])!=Type('dynamic') or not isinstance(op['callee'],str) or op['callee'] not in functions or not isinstance(op['captures'],list) or len(op['captures'])>64: fail('INVALID_PROGRAM','JavaScript yield operands')
@@ -858,7 +858,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         while pending:
             item=pending.pop()
             if isinstance(item,dict):
-                if item.get('op') in ('jsGeneratorYield','jsGeneratorContinue'): return True
+                if item.get('op') in ('jsGeneratorYield','jsGeneratorYieldStar','jsGeneratorContinue'): return True
                 pending.extend(item.values())
             elif isinstance(item,list): pending.extend(item)
         return False
@@ -871,14 +871,14 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 for key,value in item.items():
                     if isinstance(value,str) and value in yield_functions:
                         if key=='id' and item.get('op')=='function': continue
-                        if key=='callee' and item.get('op') in ('jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorBodyNew','jsGeneratorYield','jsGeneratorContinue'): continue
+                        if key=='callee' and item.get('op') in ('jsGeneratorFunctionNew','jsGeneratorFunctionNewVariadic','jsGeneratorBodyNew','jsGeneratorYield','jsGeneratorYieldStar','jsGeneratorContinue'): continue
                         fail('UNSUPPORTED_FEATURE','JavaScript yield function alias')
                     pending.append(value)
             elif isinstance(item,list): pending.extend(item)
             elif isinstance(item,str) and item in yield_functions: fail('UNSUPPORTED_FEATURE','JavaScript yield function alias')
     def terminates(region):
         for op in region:
-            if op.get('op') in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait','jsAsyncContinue','jsGeneratorYield','jsGeneratorContinue','cfgJump'): return True
+            if op.get('op') in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait','jsAsyncContinue','jsGeneratorYield','jsGeneratorYieldStar','jsGeneratorContinue','cfgJump'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
             if op.get('op') in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and terminates(op['body']): return True
             if op.get('op')=='jsTry' and (terminates(op['finally']) or terminates(op['body']) and terminates(op['catch'])): return True
@@ -1222,7 +1222,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     callback=shared_callback(op['callee']) if _shared_state is not None else make_generator_continue_callback(fn)
                     heap.js_generator_continue(callback,tuple(scope[x] for x in op['args']))
 
-                elif kind=='jsGeneratorYield':
+                elif kind in ('jsGeneratorYield','jsGeneratorYieldStar'):
                     fn=functions[op['callee']]
                     def make_generator_callback(fn):
                         def callback(*args):
@@ -1235,7 +1235,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                             return outcome.value
                         return callback
                     callback=shared_callback(op['callee']) if _shared_state is not None else make_generator_callback(fn)
-                    heap.js_generator_yield(scope[op['value']],callback,tuple(scope[x] for x in op['captures']))
+                    (heap.js_generator_yield_star if kind=='jsGeneratorYieldStar' else heap.js_generator_yield)(scope[op['value']],callback,tuple(scope[x] for x in op['captures']))
                 elif kind=='jsAsyncContinue':
                     fn=functions[op['callee']]
                     def make_continue_callback(fn,call_depth):

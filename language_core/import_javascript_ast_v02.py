@@ -2113,7 +2113,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         for statement in statements:
                             kind=statement.get('type');candidate,target=generator_yield_form(statement)
                             if candidate is not None:
-                                if candidate.get('delegate'): fail('UNSUPPORTED_FEATURE','JavaScript generator yield delegation')
                                 if in_branch and target is not None and target[0]=='declaration': fail('UNSUPPORTED_FEATURE','JavaScript generator branch declaration')
                                 accepted_yields.add(id(candidate))
                             elif kind=='IfStatement':
@@ -2296,7 +2295,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         else: source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target[1],'right':{'type':'Identifier','name':temp}}}
                                         continued.extend(statements([source],next_scope,next_mutable,depth+1));next_scope.pop(temp,None);next_mutable.pop(temp,None)
                                     continued.extend(lower_generator_sequence(sequence[index+1:],next_scope,next_mutable,loop_context))
-                                definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});region.append({'op':'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
+                                definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});region.append({'op':'jsGeneratorYieldStar' if candidate.get('delegate') else 'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
                             if kind=='VariableDeclaration' and len(statement.get('declarations',[]))==1 and statement['declarations'][0].get('id',{}).get('name') in generator_loop_names and statement['declarations'][0].get('init') is not None:
                                 source=copy.deepcopy(statement);init=source['declarations'][0]['init'];initial,initial_kind=expression(init,region,active_scope,depth+1)
                                 if initial_kind=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':initial});initial,initial_kind=converted,'f64'

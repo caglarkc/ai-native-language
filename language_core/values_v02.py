@@ -27,6 +27,10 @@ class JSGeneratorTransfer(Exception):
     def __init__(self,callback,args):
         self.callback=callback;self.args=args
 
+class JSGeneratorDelegation(Exception):
+    def __init__(self,iterator,next_method,callback,captures):
+        self.iterator=iterator;self.next_method=next_method;self.callback=callback;self.captures=captures
+
 class JSGeneratorSuspension(Exception):
     def __init__(self,value,callback,captures):
         self.value=value;self.callback=callback;self.captures=captures
@@ -924,6 +928,40 @@ class Heap:
         self._js_value(value)
         raise JSGeneratorSuspension(value,callback,captures)
 
+    def js_generator_yield_star(self,iterable,callback,captures):
+        if not self._js_generator_frames or self._js_active_function!=self._js_generator_frames[-1]: fail('UNSUPPORTED_FEATURE','JavaScript yield delegation outside active generator')
+        if self._js_value(iterable)[0] in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+        iterator_method=self.js_object_get_property_receiver(self.js_property_base(iterable),self.js_symbol_iterator(),iterable)
+        iterator=self.js_call(iterator_method,iterable,[])
+        if self._js_value(iterator)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+        next_method=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string('next')),iterator)
+        raise JSGeneratorDelegation(iterator,next_method,callback,captures)
+
+    def js_generator_delegate_step(self,delegate,method,value):
+        iterator=delegate.iterator;undefined=DynamicValue(Type('jsundefined'),None)
+        def get_method(name):
+            result=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string(name)),iterator)
+            kind,_=self._js_value(result)
+            if kind in ('jsnull','jsundefined'): return None
+            if kind!='jsfunction': raise VMThrow('javascript.TypeError')
+            return result
+        if method=='next': target=delegate.next_method
+        else:
+            target=get_method(method)
+            if target is None:
+                if method=='return': return ('continue',value,1)
+                close=get_method('return')
+                if close is not None:
+                    closed=self.js_call(close,iterator,[])
+                    if self._js_value(closed)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                raise VMThrow('javascript.TypeError')
+        result=self.js_call(target,iterator,[value])
+        if self._js_value(result)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+        done=self.js_object_get_property_receiver(self.js_property_base(result),DynamicValue(Type('text'),Text.from_string('done')),result)
+        if not self.js_truthy(done): return ('yield',result)
+        final=self.js_object_get_property_receiver(self.js_property_base(result),DynamicValue(Type('text'),Text.from_string('value')),result)
+        return ('continue',final,1 if method=='return' else 0)
+
     def js_generator_continue(self,callback,args):
         if not self._js_generator_frames or self._js_active_function!=self._js_generator_frames[-1]: fail('UNSUPPORTED_FEATURE','JavaScript generator continuation outside active frame')
         raise JSGeneratorTransfer(callback,args)
@@ -939,18 +977,35 @@ class Heap:
             self.js_object_define_data(ref,Text.from_string('done'),DynamicValue(Type('bool'),done))
             return DynamicValue(Type('jsobject'),ref)
         if state=='executing': raise VMThrow('javascript.TypeError')
-        if state=='completed' or state=='suspendedStart' and method!='next':
-            frame['state']='completed'
+        if state=='completed':
             if method=='throw': raise VMThrow(value)
             return result(value if method=='return' else undefined,True)
+        if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript generator frame')
+        if state=='suspendedStart' and method!='next':
+            frame['state']='completed'
+            if method=='throw': raise VMThrow(value)
+            return result(value,True)
         frame['state']='executing';previous=self._js_active_function;self._js_active_function=frame['active'];self._js_generator_frames.append(frame['active'])
         try:
+            delegate=frame.get('delegate') if state=='suspendedYield' else None
             callback=(lambda:frame['callback'](*frame['args'])) if state=='suspendedStart' else (lambda:frame['callback'](value,{'next':0,'return':1,'throw':2}[method],*frame['captures']))
             while True:
                 try:
+                    if delegate is not None:
+                        current=delegate;delegate=None;frame.pop('delegate',None)
+                        try: step=self.js_generator_delegate_step(current,method,value)
+                        except VMThrow as error:
+                            reason=self.js_promise_throw_value(error)
+                            callback=lambda current=current,reason=reason:current.callback(reason,2,*current.captures)
+                            continue
+                        if step[0]=='yield': frame['state']='suspendedYield';frame['delegate']=current;return step[1]
+                        callback=lambda current=current,step=step:current.callback(step[1],step[2],*current.captures)
+                        continue
                     output=callback();self._check(Type('dynamic'),output);frame['state']='completed';return result(output,True)
                 except JSGeneratorTransfer as transfer:
                     callback=lambda transfer=transfer:transfer.callback(*transfer.args)
+                except JSGeneratorDelegation as delegation:
+                    delegate=delegation;method='next';value=undefined
                 except JSGeneratorSuspension as suspension:
                     frame['state']='suspendedYield';frame['callback']=suspension.callback;frame['captures']=suspension.captures
                     return result(suspension.value,False)
