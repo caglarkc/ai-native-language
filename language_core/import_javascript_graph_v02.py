@@ -308,7 +308,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             if op=='<=': return left<=right
             return left>=right
         fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
-    def add_decl(path,decl,exported):
+    def add_decl(path,decl,exported,*,runtime_decl=False):
         kind=decl.get('type')
         if kind=='FunctionDeclaration':
             if decl.get('async') or decl.get('generator') or not isinstance(decl.get('id'),dict): fail('UNSUPPORTED_FEATURE','JavaScript function form')
@@ -339,9 +339,12 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 if repeated and init is None:
                     if exported: exports[path][name]=('global',key)
                     continue
-                if isinstance(init,dict) and init.get('type') in ('ObjectExpression','ArrayExpression'):
+                if runtime_decl and repeated and init is not None:
+                    fail('UNSUPPORTED_FEATURE','JavaScript runtime var redeclaration')
+                if (runtime_decl and (init is not None or decl['kind']!='var') or
+                    isinstance(init,dict) and init.get('type') in ('ObjectExpression','ArrayExpression')):
                     if not _collection or not manifest.get('runtimeInitialization',False) or repeated or len(decl['declarations'])!=1:
-                        fail('UNSUPPORTED_FEATURE','JavaScript object module initializer')
+                        fail('UNSUPPORTED_FEATURE','JavaScript runtime module initializer')
                     alias='__p_value_init_'+hashlib.sha256((path+'\0'+name).encode('utf-8')).hexdigest()
                     if alias.encode('utf-8') in sources[path] or alias in module_globals[path]: fail('CONFLICT','JavaScript initializer alias')
                     binding={'name':path+'::'+name,'kind':'dynamic','mutable':decl['kind'] in ('let','var')}
@@ -353,7 +356,8 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     module_globals[path][alias]=init_binding;global_vars[(path,alias)]=init_binding
                     module_values[path].pop(name,None)
                     state.append({'name':binding['name'],'type':{'kind':'dynamic'},'initial':{'kind':'jsundefined'}})
-                    module_steps[path].append({'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':alias},'right':copy.deepcopy(init)})
+                    rhs=copy.deepcopy(init) if init is not None else {'type':'UnaryExpression','operator':'void','prefix':True,'argument':{'type':'Literal','value':0,'raw':'0'}}
+                    module_steps[path].append({'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':alias},'right':rhs})
                     if decl['kind']=='var': declared_vars.add(key)
                     if exported: exports[path][name]=('global',key)
                     continue
@@ -423,7 +427,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 supported_step(decl);module_steps[path].append(copy.deepcopy(decl));after_runtime=True;continue
             if after_runtime:
                 declaration=decl.get('declaration') if k in ('ExportNamedDeclaration','ExportDefaultDeclaration') else decl
-                allowed=k in ('ImportDeclaration','ExportAllDeclaration') or k=='ExportNamedDeclaration' and declaration is None or isinstance(declaration,dict) and declaration.get('type') in ('FunctionDeclaration','ClassDeclaration')
+                allowed=k in ('ImportDeclaration','ExportAllDeclaration') or k=='ExportNamedDeclaration' and declaration is None or isinstance(declaration,dict) and (declaration.get('type') in ('FunctionDeclaration','ClassDeclaration') or _collection and manifest.get('runtimeInitialization',False) and declaration.get('type')=='VariableDeclaration')
                 if not allowed: fail('UNSUPPORTED_FEATURE','JavaScript statement after runtime initializer')
             if k in ('ImportDeclaration','ExportAllDeclaration'): continue
             if k=='ExportDefaultDeclaration':
@@ -459,11 +463,11 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             if k=='ExportNamedDeclaration':
                 if decl.get('source') is None and decl.get('declaration') is not None:
                     previous_steps=len(module_steps[path])
-                    add_decl(path,decl['declaration'],True)
+                    add_decl(path,decl['declaration'],True,runtime_decl=after_runtime)
                     if len(module_steps[path])!=previous_steps: after_runtime=True
             else:
                 previous_steps=len(module_steps[path])
-                add_decl(path,decl,False)
+                add_decl(path,decl,False,runtime_decl=after_runtime)
                 if len(module_steps[path])!=previous_steps: after_runtime=True
         for decl in trees[path]['body']:
             if decl.get('type')=='ExportNamedDeclaration' and decl.get('declaration') is None and decl.get('source') is None:
