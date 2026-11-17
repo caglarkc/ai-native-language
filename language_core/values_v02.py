@@ -5347,12 +5347,16 @@ class Heap:
         if 'next' in it or 'next_value' in it:
             if it['done']: return DynamicValue(Type('jsundefined'),None)
             if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired user iterator frame')
-            result=self.js_call(it['next_value'],DynamicValue(Type('jsobject'),it['receiver']),[]) if 'next_value' in it else it['next'].invoke(it['receiver']);kind,obj=self._js_value(result)
-            if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
-            base=self.js_property_base(result)
-            done=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('done')),result)
-            if self.js_truthy(done): it['done']=True;return DynamicValue(Type('jsundefined'),None)
-            return self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('value')),result)
+            try:
+                result=self.js_call(it['next_value'],DynamicValue(Type('jsobject'),it['receiver']),[]) if 'next_value' in it else it['next'].invoke(it['receiver']);kind,obj=self._js_value(result)
+                if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                base=self.js_property_base(result)
+                done=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('done')),result)
+                if self.js_truthy(done): it['done']=True;return DynamicValue(Type('jsundefined'),None)
+                return self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('value')),result)
+            except VMThrow:
+                it['done']=True
+                raise
         if it['done'] or it['index']>=len(it['keys']): it['done']=True;return DynamicValue(Type('jsundefined'),None)
         key=it['keys'][it['index']];it['index']+=1;return key if it.get('symbol_keys') else DynamicValue(Type('text',nullable=False),Text(key))
     def js_iterator_done(self,ref):
