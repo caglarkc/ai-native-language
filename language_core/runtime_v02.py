@@ -411,6 +411,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript Number operand')
                 new_id(op['id']);scope[op['id']]=Type('f64')
+            elif kind=='jsExponentiate':
+                record(op,('op','id','left','right'))
+                if resolve(scope,op['left'])!=Type('dynamic') or resolve(scope,op['right'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript exponent operands')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind in ('jsToNumber','jsToNumeric','jsToPrimitive','jsPrimitiveToString'):
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript numeric coercion operand')
@@ -1105,6 +1109,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsNumberToF64': scope[op['id']]=heap.js_number_to_f64(scope[op['value']])
                 elif kind=='jsToNumber': scope[op['id']]=heap.js_to_number(scope[op['value']])
                 elif kind=='jsToNumeric': scope[op['id']]=heap.js_to_numeric(scope[op['value']])
+                elif kind=='jsExponentiate': scope[op['id']]=heap.js_exponentiate(scope[op['left']],scope[op['right']])
                 elif kind=='jsToPrimitive': scope[op['id']]=heap.js_to_primitive(scope[op['value']])
                 elif kind=='jsToPrimitiveHint': scope[op['id']]=heap.js_to_primitive(scope[op['value']],op['hint'])
                 elif kind=='jsOrdinaryToPrimitive': scope[op['id']]=heap.js_ordinary_to_primitive(scope[op['value']],op['hint'])

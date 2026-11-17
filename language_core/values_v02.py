@@ -3615,6 +3615,43 @@ class Heap:
         number=float(self._js_array_length_number(value))
         return DynamicValue(Type('f64'),Float64(0x7ff8000000000000) if math.isnan(number) else Float64.from_float(number))
 
+    def js_exponentiate(self,left,right):
+        # Both coercions happen before checking for mixed numeric types.
+        left=self.js_to_numeric(left);right=self.js_to_numeric(right)
+        if left.type.kind!=right.type.kind: raise VMThrow('javascript.TypeError')
+        if left.type.kind=='bigint':
+            base=left.value;exponent=right.value
+            if exponent<0: raise VMThrow('javascript.RangeError')
+            if exponent==0: result=1
+            elif base in (0,1): result=base
+            elif base==-1: result=-1 if exponent&1 else 1
+            else:
+                # A lower bound avoids allocating a result over the digit limit.
+                if (abs(base).bit_length()-1)*exponent>self._js_bigint_limit*3322//1000+1: fail('RESOURCE_LIMIT','bigint limit')
+                result=pow(base,exponent)
+            return DynamicValue(Type('bigint'),bounded_bigint(result,self._js_bigint_limit))
+        base=left.value.to_float();exponent=right.value.to_float()
+        if math.isnan(exponent): result=float('nan')
+        elif exponent==0: result=1.0
+        elif math.isnan(base): result=float('nan')
+        elif math.isinf(exponent):
+            magnitude=abs(base)
+            result=float('nan') if magnitude==1 else math.inf if (magnitude>1)==(exponent>0) else 0.0
+        elif math.isinf(base) or base==0:
+            negative=math.copysign(1.0,base)<0 and exponent.is_integer() and abs(exponent)%2==1
+            result=(math.inf if exponent>0 else 0.0) if math.isinf(base) else (0.0 if exponent>0 else math.inf)
+            if negative: result=-result
+        elif base<0 and not exponent.is_integer(): result=float('nan')
+        elif exponent==1: result=base
+        elif exponent==2: result=base*base
+        elif base in (-1.0,1.0) and exponent.is_integer(): result=-1.0 if base<0 and abs(exponent)%2==1 else 1.0
+        elif base.is_integer() and exponent.is_integer() and 0<=exponent<=53 and abs(base)<=2**53:
+            integer=pow(int(base),int(exponent))
+            if abs(integer)>2**53: fail('UNSUPPORTED_FEATURE','JavaScript exponentiation rounding')
+            result=float(integer)
+        else: fail('UNSUPPORTED_FEATURE','JavaScript exponentiation rounding')
+        return DynamicValue(Type('f64'),Float64.from_float(result))
+
     def js_array_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable,*,soft=False):
         """Apply the bounded data-descriptor part of ArrayDefineOwnProperty."""
         obj=self._js_object(ref)

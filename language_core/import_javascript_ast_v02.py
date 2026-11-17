@@ -2280,7 +2280,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             if kind in ('AwaitExpression','YieldExpression'):
                                                 if not safe_update_value(node.get('argument'),level+1): return False
                                                 node['_lexicalSuspendedOperand']=True;node['_lexicalRecursiveSuspension']=True;return True
-                                            if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%','===','!==','<','<=','>','>='):
+                                            if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%','**','===','!==','<','<=','>','>='):
                                                 children=(node.get('left'),node.get('right'))
                                             elif kind=='LogicalExpression' and node.get('operator') in ('&&','||','??'):
                                                 children=(node.get('left'),node.get('right'))
@@ -2293,7 +2293,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 if node.get('callee',{}).get('type')=='Super' or len(node.get('arguments',[]))>64: return False
                                                 children=(node.get('callee'),*(arg.get('argument') if arg.get('type')=='SpreadElement' else arg for arg in node.get('arguments',[])))
                                             elif kind in ('AssignmentExpression','UpdateExpression'):
-                                                if kind=='AssignmentExpression' and node.get('operator') not in ('=','+=','-=','*=','/=','%=','<<=','>>=','>>>=','&=','|=','^=','&&=','||=','??=') or kind=='UpdateExpression' and node.get('operator') not in ('++','--'): return False
+                                                if kind=='AssignmentExpression' and node.get('operator') not in ('=','+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^=','&&=','||=','??=') or kind=='UpdateExpression' and node.get('operator') not in ('++','--'): return False
                                                 target=node.get('left') if kind=='AssignmentExpression' else node.get('argument');target_kind=target.get('type') if isinstance(target,dict) else None
                                                 if target_kind=='Identifier': children=(node.get('right'),) if kind=='AssignmentExpression' else ()
                                                 elif target_kind=='MemberExpression' and not target.get('optional') and target.get('object',{}).get('type')!='Super' and target.get('property',{}).get('type')!='PrivateIdentifier':
@@ -2359,7 +2359,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     if isinstance(part,dict) and part.get('type') in ('YieldExpression','AwaitExpression'):
                                                         arg=part.get('argument');is_yield=part['type']=='YieldExpression'
                                                         if is_yield: yield_count[0]+=1
-                                                        if is_yield and isinstance(arg,dict) and arg.get('type')=='BinaryExpression' and numeric_coercion=='extended' and arg.get('operator') in ('+','-','*','/','%','===','!==','<','<=','>','>='):
+                                                        if is_yield and isinstance(arg,dict) and arg.get('type')=='BinaryExpression' and numeric_coercion=='extended' and arg.get('operator') in ('+','-','*','/','%','**','===','!==','<','<=','>','>='):
                                                             left,right=arg.get('left'),arg.get('right');await_part=left if isinstance(left,dict) and left.get('type')=='AwaitExpression' else right if isinstance(right,dict) and right.get('type')=='AwaitExpression' else None;other=right if await_part is left else left
                                                             if await_part is not None and isinstance(other,dict) and other.get('type')=='Literal' and type(other.get('value')) in (int,float,str,bool) and safe_dynamic(await_part.get('argument')) and (not assigned or catch_assignment): await_part['_lexicalAwaitOperand']=True;continue
                                                         if is_yield and isinstance(arg,dict) and arg.get('type')=='AwaitExpression':
@@ -4869,6 +4869,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,'bigint'
                 if operator=='+' and lt==rt=='text':
                     out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
+                if numeric_coercion=='extended' and operator=='**':
+                    number_only=lt in ('i32','f64') and rt in ('i32','f64');left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region);out=ident();region.append({'op':'jsExponentiate','id':out,'left':left,'right':right})
+                    if number_only:
+                        number=ident();region.append({'op':'jsNumberToF64','id':number,'value':out});return number,'f64'
+                    return out,'dynamic'
                 if numeric_coercion=='extended' and operator=='+' and (lt in ('dynamic','text','jsobject','symbol') or rt in ('dynamic','text','jsobject','symbol')):
                     left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region)
                     return dynamic_addition(left,right,region),'dynamic'
