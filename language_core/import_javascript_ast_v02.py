@@ -24,8 +24,9 @@ from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, repl
 
 
 
-def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed",date_profile="closed",standalone_realm=False):
+def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed",date_profile="closed",standalone_realm=False,standalone_clock=False):
     if type(standalone_realm) is not bool: fail('INVALID_FORMAT','JavaScript standalone realm option')
+    if type(standalone_clock) is not bool or standalone_clock and not standalone_realm: fail('INVALID_FORMAT','JavaScript standalone clock option')
     if standalone_realm and (global_bindings is not None or _tree is not None or _identity_seed is not None): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm requires standalone source')
     if standalone_realm:
         if date_profile not in ('closed','dynamic-realm'): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm Date profile')
@@ -145,7 +146,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if not isinstance(part,dict): continue
                 if part.get('type')=='Identifier' and part.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript standalone realm observable function shadow')
                 if part.get('type')=='Identifier' and part.get('name') in function_shadows:
-                    declaration=isinstance(parent,dict) and parent.get('type')=='FunctionDeclaration' and key=='id'
+                    declaration=isinstance(parent,dict) and any(parent is function for function in nodes) and key=='id'
                     direct_call=isinstance(parent,dict) and parent.get('type')=='CallExpression' and key=='callee' and not parent.get('optional')
                     if not (declaration or direct_call): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function shadow reference')
                 pending.extend((value,part,field) for field,value in part.items())
@@ -153,9 +154,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         allowed_var_shadows=set()
         for function_node in nodes:
             params={param.get('name') for param in function_node.get('params',[]) if param.get('type')=='Identifier'}
-            for item in function_node.get('body',{}).get('body',[]):
+            pending_statements=list(function_node.get('body',{}).get('body',[]))
+            while pending_statements:
+                item=pending_statements.pop()
+                if item.get('type')=='BlockStatement': pending_statements.extend(item.get('body',[]))
+                elif item.get('type')=='IfStatement': pending_statements.extend(arm for arm in (item.get('consequent'),item.get('alternate')) if arm is not None)
                 declarations=item.get('declarations',[]) if item.get('type')=='VariableDeclaration' and item.get('kind')=='var' else []
-                if declarations and all(decl.get('id',{}).get('type')=='Identifier' and decl['id'].get('name') in global_bindings and decl['id'].get('name') not in params for decl in declarations): allowed_var_shadows.add(id(item))
+                if declarations and any(decl.get('id',{}).get('name') in global_bindings for decl in declarations) and all(decl.get('id',{}).get('type')=='Identifier' and decl['id'].get('name') not in params and decl['id'].get('name') not in fn_names for decl in declarations): allowed_var_shadows.add(id(item))
         pending=[nodes]
         while pending:
             part=pending.pop()
@@ -3076,13 +3081,21 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':descriptor(t)})
         top=fn['body']['body'];fn_strict=tree.get('sourceType')=='module' or bool(top and top[0].get('directive')=='use strict');top=top[1:] if top and top[0].get('directive')=='use strict' else top
         if standalone_realm:
-            var_names=[];rewritten=[]
-            for statement in top:
-                if id(statement) not in allowed_var_shadows: rewritten.append(statement);continue
-                for declaration in statement['declarations']:
-                    name=declaration['id']['name']
-                    if name not in var_names: var_names.append(name)
-                    if declaration.get('init') is not None: rewritten.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':declaration['id'],'right':declaration['init']}})
+            var_names=[]
+            def rewrite_var_shadow(statement):
+                if id(statement) in allowed_var_shadows:
+                    assignments=[]
+                    for declaration in statement['declarations']:
+                        name=declaration['id']['name']
+                        if name not in var_names: var_names.append(name)
+                        if declaration.get('init') is not None: assignments.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':declaration['id'],'right':declaration['init']}})
+                    return assignments
+                if statement.get('type')=='BlockStatement': return [dict(statement,body=[child for item in statement['body'] for child in rewrite_var_shadow(item)])]
+                if statement.get('type')=='IfStatement':
+                    def arm(value): return {'type':'BlockStatement','body':[child for item in (value['body'] if value.get('type')=='BlockStatement' else [value]) for child in rewrite_var_shadow(item)]}
+                    return [dict(statement,consequent=arm(statement['consequent']),alternate=arm(statement['alternate']) if statement.get('alternate') is not None else None)]
+                return [statement]
+            rewritten=[child for statement in top for child in rewrite_var_shadow(statement)]
             top=[{'type':'VariableDeclaration','kind':'let','declarations':[{'type':'VariableDeclarator','id':{'type':'Identifier','name':name},'init':None}]} for name in var_names]+rewritten
         allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
         # JavaScript functions that reach the end return undefined. Keep an
@@ -4072,5 +4085,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
     entry_id,entry_kinds,entry_return=signatures[entry_name]
     input_nodes=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_kinds];out=ident()
+    clock_setup=[]
+    if standalone_clock:
+        clock_function,clock_value=(ident() for _ in range(2));definitions.append({'op':'function','id':clock_function,'params':[],'returns':{'kind':'i64'},'body':[{'op':'effectCall','id':clock_value,'symbol':'clock.nowMillis','args':[],'params':[],'type':{'kind':'i64'}},{'op':'return','value':clock_value}]});clock_setup=[{'op':'jsStandaloneClockBind','callee':clock_function}]
     input_checks=[{'op':'jsTruthy','id':ident(),'value':item['id']} for item in input_nodes if item['type']['kind']=='dynamic']
-    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+([{'op':'jsStandaloneRealm','id':ident()}] if standalone_realm else [])+([{'op':'jsDateEnableSetters','id':ident()}] if date_profile=='realm-utc' else [])+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})
+    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+([{'op':'jsStandaloneRealm','id':ident()}] if standalone_realm else [])+clock_setup+([{'op':'jsDateEnableSetters','id':ident()}] if date_profile=='realm-utc' else [])+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})

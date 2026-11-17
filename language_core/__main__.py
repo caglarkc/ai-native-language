@@ -74,7 +74,7 @@ def main(argv=None):
     p2=sub.add_parser('import-python-v02'); p2.add_argument('source'); p2.add_argument('--output',required=True)
     j2=sub.add_parser('import-java-v02'); j2.add_argument('source'); j2.add_argument('--java'); j2.add_argument('--entry'); j2.add_argument('--output',required=True)
     jgraph=sub.add_parser('import-java-graph-v02'); jgraph.add_argument('manifest'); jgraph.add_argument('entries'); jgraph.add_argument('--root',required=True); jgraph.add_argument('--jar',action='append',default=[]); jgraph.add_argument('--java'); jgraph.add_argument('--output',required=True)
-    js_single=sub.add_parser('import-javascript-v02'); js_single.add_argument('source'); js_single.add_argument('signature'); js_single.add_argument('--entry'); js_single.add_argument('--numeric-coercion',choices=('closed','extended'),default='closed'); js_single.add_argument('--date-profile',choices=('closed','locked-utc','locked-utc-clock','realm-utc'),default='closed'); js_single.add_argument('--standalone-realm',action='store_true'); js_single.add_argument('--output',required=True)
+    js_single=sub.add_parser('import-javascript-v02'); js_single.add_argument('source'); js_single.add_argument('signature'); js_single.add_argument('--entry'); js_single.add_argument('--numeric-coercion',choices=('closed','extended'),default='closed'); js_single.add_argument('--date-profile',choices=('closed','locked-utc','locked-utc-clock','realm-utc'),default='closed'); js_single.add_argument('--standalone-realm',action='store_true'); js_single.add_argument('--standalone-clock',action='store_true'); js_single.add_argument('--output',required=True)
     js_graph=sub.add_parser('import-javascript-graph-v02'); js_graph.add_argument('manifest'); js_graph.add_argument('--root',required=True); js_graph.add_argument('--output',required=True)
     js_collection=sub.add_parser('import-javascript-graph-collection-v02'); js_collection.add_argument('manifest'); js_collection.add_argument('entries'); js_collection.add_argument('--root',required=True); js_collection.add_argument('--output',required=True)
     js_verify=sub.add_parser('verify-javascript-sources-v02'); js_verify.add_argument('collection'); js_verify.add_argument('--module',required=True); js_verify.add_argument('--entry',required=True); js_verify.add_argument('--root',required=True); js_verify.add_argument('--output',required=True)
@@ -87,7 +87,7 @@ def main(argv=None):
     review=sub.add_parser('review-javascript-edit-v02'); review.add_argument('program'); review.add_argument('edits'); review.add_argument('--request',required=True); review.add_argument('--transaction-id',required=True); review.add_argument('--output',required=True)
     accept=sub.add_parser('accept-javascript-review-v02'); accept.add_argument('program'); accept.add_argument('review'); accept.add_argument('--output',required=True)
     entry_emit=sub.add_parser('emit-entry-v02'); entry_emit.add_argument('collection'); entry_emit.add_argument('--module',required=True); entry_emit.add_argument('--entry',required=True); entry_emit.add_argument('--target',required=True); entry_emit.add_argument('--output',required=True)
-    jse2=sub.add_parser('emit-javascript-v02'); jse2.add_argument('program'); jse2.add_argument('--output',required=True)
+    jse2=sub.add_parser('emit-javascript-v02'); jse2.add_argument('program'); jse2.add_argument('--effect-manifest'); jse2.add_argument('--output',required=True)
     tse2=sub.add_parser('emit-typescript-v02'); tse2.add_argument('program'); tse2.add_argument('--output',required=True)
     spe2=sub.add_parser('emit-python-str-v02'); spe2.add_argument('program'); spe2.add_argument('--output',required=True)
     e2=sub.add_parser('emit-python-v02'); e2.add_argument('program'); e2.add_argument('--output',required=True)
@@ -116,7 +116,7 @@ def main(argv=None):
                 from .import_javascript_ast_v02 import import_javascript
                 try: source=read_bounded(args.source).decode('utf-8')
                 except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
-                result=canonical(import_javascript(source,signature=parse(read_bounded(args.signature)),entry_name=args.entry,numeric_coercion=args.numeric_coercion,date_profile=args.date_profile,standalone_realm=args.standalone_realm))
+                result=canonical(import_javascript(source,signature=parse(read_bounded(args.signature)),entry_name=args.entry,numeric_coercion=args.numeric_coercion,date_profile=args.date_profile,standalone_realm=args.standalone_realm,standalone_clock=args.standalone_clock))
             elif args.command in ('import-javascript-graph-v02','import-javascript-graph-collection-v02'):
                 from .import_javascript_graph_v02 import import_javascript_graph, import_javascript_graph_collection
                 manifest=parse(read_bounded(args.manifest))
@@ -202,7 +202,10 @@ def main(argv=None):
                 result=emit_source(parse(read_bounded(args.program)),args.target).encode('utf-8')
             elif args.command in ('emit-python-v02','emit-python-str-v02','emit-javascript-v02','emit-typescript-v02'):
                 emitter=emit_python_v02 if args.command=='emit-python-v02' else emit_python_str if args.command=='emit-python-str-v02' else emit_typescript_v02 if args.command=='emit-typescript-v02' else emit_javascript_v02
-                result=emitter(parse(read_bounded(args.program))).encode('utf-8')
+                program=parse(read_bounded(args.program))
+                if args.command=='emit-javascript-v02' and args.effect_manifest:
+                    result=emitter(program,effect_manifest=parse(read_bounded(args.effect_manifest))).encode('utf-8')
+                else: result=emitter(program).encode('utf-8')
             else:
                 p=parse(read_bounded(args.program)); validate(p)
                 result={'java':emit_java,'python':emit_python,'javascript':emit_javascript,'typescript':emit_typescript,'ruby':emit_ruby,'kotlin':emit_kotlin,'go':emit_go,'swift':emit_swift,'dart':emit_dart,'c':emit_c,'cpp':emit_cpp,'rust':emit_rust,'csharp':emit_csharp,'php':emit_php,'lua':emit_lua,'r':emit_r,'amd64-sysv':emit_amd64}[args.target](p).encode('utf-8')

@@ -427,6 +427,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','description'))
                 if resolve(scope,op['description'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript symbol description')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsStandaloneClockBind':
+                record(op,('op','callee'))
+                if not isinstance(op['callee'],str) or op['callee'] not in functions: fail('INVALID_PROGRAM','JavaScript clock function')
+                clock_fn=functions[op['callee']]
+                if clock_fn['params'] or clock_fn['returns']!=Type('i64'): fail('INVALID_PROGRAM','JavaScript clock function signature')
             elif kind in ('jsGlobalObject','jsStandaloneRealm'):
                 record(op,('op','id'))
                 new_id(op['id']);scope[op['id']]=Type('jsobject')
@@ -1027,6 +1032,23 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectSetIteratorSymbol': heap.js_object_set_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsObjectDefineIteratorSymbol': heap.js_object_define_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsSymbolNew': scope[op['id']]=heap.js_symbol_new(scope[op['description']])
+                elif kind=='jsStandaloneClockBind':
+                    if _shared_state is not None: fail('UNSUPPORTED_FEATURE','standalone JavaScript clock in shared project')
+                    heap.js_global_this()
+                    if heap._js_clock_adapter is not None: fail('CONFLICT','JavaScript clock already configured')
+                    clock_fn=functions[op['callee']]
+                    def clock_callback(clock_fn=clock_fn):
+                        if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript clock frame')
+                        callback_depth[0]+=1
+                        try:
+                            if callback_depth[0]>128: fail('RESOURCE_LIMIT','JavaScript clock callback depth')
+                            outcome=execute(clock_fn['body'],{'__types__':value_types},callback_depth[0])
+                            if outcome.kind=='throw': raise VMThrow(outcome.value)
+                            if outcome.kind!='return': fail('INVALID_PROGRAM','JavaScript clock function did not return')
+                            heap._check(Type('i64'),outcome.value)
+                            return outcome.value
+                        finally: callback_depth[0]-=1
+                    heap._js_clock_adapter=clock_callback
                 elif kind=='jsGlobalObject': scope[op['id']]=heap.js_global_this().value
                 elif kind=='jsStandaloneRealm':
                     if _shared_state is not None: fail('UNSUPPORTED_FEATURE','standalone JavaScript realm in shared project')
