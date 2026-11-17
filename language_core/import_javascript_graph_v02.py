@@ -54,6 +54,10 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     if names!=sorted(set(names)) or set(sources)!=set(names) or set(signatures)!=set(names): fail('INVALID_FORMAT','JavaScript source set')
     functions={};global_vars={};exports={};imports={};import_order={};aliases={};module_globals={};module_values={};state=[];module_steps={}
     undefined_value=object()
+    class StaticBigInt(int): pass
+    def static_bigint(value):
+        from .values_v02 import bounded_bigint
+        return StaticBigInt(bounded_bigint(int(value)))
     def text_units(value):
         data=value.encode('utf-16-le','surrogatepass')
         return [data[i] | data[i+1]<<8 for i in range(0,len(data),2)]
@@ -61,6 +65,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if value is undefined_value: return 'undefined'
         if value is None: return 'null'
         if type(value) is bool: return 'true' if value else 'false'
+        if type(value) is StaticBigInt: return str(value)
         if type(value) is str: return value
         if type(value) in (int,float):
             from .values_v02 import Float64, js_number_to_string
@@ -78,12 +83,19 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     def static_truthy(value):
         if value is undefined_value or value is None: return False
         if type(value) is bool: return value
+        if type(value) is StaticBigInt: return value!=0
         if type(value) in (int,float): return value!=0 and not math.isnan(value)
         if type(value) is str: return bool(value)
         fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
     def static_value(node,path,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','JavaScript initializer depth')
         kind=node.get('type')
+        # The parser serializes BigInt values as JSON strings; retain their
+        # numeric identity rather than treating them as JavaScript text.
+        if kind=='Literal' and 'bigint' in node:
+            raw=node['bigint']
+            if not isinstance(raw,str) or not raw.isascii() or not raw.isdigit() or len(raw)>4096: fail('RESOURCE_LIMIT','JavaScript BigInt initializer')
+            return static_bigint(raw)
         if kind=='Literal' and node.get('value') is None and node.get('raw')=='null': return None
         if kind=='Literal' and type(node.get('value')) is bool: return node['value']
         if kind=='Literal' and type(node.get('value')) is str: return node['value']
@@ -105,6 +117,9 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 return value
         if kind=='UnaryExpression' and node.get('operator') in ('+','-'):
             operand=static_value(node['argument'],path,depth+1)
+            if type(operand) is StaticBigInt:
+                if node['operator']=='+': fail('UNSUPPORTED_FEATURE','JavaScript BigInt unary plus')
+                return static_bigint(-operand)
             value=static_number(operand);value=value if node['operator']=='+' else -value
             if number_profile=='i32' and value.is_integer() and -(1<<31)<=value<(1<<31) and (value!=0 or math.copysign(1,value)>0): return int(value)
             return value
@@ -127,6 +142,18 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 value=static_string(left)+static_string(right)
                 if len(text_units(value))>1000000: fail('RESOURCE_LIMIT','JavaScript initializer text')
                 return value
+            if type(left) is StaticBigInt or type(right) is StaticBigInt:
+                if type(left) is not StaticBigInt or type(right) is not StaticBigInt: fail('UNSUPPORTED_FEATURE','mixed BigInt initializer arithmetic')
+                operator=node['operator']
+                if operator in ('/','%') and right==0: fail('UNSUPPORTED_FEATURE','BigInt initializer division by zero')
+                if operator=='+': value=left+right
+                elif operator=='-': value=left-right
+                elif operator=='*': value=left*right
+                else:
+                    quotient=abs(left)//abs(right)
+                    if (left<0)!=(right<0): quotient=-quotient
+                    value=quotient if operator=='/' else left-quotient*right
+                return static_bigint(value)
             # JavaScript Number arithmetic rounds every operation to binary64.
             left=static_number(left);right=static_number(right);operator=node['operator']
             if operator in ('/','%'):
@@ -139,17 +166,19 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if kind=='BinaryExpression' and node.get('operator') in ('===','!==','==','!=','<','>','<=','>='):
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1);op=node['operator']
             numeric=type(left) in (int,float) and type(right) in (int,float)
+            both_bigint=type(left) is StaticBigInt and type(right) is StaticBigInt
             if op in ('===','!==','==','!='):
-                equal=(text_units(left)==text_units(right) if type(left) is str and type(right) is str
+                equal=(left==right if type(left) is StaticBigInt and type(right) is StaticBigInt
+                       else text_units(left)==text_units(right) if type(left) is str and type(right) is str
                        else left==right if numeric or type(left) is bool and type(right) is bool
                        else left is right if left is None or left is undefined_value else False)
                 if op in ('==','!=') and not equal:
                     if (left is None or left is undefined_value) and (right is None or right is undefined_value): equal=True
-                    elif not (type(left) is str and type(right) is str) and left is not None and left is not undefined_value and right is not None and right is not undefined_value:
+                    elif not both_bigint and not (type(left) is str and type(right) is str) and left is not None and left is not undefined_value and right is not None and right is not undefined_value:
                         equal=static_number(left)==static_number(right)
                 return equal if op in ('===','==') else not equal
             if type(left) is str and type(right) is str: left,right=text_units(left),text_units(right)
-            elif not numeric: left,right=static_number(left),static_number(right)
+            elif not numeric and not both_bigint: left,right=static_number(left),static_number(right)
             if op=='<': return left<right
             if op=='>': return left>right
             if op=='<=': return left<=right
@@ -182,7 +211,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 if ident.get('type')!='Identifier' or init is None and decl.get('kind')!='let' or init is not None and not isinstance(init,dict): fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
                 name=ident['name'];key=(path,name)
                 if name in module_globals[path] or key in functions: fail('CONFLICT','JavaScript binding')
-                value=undefined_value if init is None else static_value(init,path);kind='dynamic' if value is None or value is undefined_value else 'bool' if type(value) is bool else 'text' if type(value) is str else 'f64' if type(value) is float else 'i32'
+                value=undefined_value if init is None else static_value(init,path);kind='dynamic' if value is None or value is undefined_value else 'bool' if type(value) is bool else 'text' if type(value) is str else 'bigint' if type(value) is StaticBigInt else 'f64' if type(value) is float else 'i32'
                 module_values[path][name]=value
                 binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind']=='let'}
                 if kind=='dynamic': binding['objectOnly']=True
