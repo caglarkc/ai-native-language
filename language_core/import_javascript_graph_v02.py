@@ -136,14 +136,18 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             # Preserve negative zero rather than silently converting it to i32.
             if number_profile=='i32' and math.isfinite(value) and value.is_integer() and -(1<<31)<=value<(1<<31) and (value!=0 or math.copysign(1,value)>0): return int(value)
             return value
-        if kind=='BinaryExpression' and node.get('operator') in ('===','!==','<','>','<=','>='):
+        if kind=='BinaryExpression' and node.get('operator') in ('===','!==','==','!=','<','>','<=','>='):
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1);op=node['operator']
             numeric=type(left) in (int,float) and type(right) in (int,float)
-            if op in ('===','!=='):
+            if op in ('===','!==','==','!='):
                 equal=(text_units(left)==text_units(right) if type(left) is str and type(right) is str
                        else left==right if numeric or type(left) is bool and type(right) is bool
                        else left is right if left is None or left is undefined_value else False)
-                return equal if op=='===' else not equal
+                if op in ('==','!=') and not equal:
+                    if (left is None or left is undefined_value) and (right is None or right is undefined_value): equal=True
+                    elif not (type(left) is str and type(right) is str) and left is not None and left is not undefined_value and right is not None and right is not undefined_value:
+                        equal=static_number(left)==static_number(right)
+                return equal if op in ('===','==') else not equal
             if type(left) is str and type(right) is str: left,right=text_units(left),text_units(right)
             elif not numeric: left,right=static_number(left),static_number(right)
             if op=='<': return left<right
