@@ -2497,8 +2497,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     part=item.get('expression') if item_kind=='ExpressionStatement' else item.get('argument')
                                     if item_kind=='ExpressionStatement' and part is None: fail('UNSUPPORTED_FEATURE','JavaScript async generator expression')
                                     if isinstance(part,dict) and part.get('type') in ('AssignmentExpression','UpdateExpression'):
-                                        if part.get('type')=='AssignmentExpression' and (part.get('operator')!='=' or part.get('left',{}).get('type')!='Identifier') or part.get('type')=='UpdateExpression' and (part.get('operator') not in ('++','--') or part.get('argument',{}).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript async generator assignment profile')
-                                        part=part.get('right') if part['type']=='AssignmentExpression' else None
+                                        private_target=protected and part.get('type')=='AssignmentExpression' and part.get('left',{}).get('type')=='MemberExpression' and part['left'].get('property',{}).get('type')=='PrivateIdentifier' and not part['left'].get('optional')
+                                        if part.get('type')=='AssignmentExpression' and (part.get('operator')!='=' or part.get('left',{}).get('type')!='Identifier' and not private_target) or part.get('type')=='UpdateExpression' and (part.get('operator') not in ('++','--') or part.get('argument',{}).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript async generator assignment profile')
+                                        if not private_target: part=part.get('right') if part['type']=='AssignmentExpression' else None
                                     tests=[part]
                                 else: fail('UNSUPPORTED_FEATURE','JavaScript async generator control flow')
                                 pending_async_generator=list(tests)
@@ -2696,7 +2697,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             if item.get('type')!='ExpressionStatement' or part.get('operator') not in ('++','--') or part.get('argument',{}).get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript generator try update')
                                             continue
                                         if part.get('type')=='AssignmentExpression':
-                                            if item.get('type')!='ExpressionStatement' or part.get('operator')!='=' or part.get('left',{}).get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript generator try assignment')
+                                            private_target=part.get('left',{}).get('type')=='MemberExpression' and part['left'].get('property',{}).get('type')=='PrivateIdentifier' and not part['left'].get('optional')
+                                            if item.get('type')!='ExpressionStatement' or part.get('operator')!='=' or part.get('left',{}).get('type')!='Identifier' and not private_target: fail('UNSUPPORTED_FEATURE','JavaScript generator try assignment')
+                                            if private_target: continue
                                             part=part.get('right')
                                         if part.get('type')=='YieldExpression':
                                             argument=part.get('argument')
@@ -3985,7 +3988,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 if control is not None: pending_items.append(({'type':'ExpressionStatement','expression':control},shadows))
                                             continue
                                         expr=item.get('expression',{}) if item.get('type')=='ExpressionStatement' else {}
-                                        if expr.get('type')=='AssignmentExpression': name=expr['left']['name']
+                                        if expr.get('type')=='AssignmentExpression' and expr.get('left',{}).get('type')=='Identifier': name=expr['left']['name']
                                         elif expr.get('type')=='UpdateExpression' and expr.get('argument',{}).get('type')=='Identifier': name=expr['argument']['name']
                                         else: continue
                                         if name in shadows or phase=='catch' and name==catch_name: continue
@@ -4022,7 +4025,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         part=pending.pop()
                                         if isinstance(part,list): pending.extend(part);continue
                                         if not isinstance(part,dict): continue
-                                        if part.get('type') in ('AssignmentExpression','UpdateExpression'): fail('UNSUPPORTED_FEATURE','JavaScript generator try expression mutation')
+                                        if part.get('type') in ('AssignmentExpression','UpdateExpression'):
+                                            target=part.get('left') if part['type']=='AssignmentExpression' else part.get('argument')
+                                            if part is not expr or part['type']!='AssignmentExpression' or part.get('operator')!='=' or target.get('type')!='MemberExpression' or target.get('property',{}).get('type')!='PrivateIdentifier' or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript generator try expression mutation')
                                         pending.extend(part.values())
                                     if expr.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(expr))
                                     def evaluate(target):
@@ -4137,7 +4142,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if item_kind=='IfStatement':
                                         value=operand(item['test'],sc,region,phase);condition=truthy(value,'dynamic',region);tail=items[1:];yes=phase_steps(branch_items(item['consequent'])+tail,dict(sc),phase,loop_context);no=phase_steps(branch_items(item.get('alternate'))+tail,dict(sc),phase,loop_context);region.append({'op':'if','condition':condition,'then':yes,'else':no});return region
                                     assignment=None
-                                    if expr.get('type')=='AssignmentExpression': assignment=expr['left']['name'];expr=expr['right']
+                                    if expr.get('type')=='AssignmentExpression' and expr.get('left',{}).get('type')=='Identifier': assignment=expr['left']['name'];expr=expr['right']
                                     elif expr.get('type')=='UpdateExpression': assignment=expr['argument']['name'];expr={'type':'@generatorTryUpdate','argument':expr['argument'],'operator':expr['operator']}
                                     if is_async_generator and expr.get('type')=='AwaitExpression':
                                         value=operand(expr.get('argument'),sc,region,phase);continuation=ident();params,inner,captures=capture_frame(sc,is_await=True);resolved=params[0]['id'];rejected=params[1]['id'];failure=[{'op':generator_continue_op,'callee':catch_id,'args':scope_args(inner)+[resolved]}] if phase=='try' and catch_id is not None else finish(inner,2,resolved,[])
@@ -4199,7 +4204,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if item_kind=='IfStatement':
                                         value=operand(item['test'],sc,region,'finally');condition=truthy(value,'dynamic',region);tail=items[1:];yes=final_steps(branch_items(item['consequent'])+tail,dict(sc),code,saved,loop_context);no=final_steps(branch_items(item.get('alternate'))+tail,dict(sc),code,saved,loop_context);region.append({'op':'if','condition':condition,'then':yes,'else':no});return region
                                     assignment=None
-                                    if expr.get('type')=='AssignmentExpression': assignment=expr['left']['name'];expr=expr['right']
+                                    if expr.get('type')=='AssignmentExpression' and expr.get('left',{}).get('type')=='Identifier': assignment=expr['left']['name'];expr=expr['right']
                                     elif expr.get('type')=='UpdateExpression': assignment=expr['argument']['name'];expr={'type':'@generatorTryUpdate','argument':expr['argument'],'operator':expr['operator']}
                                     if is_async_generator and expr.get('type')=='AwaitExpression':
                                         value=operand(expr.get('argument'),sc,region,'finally');continuation=ident();params,inner,captures=capture_frame(sc,True,True);status_param,saved_param=(ident() for _ in range(2));params.extend([{'id':status_param,'type':{'kind':'i32'}},{'id':saved_param,'type':{'kind':'dynamic'}}]);resolved=params[0]['id'];rejected=params[1]['id']
