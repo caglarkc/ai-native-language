@@ -2130,6 +2130,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         label=labelled.get('label',{});label_name=label.get('name')
                                         if label.get('type')!='Identifier' or label_name in labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator loop label')
                                         labels.append(label_name);labelled=labelled.get('body',{})
+                                    if labelled.get('_asyncLexicalLabels') is not None:
+                                        inspect_async_generator([labelled],in_control,in_loop,protected,in_for_await,for_await_name,for_await_labels+tuple(labels));continue
                                     if labelled.get('type')!='ForOfStatement' or not labelled.get('await'): fail('UNSUPPORTED_FEATURE','JavaScript async generator labelled statement')
                                     labelled['_generatorLabels']=labels;inspect_async_generator([labelled],in_control,in_loop,protected,in_for_await,for_await_name,for_await_labels);continue
                                 elif item_kind=='ForOfStatement':
@@ -2245,14 +2247,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 if part.get('type') in ('AwaitExpression','YieldExpression','AssignmentExpression','UpdateExpression','FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): return False
                                                 pending.extend(part.values())
                                             return True
-                                        def inspect_lexical_steps(items,level=0,catch_names=frozenset()):
+                                        def inspect_lexical_steps(items,level=0,catch_names=frozenset(),local_labels=()):
                                             for step in items:
                                                 kind=step.get('type')
                                                 if kind=='IfStatement':
                                                     test=step.get('test')
                                                     if not numeric_condition(test) and not safe_dynamic(test): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical condition')
                                                     for arm in (step.get('consequent'),step.get('alternate')):
-                                                        if arm is not None: inspect_lexical_steps(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],level,catch_names)
+                                                        if arm is not None: inspect_lexical_steps(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],level,catch_names,local_labels)
+                                                elif kind=='LabeledStatement':
+                                                    labelled=step;labels=[]
+                                                    while labelled.get('type')=='LabeledStatement':
+                                                        label=labelled.get('label',{});name=label.get('name')
+                                                        if label.get('type')!='Identifier' or name in labels or name in local_labels or name in for_await_labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical label')
+                                                        labels.append(name);labelled=labelled.get('body',{})
+                                                    if labelled.get('type') not in ('WhileStatement','ForStatement') or local_labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical nested label')
+                                                    labelled['_asyncLexicalLabels']=labels;inspect_lexical_steps([labelled],level,catch_names,tuple(labels))
                                                 elif kind in ('WhileStatement','ForStatement'):
                                                     if kind=='ForStatement':
                                                         for part in (step.get('init'),step.get('update')):
@@ -2261,16 +2271,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                             if lexical['kind']!='let' or not isinstance(target,dict) or target.get('type')!='Identifier' or target.get('name') not in loop_names or target.get('name') in catch_names or not (part.get('type')=='AssignmentExpression' and part.get('operator')=='=' and numeric_expr(part.get('right')) or part.get('type')=='UpdateExpression' and part.get('operator') in ('++','--')): fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical inner for update')
                                                     test=step.get('test')
                                                     if test is not None and not numeric_condition(test) and not (isinstance(test,dict) and test.get('type')=='Identifier' and test.get('name') in catch_names): fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical while condition')
-                                                    body=step.get('body',{});inspect_lexical_steps(body.get('body',[]) if body.get('type')=='BlockStatement' else [body],level,catch_names)
+                                                    body=step.get('body',{});inspect_lexical_steps(body.get('body',[]) if body.get('type')=='BlockStatement' else [body],level,catch_names,local_labels)
                                                 elif kind=='TryStatement':
                                                     if level>=4: fail('RESOURCE_LIMIT','JavaScript async generator lexical try depth')
                                                     handler=step.get('handler');finalizer=step.get('finalizer');param=handler.get('param') if handler else None
                                                     if param is not None and param.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical catch binding')
-                                                    inspect_lexical_steps(step['block'].get('body',[]),level+1,catch_names)
-                                                    if handler is not None: inspect_lexical_steps(handler['body'].get('body',[]),level+1,catch_names|({param['name']} if param else set()))
-                                                    if finalizer is not None: inspect_lexical_steps(finalizer.get('body',[]),level+1,catch_names)
+                                                    inspect_lexical_steps(step['block'].get('body',[]),level+1,catch_names,local_labels)
+                                                    if handler is not None: inspect_lexical_steps(handler['body'].get('body',[]),level+1,catch_names|({param['name']} if param else set()),local_labels)
+                                                    if finalizer is not None: inspect_lexical_steps(finalizer.get('body',[]),level+1,catch_names,local_labels)
                                                 elif kind in ('BreakStatement','ContinueStatement'):
-                                                    if step.get('label') is not None and step['label'].get('name') not in for_await_labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical transfer')
+                                                    if step.get('label') is not None and step['label'].get('name') not in for_await_labels and step['label'].get('name') not in local_labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical transfer')
                                                 elif kind in ('ExpressionStatement','ReturnStatement','ThrowStatement'):
                                                     part=step.get('expression',{}) if kind=='ExpressionStatement' else step.get('argument');assigned=isinstance(part,dict) and part.get('type') in ('AssignmentExpression','UpdateExpression')
                                                     if isinstance(part,dict) and part.get('type') in ('AssignmentExpression','UpdateExpression'):
@@ -2483,7 +2493,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if item.get('type')=='LabeledStatement' and statement.get('_asyncForAwaitTry'):
                                             labelled=item
                                             while labelled.get('type')=='LabeledStatement': labelled=labelled.get('body',{})
-                                            if labelled.get('type')!='ForOfStatement' or not labelled.get('await'): fail('UNSUPPORTED_FEATURE','JavaScript async generator protected label')
+                                            if labelled.get('_asyncLexicalLabels') is None and (labelled.get('type')!='ForOfStatement' or not labelled.get('await')): fail('UNSUPPORTED_FEATURE','JavaScript async generator protected label')
                                             inspect_generator([labelled],True,False);continue
                                         if item.get('type')=='ForOfStatement':
                                             if nested and not (statement.get('_asyncForAwaitTry') and item.get('await')): fail('UNSUPPORTED_FEATURE','nested protected JavaScript generator for-of')
@@ -2855,13 +2865,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     for status,kind in reversed(statuses):
                                         constant,match=(ident() for _ in range(2));region.extend([{'op':'const','id':constant,'type':{'kind':'i32'},'value':str(status)},{'op':'eq','id':match,'left':code,'right':constant}]);normal=[{'op':'if','condition':match,'then':lexical_route(outer_context,kind,dict(local),saved if kind in ('return','throw') else None),'else':normal}]
                                     region.extend(normal);return region
-                                final_context={'extras':final_extras,'aliases':outer_aliases,'normal':after_final}
+                                final_context={'extras':final_extras,'aliases':outer_aliases,'local_labels':() if outer_context is None else outer_context.get('local_labels',()),'normal':after_final}
                                 for kind in ('return','throw','break','continue','outer-break','outer-continue'): final_context[kind]=lambda sc,value=None,kind=kind:lexical_route(outer_context,kind,strip(sc),value)
                                 def begin_final(sc,status,value):
                                     code=ident();ops=[{'op':'const','id':code,'type':{'kind':'i32'},'value':str(status)}]
                                     if value is None: value=ident();ops.append({'op':'jsUndefined','id':value})
                                     inner=dict(sc);inner[code_key]=(code,'i32');inner[value_key]=(value,'dynamic');ops.extend(lexical_steps(finalizer['body'] if finalizer else [],inner,final_context));return ops
-                                try_context={'extras':outer_extras,'aliases':outer_aliases,'normal':lambda sc,value=None:begin_final(sc,0,None)}
+                                try_context={'extras':outer_extras,'aliases':outer_aliases,'local_labels':() if outer_context is None else outer_context.get('local_labels',()),'normal':lambda sc,value=None:begin_final(sc,0,None)}
                                 for kind,status in (('return',1),('break',3),('continue',4),('outer-break',5),('outer-continue',6)): try_context[kind]=lambda sc,value=None,status=status:begin_final(sc,status,value)
                                 def begin_catch(sc,value):
                                     if handler is None: return begin_final(sc,2,value)
@@ -2869,7 +2879,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if param is not None: aliases[param['name']]=catch_key
                                     extras=outer_extras+((catch_key,'dynamic'),)
                                     if len(parent_names)+len(loop_names)+len(extras)>64: fail('RESOURCE_LIMIT','JavaScript async generator lexical catch captures')
-                                    catch_context={'extras':extras,'aliases':aliases,'normal':lambda inner,unused=None:begin_final(inner,0,None)}
+                                    catch_context={'extras':extras,'aliases':aliases,'local_labels':() if outer_context is None else outer_context.get('local_labels',()),'normal':lambda inner,unused=None:begin_final(inner,0,None)}
                                     for kind,status in (('return',1),('throw',2),('break',3),('continue',4),('outer-break',5),('outer-continue',6)): catch_context[kind]=lambda inner,val=None,status=status:begin_final(inner,status,val)
                                     return lexical_steps(handler['body']['body'],catch_scope,catch_context)
                                 try_context['throw']=begin_catch
@@ -2877,7 +2887,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             def lexical_while(item,tail,mapped,outer_context):
                                 extras=() if outer_context is None else outer_context['extras'];aliases={} if outer_context is None else outer_context.get('aliases',{});lexical_check_id,exit_id=(ident() for _ in range(2));update_id=ident() if item.get('type')=='ForStatement' and item.get('update') is not None else lexical_check_id;exit_params,exit_scope=lexical_params(extras);exit_body=lexical_steps(tail,exit_scope,outer_context);definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
                                 def transfer(sc,target): return [{'op':'jsAsyncGeneratorContinue','callee':target,'args':lexical_args(sc,extras)}]
-                                inner_context={'extras':extras,'aliases':aliases,'normal':lambda sc,value=None:transfer(sc,update_id),'continue':lambda sc,value=None:transfer(sc,update_id),'break':lambda sc,value=None:transfer(sc,exit_id)}
+                                inner_context={'extras':extras,'aliases':aliases,'local_labels':tuple(item.get('_asyncLexicalLabels',())),'normal':lambda sc,value=None:transfer(sc,update_id),'continue':lambda sc,value=None:transfer(sc,update_id),'break':lambda sc,value=None:transfer(sc,exit_id)}
                                 for kind in ('return','throw','outer-break','outer-continue'): inner_context[kind]=lambda sc,value=None,kind=kind:lexical_route(outer_context,kind,sc,value)
                                 if update_id!=lexical_check_id:
                                     update_params,update_scope=lexical_params(extras);update_body=lexical_steps([{'type':'ExpressionStatement','expression':item['update']}],update_scope,{'extras':extras,'aliases':aliases,'normal':lambda sc,value=None:transfer(sc,lexical_check_id),'throw':lambda sc,value=None:lexical_route(outer_context,'throw',sc,value)});definitions.append({'op':'function','id':update_id,'params':update_params,'returns':{'kind':'dynamic'},'body':update_body})
@@ -2898,11 +2908,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if part.get('type')=='Identifier' and part.get('name') in aliases: shadowed=True;break
                                         pending.extend(part.values())
                                     test=condition(test_node,mapped,ops,context) if not shadowed and lexical_condition_syntax(test_node) else truthy(lexical_dynamic(test_node,mapped,ops,context),'dynamic',ops);arm=lambda v: [] if v is None else v.get('body',[]) if v.get('type')=='BlockStatement' else [v];yes=lexical_steps(arm(item['consequent'])+items[1:],dict(mapped),context);no=lexical_steps(arm(item.get('alternate'))+items[1:],dict(mapped),context);ops.append({'op':'if','condition':test,'then':yes,'else':no});return ops
+                                if kind=='LabeledStatement':
+                                    labelled=item
+                                    while labelled.get('type')=='LabeledStatement': labelled=labelled['body']
+                                    if labelled.get('_asyncLexicalLabels') is None: fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical label')
+                                    return lexical_while(labelled,items[1:],mapped,context)
                                 if kind in ('WhileStatement','ForStatement'): return lexical_while(item,items[1:],mapped,context)
                                 if kind=='TryStatement': return lexical_try(item,items[1:],mapped,context)
                                 if kind in ('BreakStatement','ContinueStatement'):
                                     label=item.get('label')
                                     if label is not None:
+                                        if context is not None and label.get('name') in context.get('local_labels',()): return lexical_route(context,'break' if kind=='BreakStatement' else 'continue',mapped)
                                         if label.get('name') not in statement.get('_generatorLabels',[]): fail('UNSUPPORTED_FEATURE','JavaScript async generator lexical outer label')
                                         return lexical_route(context,'outer-break' if kind=='BreakStatement' else 'outer-continue',mapped)
                                     return lexical_route(context,'break' if kind=='BreakStatement' else 'continue',mapped)
