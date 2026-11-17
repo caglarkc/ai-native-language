@@ -956,7 +956,7 @@ class Heap:
             _,_,request=frame['requests'].popleft();self.js_promise_settle(request,state,value);frame['busy']=False
             if not frame['pumping']: self.js_async_generator_pump(generator)
         def delegate_step(method,value):
-            generator_frame=self._js_object(generator.value)['generator_frame'];delegate=generator_frame['async_delegate']
+            generator_frame=self._js_object(generator.value)['generator_frame'];delegate=generator_frame['async_delegate'];closing_for_missing_throw=[False]
             def dispatch(kind,completion):
                 generator_frame.pop('async_delegate',None)
                 advance(('delegateNext','delegateReturn','delegateThrow')[kind],completion)
@@ -979,12 +979,7 @@ class Heap:
                 wrapped=self.js_promise_new()
                 def settled(status,value):
                     if status=='rejected' and not done and method!='return':
-                        try:
-                            close=self.js_object_get_property_receiver(self.js_property_base(delegate.iterator),DynamicValue(Type('text'),Text.from_string('return')),delegate.iterator)
-                            if self._js_value(close)[0] not in ('jsundefined','jsnull'):
-                                closed=self.js_call(close,delegate.iterator,[])
-                                if self._js_value(closed)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
-                        except VMThrow: pass
+                        self.js_async_from_sync_close_preserving(delegate.iterator)
                     self.js_promise_settle(wrapped,status,result(value,done) if status=='fulfilled' else value)
                 try: self.js_async_generator_await(output,settled)
                 except VMThrow as error: settled('rejected',self.js_promise_throw_value(error))
@@ -1016,6 +1011,7 @@ class Heap:
                                 self.js_async_generator_await(wrapped,method_result)
                             else: dispatch(1,value)
                             return
+                        closing_for_missing_throw[0]=True
                         close=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string('return')),iterator)
                         close_kind,_=self._js_value(close)
                         if close_kind in ('jsundefined','jsnull'): missing_throw();return
@@ -1035,6 +1031,7 @@ class Heap:
                 else: self.js_async_generator_await(received,method_result)
             except VMThrow as error:
                 if delegate.sync and delegate.iterator is not None:
+                    if method!='return' and not closing_for_missing_throw[0]: self.js_async_from_sync_close_preserving(delegate.iterator)
                     rejected=self.js_promise_static('reject',self.js_intrinsic_callable('Promise'),[self.js_promise_throw_value(error)])
                     self.js_async_generator_await(rejected,method_result)
                 else: thrown(error)
@@ -5081,6 +5078,97 @@ class Heap:
         kind,ref=self._js_value(value)
         if kind!='jsobject': raise VMThrow('javascript.TypeError')
         return ref
+    def js_async_iterator_open(self,iterable):
+        if self._js_value(iterable)[0] in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+        method=self.js_object_get_property_receiver(self.js_property_base(iterable),self.js_symbol_well_known('asyncIterator'),iterable)
+        sync=self._js_value(method)[0] in ('jsundefined','jsnull')
+        if sync: method=self.js_object_get_property_receiver(self.js_property_base(iterable),self.js_symbol_iterator(),iterable)
+        iterator=self.js_call(method,iterable,[])
+        if self._js_value(iterator)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+        next_method=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string('next')),iterator)
+        if self._js_iterator_key_units+1>1000000: fail('RESOURCE_LIMIT','JavaScript iterator limit')
+        identifier=self._js_allocate_id();self._log(('js_async_iterator',identifier));self._js_iterator_key_units+=1
+        self._js_iterators[identifier]={'async_record':True,'iterator':iterator,'next_method':next_method,'sync':sync,'done':False}
+        return Ref(self._heap_id,identifier)
+
+    def js_async_iterator_record(self,ref):
+        self._check(Type('jsiterator'),ref);record=self._js_iterators[ref.object_id]
+        if not record.get('async_record'): fail('INVALID_PROGRAM','expected async iterator record')
+        if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired async iterator frame')
+        return record
+
+    def js_async_from_sync_close_preserving(self,iterator):
+        try:
+            close=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string('return')),iterator)
+            if self._js_value(close)[0] not in ('jsundefined','jsnull'):
+                closed=self.js_call(close,iterator,[])
+                if self._js_value(closed)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+        except VMThrow: pass
+
+    def js_async_iterator_result(self,value,done):
+        obj=self.js_object_new();self.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        self.js_object_define_data(obj,Text.from_string('value'),value);self.js_object_define_data(obj,Text.from_string('done'),DynamicValue(Type('bool'),done))
+        return DynamicValue(Type('jsobject'),obj)
+
+    def js_async_from_sync_step(self,record,method):
+        promise=self.js_promise_new();undefined=DynamicValue(Type('jsundefined'),None);iterator=record['iterator']
+        def rejected(error):
+            reason=self.js_promise_throw_value(error)
+            if method=='next': self.js_async_from_sync_close_preserving(iterator)
+            self.js_promise_settle(promise,'rejected',reason)
+        try:
+            if method=='next': target=record['next_method']
+            else:
+                target=self.js_object_get_property_receiver(self.js_property_base(iterator),DynamicValue(Type('text'),Text.from_string('return')),iterator)
+                if self._js_value(target)[0] in ('jsundefined','jsnull'):
+                    self.js_promise_settle(promise,'fulfilled',self.js_async_iterator_result(undefined,True));return promise
+            received=self.js_call(target,iterator,[])
+            if self._js_value(received)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            base=self.js_property_base(received)
+            done=self.js_truthy(self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('done')),received))
+            value=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('value')),received)
+            def settled(status,value):
+                if status=='rejected' and not done and method=='next':
+                    self.js_async_from_sync_close_preserving(iterator)
+                self.js_promise_settle(promise,status,self.js_async_iterator_result(value,done) if status=='fulfilled' else value)
+            try: self.js_async_generator_await(value,settled)
+            except VMThrow as error: settled('rejected',self.js_promise_throw_value(error))
+        except VMThrow as error: rejected(error)
+        return promise
+
+    def js_async_iterator_next(self,ref):
+        record=self.js_async_iterator_record(ref)
+        if record['done']: fail('INVALID_PROGRAM','async iterator already done')
+        if record['sync']: return self.js_async_from_sync_step(record,'next')
+        try: return self.js_call(record['next_method'],record['iterator'],[])
+        except VMThrow:
+            record['done']=True;raise
+
+    def js_async_iterator_mark_done(self,ref):
+        self.js_async_iterator_record(ref)['done']=True
+
+    def js_async_iterator_unpack(self,ref,value):
+        record=self.js_async_iterator_record(ref)
+        try:
+            if self._js_value(value)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            base=self.js_property_base(value);done=self.js_truthy(self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('done')),value))
+            if done: record['done']=True;return DynamicValue(Type('jsundefined'),None),True
+            return self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('value')),value),False
+        except VMThrow:
+            record['done']=True;raise
+
+    def js_async_iterator_close(self,ref):
+        record=self.js_async_iterator_record(ref);undefined=DynamicValue(Type('jsundefined'),None)
+        if record['done']: return undefined,False
+        record['done']=True
+        if record['sync']: return self.js_async_from_sync_step(record,'return'),True
+        target=self.js_object_get_property_receiver(self.js_property_base(record['iterator']),DynamicValue(Type('text'),Text.from_string('return')),record['iterator'])
+        if self._js_value(target)[0] in ('jsundefined','jsnull'): return undefined,False
+        return self.js_call(target,record['iterator'],[]),True
+
+    def js_async_iterator_close_validate(self,value):
+        if self._js_value(value)[0] not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+
     def js_iterator_from_object(self,ref):
         self._js_object(ref);next_value=self.js_object_get(ref,Text.from_string('next'));units=1
         if self._js_iterator_key_units+units>1000000: fail('RESOURCE_LIMIT','JavaScript iterator limit')

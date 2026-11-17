@@ -624,6 +624,29 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind in ('jsObjectSetPrototype','jsObjectSetLiteralPrototype'):
                 record(op,('op','object','prototype'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['prototype'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript object prototype')
+            elif kind=='jsAsyncIteratorOpen':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript async iterator iterable')
+                new_id(op['id']);scope[op['id']]=Type('jsiterator')
+            elif kind=='jsAsyncIteratorNext':
+                record(op,('op','id','iterator'))
+                if resolve(scope,op['iterator'])!=Type('jsiterator'): fail('INVALID_PROGRAM','JavaScript async iterator')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsAsyncIteratorUnpack':
+                record(op,('op','id','done','iterator','result'))
+                if resolve(scope,op['iterator'])!=Type('jsiterator') or resolve(scope,op['result'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript async iterator result')
+                new_id(op['id']);new_id(op['done']);scope[op['id']]=Type('dynamic');scope[op['done']]=Type('bool')
+            elif kind=='jsAsyncIteratorMarkDone':
+                record(op,('op','iterator'))
+                if resolve(scope,op['iterator'])!=Type('jsiterator'): fail('INVALID_PROGRAM','JavaScript async iterator')
+            elif kind=='jsAsyncIteratorClose':
+                record(op,('op','id','present','iterator'))
+                if resolve(scope,op['iterator'])!=Type('jsiterator'): fail('INVALID_PROGRAM','JavaScript async iterator')
+                new_id(op['id']);new_id(op['present']);scope[op['id']]=Type('dynamic');scope[op['present']]=Type('bool')
+            elif kind=='jsAsyncIteratorCloseValidate':
+                record(op,('op','value'))
+                if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript async iterator close result')
+
             elif kind=='jsIteratorNewUser':
                 record(op,('op','id','receiver','nextFunction','closeFunction','captures'))
                 if resolve(scope,op['receiver'])!=Type('jsobject') or not isinstance(op['captures'],list) or len(op['captures'])>64: fail('INVALID_PROGRAM','JavaScript user iterator')
@@ -1394,6 +1417,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectDelete': scope[op['id']]=heap.js_object_delete(scope[op['object']],scope[op['key']])
                 elif kind=='jsObjectSetPrototype': heap.js_object_set_prototype(scope[op['object']],scope[op['prototype']])
                 elif kind=='jsObjectSetLiteralPrototype': heap.js_object_set_literal_prototype(scope[op['object']],scope[op['prototype']])
+                elif kind=='jsAsyncIteratorOpen': scope[op['id']]=heap.js_async_iterator_open(scope[op['value']])
+                elif kind=='jsAsyncIteratorNext': scope[op['id']]=heap.js_async_iterator_next(scope[op['iterator']])
+                elif kind=='jsAsyncIteratorUnpack': scope[op['id']],scope[op['done']]=heap.js_async_iterator_unpack(scope[op['iterator']],scope[op['result']])
+                elif kind=='jsAsyncIteratorMarkDone': heap.js_async_iterator_mark_done(scope[op['iterator']])
+                elif kind=='jsAsyncIteratorClose': scope[op['id']],scope[op['present']]=heap.js_async_iterator_close(scope[op['iterator']])
+                elif kind=='jsAsyncIteratorCloseValidate': heap.js_async_iterator_close_validate(scope[op['value']])
+
                 elif kind=='jsIteratorNewUser':
                     def make_iterator(fn,call_depth):
                         def callback(*args):
