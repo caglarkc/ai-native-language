@@ -339,6 +339,24 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 if repeated and init is None:
                     if exported: exports[path][name]=('global',key)
                     continue
+                if isinstance(init,dict) and init.get('type') in ('ObjectExpression','ArrayExpression'):
+                    if not _collection or not manifest.get('runtimeInitialization',False) or repeated or len(decl['declarations'])!=1:
+                        fail('UNSUPPORTED_FEATURE','JavaScript object module initializer')
+                    alias='__p_value_init_'+hashlib.sha256((path+'\0'+name).encode('utf-8')).hexdigest()
+                    if alias.encode('utf-8') in sources[path] or alias in module_globals[path]: fail('CONFLICT','JavaScript initializer alias')
+                    binding={'name':path+'::'+name,'kind':'dynamic','mutable':decl['kind'] in ('let','var')}
+                    if decl['kind']!='var':
+                        flag=path+'::value-init::'+name;binding['lexicalFlag']=flag
+                        state.append({'name':flag,'type':{'kind':'bool'},'initial':False})
+                    init_binding=dict(binding,mutable=True,lexicalInitializer=True)
+                    module_globals[path][name]=binding;global_vars[key]=binding
+                    module_globals[path][alias]=init_binding;global_vars[(path,alias)]=init_binding
+                    module_values[path].pop(name,None)
+                    state.append({'name':binding['name'],'type':{'kind':'dynamic'},'initial':{'kind':'jsundefined'}})
+                    module_steps[path].append({'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':alias},'right':copy.deepcopy(init)})
+                    if decl['kind']=='var': declared_vars.add(key)
+                    if exported: exports[path][name]=('global',key)
+                    continue
                 value=undefined_value if init is None else static_value(init,path);kind='dynamic' if value is None or value is undefined_value else 'bool' if type(value) is bool else 'text' if type(value) is str else 'bigint' if type(value) is StaticBigInt else 'f64' if type(value) is float else 'i32'
                 module_values[path][name]=value
                 binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind'] in ('let','var')}
@@ -424,7 +442,9 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     # unlike `export {x as default}`, it is not a live alias.
                     internal='__p_default_value_'+hashlib.sha256(path.encode('utf-8')).hexdigest()
                     synthetic={'type':'VariableDeclaration','kind':'const','declarations':[{'type':'VariableDeclarator','id':{'type':'Identifier','name':internal},'init':default_decl}]}
+                    previous_steps=len(module_steps[path])
                     add_decl(path,synthetic,False)
+                    if len(module_steps[path])!=previous_steps: after_runtime=True
                     if 'default' in exports[path]: fail('CONFLICT','JavaScript default export')
                     exports[path]['default']=('global',(path,internal));continue
                 if default_decl.get('id') is None:
@@ -438,11 +458,13 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 continue
             if k=='ExportNamedDeclaration':
                 if decl.get('source') is None and decl.get('declaration') is not None:
+                    previous_steps=len(module_steps[path])
                     add_decl(path,decl['declaration'],True)
-                    if decl['declaration'].get('type')=='ClassDeclaration': after_runtime=True
+                    if len(module_steps[path])!=previous_steps: after_runtime=True
             else:
+                previous_steps=len(module_steps[path])
                 add_decl(path,decl,False)
-                if k=='ClassDeclaration': after_runtime=True
+                if len(module_steps[path])!=previous_steps: after_runtime=True
         for decl in trees[path]['body']:
             if decl.get('type')=='ExportNamedDeclaration' and decl.get('declaration') is None and decl.get('source') is None:
                 for spec in decl.get('specifiers',[]):
