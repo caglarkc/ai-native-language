@@ -235,7 +235,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='jsAsyncGeneratorYield': lines.append(prefix+'_heap.jsAsyncGeneratorYield('+v(op['value'])+', '+callback(op['callee'])+', ['+', '.join(v(x) for x in op['captures'])+']);')
             elif kind=='jsGeneratorYield': lines.append(prefix+'_heap.jsGeneratorYield('+v(op['value'])+', '+callback(op['callee'])+', ['+', '.join(v(x) for x in op['captures'])+']);')
             elif kind=='jsGeneratorYieldStar': lines.append(prefix+'_heap.jsGeneratorYieldStar('+v(op['value'])+', '+callback(op['callee'])+', ['+', '.join(v(x) for x in op['captures'])+']);')
-            elif kind=='jsGeneratorContinue': lines.append(prefix+'_heap.jsGeneratorContinue('+callback(op['callee'])+', ['+', '.join(v(x) for x in op['args'])+']);')
+            elif kind in ('jsGeneratorContinue','jsAsyncGeneratorContinue'): lines.append(prefix+'_heap.jsGeneratorContinue('+callback(op['callee'])+', ['+', '.join(v(x) for x in op['args'])+']);')
             elif kind=='jsAsyncAwait': lines.append(prefix+'_heap.jsAsyncAwait('+v(op['value'])+', '+callback(op['callee'])+', ['+', '.join(v(x) for x in op['captures'])+']);')
             elif kind=='jsAsyncContinue': lines.append(prefix+'_heap.jsAsyncContinue('+callback(op['callee'])+', ['+', '.join(v(x) for x in op['args'])+']);')
             elif kind=='jsPromiseDrain': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = _heap.jsPromiseDrain('+str(op['limit'])+');')
