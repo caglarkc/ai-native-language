@@ -2285,9 +2285,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             elif kind=='LogicalExpression' and node.get('operator') in ('&&','||','??'):
                                                 children=(node.get('left'),node.get('right'))
                                             elif kind=='ConditionalExpression': children=(node.get('test'),node.get('consequent'),node.get('alternate'))
+                                            elif kind=='MemberExpression':
+                                                if node.get('optional') or node.get('object',{}).get('type')=='Super' or node.get('property',{}).get('type')=='PrivateIdentifier': return False
+                                                children=(node.get('object'),node.get('property')) if node.get('computed') else (node.get('object'),)
+                                            elif kind=='CallExpression':
+                                                if node.get('optional') or node.get('callee',{}).get('type')=='Super' or any(arg.get('type')=='SpreadElement' for arg in node.get('arguments',[])) or len(node.get('arguments',[]))>64: return False
+                                                children=(node.get('callee'),*node.get('arguments',[]))
                                             else: return safe_dynamic(node)
                                             if not all(safe_update_value(child,level+1) for child in children): return False
-                                            node['_lexicalRecursiveSuspension']=True;return True
+                                            if kind not in ('CallExpression','MemberExpression') or any(isinstance(child,dict) and child.get('_lexicalRecursiveSuspension') for child in children): node['_lexicalRecursiveSuspension']=True
+                                            return True
                                         if any(not isinstance(decl.get('init'),dict) or not (safe_update_value(decl.get('init')) if dynamic_lexical else numeric_expr(decl.get('init'),True)) for decl in decls): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical initializer')
                                         if not (test is None or safe_dynamic(test) if dynamic_lexical else numeric_condition(test)): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical test')
                                         def inspect_lexical_steps(items,level=0,catch_names=frozenset(),local_labels=()):
@@ -3004,6 +3011,34 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             else: callback_body=[{'op':'if','condition':status,'then':abrupt(inner,'throw',resumed),'else':success}];op='jsAsyncGeneratorAwait'
                                             definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});return [{'op':op,'value':value,'callee':callback,'captures':lexical_args(scope,active)}]
                                         return evaluate(current['argument'],sc,extras,after_argument,level+1)
+                                    if kind in ('MemberExpression','CallExpression'):
+                                        def member(node,scope,active,done):
+                                            def after_object(obj,object_scope,object_active):
+                                                object_key='@async-lexical-receiver:'+ident();local=dict(object_scope);local[object_key]=(obj,'dynamic');captured=object_active+((object_key,'dynamic'),)
+                                                def property_ready(key_value,key_scope,key_active):
+                                                    synthetic={'type':'MemberExpression','object':{'type':'Identifier','name':object_key},'computed':node.get('computed',False),'optional':False}
+                                                    if node.get('computed'):
+                                                        key_name='@async-lexical-key:'+ident();key_scope=dict(key_scope);key_scope[key_name]=(key_value,'dynamic');synthetic['property']={'type':'Identifier','name':key_name}
+                                                    else: synthetic['property']=node['property']
+                                                    ops=[];value=lexical_dynamic(synthetic,key_scope,ops,None);ops.extend(done(value,key_scope[object_key][0],key_scope,key_active));return ops
+                                                if node.get('computed'): return evaluate(node['property'],local,captured,property_ready,level+1)
+                                                return property_ready(None,local,captured)
+                                            return evaluate(node['object'],scope,active,after_object,level+1)
+                                        if kind=='MemberExpression': return member(current,sc,extras,lambda value,receiver,scope,active:continuation(value,scope,active))
+                                        def arguments(function,receiver,scope,active):
+                                            function_key='@async-lexical-function:'+ident();receiver_key='@async-lexical-this:'+ident();local=dict(scope);local[function_key]=(function,'dynamic');local[receiver_key]=(receiver,'dynamic');captured=active+((function_key,'dynamic'),(receiver_key,'dynamic'));args=current.get('arguments',[])
+                                            def next_argument(index,working,carried,arg_keys):
+                                                if index==len(args):
+                                                    length,zero,slot,caught,result=(ident() for _ in range(5));ops=[{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':length}];body=[{'op':'jsCall','id':result,'function':working[function_key][0],'receiver':working[receiver_key][0],'args':[working[key][0] for key in arg_keys]},{'op':'arrayStore','array':slot,'index':zero,'value':result}];ops.append({'op':'jsTry','body':body,'catchId':caught,'catch':abrupt(working,'throw',caught),'finally':[]});value=ident();ops.append({'op':'arrayLoad','id':value,'array':slot,'index':zero});ops.extend(continuation(value,working,carried));return ops
+                                                def after_argument(value,argument_scope,argument_active):
+                                                    key='@async-lexical-argument:'+ident();next_scope=dict(argument_scope);next_scope[key]=(value,'dynamic');return next_argument(index+1,next_scope,argument_active+((key,'dynamic'),),arg_keys+[key])
+                                                return evaluate(args[index],working,carried,after_argument,level+1)
+                                            return next_argument(0,local,captured,[])
+                                        callee=current['callee']
+                                        if callee.get('type')=='MemberExpression': return member(callee,sc,extras,arguments)
+                                        def after_callee(function,scope,active):
+                                            undefined=ident();ops=[{'op':'jsUndefined','id':undefined}];ops.extend(arguments(function,undefined,scope,active));return ops
+                                        return evaluate(callee,sc,extras,after_callee,level+1)
                                     if kind=='BinaryExpression':
                                         def after_left(left,scope,active):
                                             key='@async-lexical-expression:'+ident();local=dict(scope);local[key]=(left,'dynamic');captured=active+((key,'dynamic'),)
