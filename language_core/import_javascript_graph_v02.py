@@ -126,6 +126,12 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if kind=='UnaryExpression' and node.get('operator')=='!':
             value=static_value(node['argument'],path,depth+1)
             return not static_truthy(value)
+        if kind=='UnaryExpression' and node.get('operator')=='~':
+            value=static_value(node['argument'],path,depth+1)
+            if type(value) is StaticBigInt: return static_bigint(~value)
+            number=static_number(value)
+            unsigned=math.trunc(number)%0x100000000 if math.isfinite(number) else 0
+            return (~unsigned)&0xffffffff if unsigned&0x80000000 else ~unsigned
         if kind=='LogicalExpression' and node.get('operator') in ('&&','||','??'):
             left=static_value(node['left'],path,depth+1)
             op=node['operator']
@@ -136,7 +142,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if kind=='ConditionalExpression':
             condition=static_value(node['test'],path,depth+1)
             return static_value(node['consequent'] if static_truthy(condition) else node['alternate'],path,depth+1)
-        if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%'):
+        if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%','**','&','|','^','<<','>>'):
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1)
             if node['operator']=='+' and (type(left) is str or type(right) is str):
                 value=static_string(left)+static_string(right)
@@ -149,11 +155,24 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 if operator=='+': value=left+right
                 elif operator=='-': value=left-right
                 elif operator=='*': value=left*right
+                elif operator in ('&','|','^'):
+                    value=left & right if operator=='&' else left | right if operator=='|' else left ^ right
+                elif operator in ('<<','>>'):
+                    shift=int(right) if operator=='<<' else -int(right)
+                    if shift>13607 and left!=0: fail('RESOURCE_LIMIT','BigInt initializer shift')
+                    if shift < -13607: value=0 if left>=0 else -1
+                    else: value=left<<shift if shift>=0 else left>>-shift
+                elif operator=='**':
+                    if right<0: fail('UNSUPPORTED_FEATURE','negative BigInt initializer exponent')
+                    if abs(left)>1 and right*(abs(left).bit_length()-1)>13607: fail('RESOURCE_LIMIT','BigInt initializer exponent')
+                    if right>13607: value=1 if left==1 or left==-1 and right%2==0 else -1 if left==-1 else 0
+                    else: value=pow(left,right)
                 else:
                     quotient=abs(left)//abs(right)
                     if (left<0)!=(right<0): quotient=-quotient
                     value=quotient if operator=='/' else left-quotient*right
                 return static_bigint(value)
+            if node['operator'] not in ('+','-','*','/','%'): fail('UNSUPPORTED_FEATURE','JavaScript numeric initializer operator')
             # JavaScript Number arithmetic rounds every operation to binary64.
             left=static_number(left);right=static_number(right);operator=node['operator']
             if operator in ('/','%'):
