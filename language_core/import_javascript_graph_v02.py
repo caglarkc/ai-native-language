@@ -168,6 +168,22 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             if not math.isfinite(value): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite initializer')
             return value
         if kind=='Identifier' and node.get('name') in module_values[path]: return module_values[path][node['name']]
+        if kind=='MemberExpression' and not node.get('optional'):
+            target=static_value(node['object'],path,depth+1)
+            if type(target) is not str: fail('UNSUPPORTED_FEATURE','JavaScript initializer member receiver')
+            prop=node.get('property',{})
+            if node.get('computed'):
+                key=static_string(static_value(prop,path,depth+1))
+            elif prop.get('type')=='Identifier': key=prop.get('name')
+            else: fail('UNSUPPORTED_FEATURE','JavaScript initializer member key')
+            units=text_units(target)
+            if key=='length': return len(units) if number_profile=='i32' else float(len(units))
+            # A present string index is an immutable own property; absent keys
+            # can consult a mutable prototype and therefore remain unsupported.
+            if isinstance(key,str) and re.fullmatch(r'0|[1-9][0-9]*',key) and len(key)<=7:
+                index=int(key)
+                if index<len(units): return chr(units[index])
+            fail('UNSUPPORTED_FEATURE','JavaScript initializer string property')
         if kind=='SequenceExpression':
             expressions=node.get('expressions')
             if not isinstance(expressions,list) or not expressions: fail('INVALID_FORMAT','JavaScript initializer sequence')
