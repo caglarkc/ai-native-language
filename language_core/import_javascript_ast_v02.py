@@ -153,8 +153,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 part=pending.pop()
                 if isinstance(part,list): pending.extend(part);continue
                 if not isinstance(part,dict): continue
-                if part.get('type')=='NewExpression' or part.get('type')=='Identifier' and part.get('name') in ('Reflect','Proxy'): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function shadow construction')
-                if part.get('type')=='ThisExpression': fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function shadow receiver')
                 if part.get('type')=='FunctionDeclaration' and not any(part is function for function in nodes) and part.get('id',{}).get('name') in function_shadows: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm nested function shadow')
                 if part.get('type') in ('VariableDeclaration','CatchClause'):
                     for declaration in part.get('declarations',[]) if part.get('type')=='VariableDeclaration' else [part]:
@@ -174,6 +172,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if part.get('type')=='Identifier' and part.get('name')=='globalThis':
                 prop=parent.get('property',{}) if isinstance(parent,dict) else {}
                 if key!='object' or parent.get('type')!='MemberExpression' or parent.get('computed') or prop.get('name')=='globalThis' or prop.get('name') in set(fn_names)-function_shadows: fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function global observation')
+            if function_shadows and part.get('type')=='ThisExpression':
+                prop=parent.get('property',{}) if isinstance(parent,dict) else {};member=key=='object' and parent.get('type')=='MemberExpression' and not parent.get('computed') and prop.get('name')!='globalThis' and prop.get('name') not in set(fn_names)-function_shadows
+                other=parent.get('right') if key=='left' else parent.get('left') if key=='right' else None;comparison=parent.get('type')=='BinaryExpression' and parent.get('operator') in ('===','!==','==','!=') and isinstance(other,dict) and (other.get('type')=='Identifier' and other.get('name')=='undefined' or other.get('type')=='Literal' and other.get('value') is None)
+                if not (member or comparison or parent.get('type')=='UnaryExpression' and parent.get('operator')=='typeof'): fail('UNSUPPORTED_FEATURE','JavaScript standalone realm function receiver escape')
             pending.extend((value,part,field) for field,value in part.items())
         allowed_var_shadows=set();var_shadow_patterns={}
         def parse_var_object(pattern,level=0):
@@ -188,12 +190,31 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if value.get('type')=='AssignmentPattern': default=value.get('right');value=value.get('left',{})
                 if prop.get('type')!='Property' or prop.get('kind')!='init' or not isinstance(name,(str,dict)): return None
                 if value.get('type')=='Identifier': target=value.get('name')
-                elif value.get('type')=='ObjectPattern':
-                    nested=parse_var_object(value,level+1)
+                elif value.get('type') in ('ObjectPattern','ArrayPattern'):
+                    nested=(parse_var_object if value['type']=='ObjectPattern' else parse_var_array)(value,level+1)
                     if not nested: return None
-                    target=('object',nested)
+                    target=('object' if value['type']=='ObjectPattern' else 'array',nested)
                 else: return None
                 fields.append((name,target,default))
+            return fields or None
+        def parse_var_array(pattern,level=0):
+            if level>8: fail('RESOURCE_LIMIT','JavaScript var destructuring depth')
+            fields=[];elements=pattern.get('elements',[])
+            for index,element in enumerate(elements):
+                if element is None: fields.append((index,None,None));continue
+                if element.get('type')=='RestElement':
+                    value=element.get('argument',{})
+                    if index!=len(elements)-1 or value.get('type')!='Identifier': return None
+                    fields.append(('rest',value.get('name'),None));continue
+                value=element;default=None
+                if value.get('type')=='AssignmentPattern': default=value.get('right');value=value.get('left',{})
+                if value.get('type')=='Identifier': target=value.get('name')
+                elif value.get('type') in ('ObjectPattern','ArrayPattern'):
+                    nested=(parse_var_object if value['type']=='ObjectPattern' else parse_var_array)(value,level+1)
+                    if not nested: return None
+                    target=('object' if value['type']=='ObjectPattern' else 'array',nested)
+                else: return None
+                fields.append((index,target,default))
             return fields or None
         def var_pattern_names(fields):
             result=[]
@@ -219,18 +240,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     target=decl.get('id',{});init=decl.get('init')
                     if target.get('type')=='Identifier': specs.append((decl,[(None,target.get('name'),None)]));continue
                     if target.get('type')=='ArrayPattern' and isinstance(init,dict):
-                        fields=[];valid=True;elements=target.get('elements',[])
-                        for index,element in enumerate(elements):
-                            if element is None: fields.append((index,None,None));continue
-                            if element.get('type')=='RestElement':
-                                value=element.get('argument',{})
-                                if index!=len(elements)-1 or value.get('type')!='Identifier': valid=False;break
-                                fields.append(('rest',value.get('name'),None));continue
-                            value=element;default=None
-                            if value.get('type')=='AssignmentPattern': default=value.get('right');value=value.get('left',{})
-                            if value.get('type')!='Identifier': valid=False;break
-                            fields.append((index,value.get('name'),default))
-                        if not valid or not fields: break
+                        fields=parse_var_array(target)
+                        if not fields: break
                         specs.append((decl,fields));continue
                     if target.get('type')!='ObjectPattern' or not isinstance(init,dict): break
                     fields=parse_var_object(target)
@@ -3155,6 +3166,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     definitions=[]
     for fn in nodes:
         name=fn['id']['name'];fid,kinds,returns=signatures[name];scope={};mutable={};params=[]
+        top_receiver=None;top_new_target=None
+        if standalone_realm and name in function_shadows:
+            top_receiver=ident();top_new_target=ident();params.append({'id':top_receiver,'type':{'kind':'dynamic'}});scope['@this']=(top_receiver,'dynamic');scope['@newtarget']=(top_new_target,'dynamic');mutable['@this']=False;mutable['@newtarget']=False
         for param,t in zip(fn['params'],kinds):
             pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':descriptor(t)})
         top=fn['body']['body'];fn_strict=tree.get('sourceType')=='module' or bool(top and top[0].get('directive')=='use strict');top=top[1:] if top and top[0].get('directive')=='use strict' else top
@@ -3368,7 +3382,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if isinstance(assigned,dict) and assigned.get('type')=='Identifier' and assigned.get('name') in let_names: captured_mutables.add(assigned['name'])
                     search.extend(item.values())
             pending_logical.extend((child,part.get('type')) for child in part.values())
-        parameter_cells=[]
+        parameter_cells=([{'op':'jsNewTarget','id':top_new_target}] if top_new_target is not None else [])
         for param in fn['params']:
             name=param['name']
             if name in captured_mutables:
@@ -3427,7 +3441,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if default is not None:
                                 length,zero,scratch,missing=(ident() for _ in range(4));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':scratch,'element':{'kind':'dynamic'},'length':length},{'op':'dynamicIs','id':missing,'value':value,'type':{'kind':'jsundefined'}}]);entry,yes,no,result,saved=(ident() for _ in range(5));fallback=[];replacement,replacement_kind=expression(default,fallback,scope,depth+1);replacement=dynamic_value(replacement,replacement_kind,fallback);blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':missing,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':fallback,'term':{'kind':'yield','value':replacement}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);region.extend([{'op':'jsIteratorGuardThrow','iterator':iterator,'body':[{'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks},{'op':'arrayStore','array':scratch,'index':zero,'value':result}]},{'op':'arrayLoad','id':saved,'array':scratch,'index':zero}]);value=saved
                         if name is not None:
-                            temp='@var-pattern-value:'+ident();scope[temp]=(value,'dynamic');mutable[temp]=False;assignment={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':{'type':'Identifier','name':temp}}};region.extend(statements([assignment],scope,mutable,depth+1));scope.pop(temp,None);mutable.pop(temp,None)
+                            temp='@var-pattern-value:'+ident();scope[temp]=(value,'dynamic');mutable[temp]=False
+                            if isinstance(name,tuple):
+                                assignment={'type':'@varObjectPattern' if name[0]=='object' else '@varArrayPattern','source':{'type':'Identifier','name':temp},'fields':name[1]};nested=statements([assignment],scope,mutable,depth+1);region.append({'op':'jsIteratorGuardThrow','iterator':iterator,'body':nested})
+                            else:
+                                assignment={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':{'type':'Identifier','name':temp}}};region.extend(statements([assignment],scope,mutable,depth+1))
+                            scope.pop(temp,None);mutable.pop(temp,None)
                     done,unfinished=(ident() for _ in range(2));region.extend([{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':unfinished,'value':done},{'op':'if','condition':unfinished,'then':[{'op':'jsIteratorClose','iterator':iterator}],'else':[]}]);continue
                 if k=='@varObjectPattern':
                     source=item['source']
@@ -3445,7 +3464,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if default is not None:
                                 missing=ident();region.append({'op':'dynamicIs','id':missing,'value':value,'type':{'kind':'jsundefined'}});entry,yes,no,result=(ident() for _ in range(4));fallback=[];replacement,replacement_kind=expression(default,fallback,scope,depth+1);replacement=dynamic_value(replacement,replacement_kind,fallback);blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':missing,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':fallback,'term':{'kind':'yield','value':replacement}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});value=result
                         temp='@var-pattern-value:'+ident();scope[temp]=(value,'dynamic');mutable[temp]=False
-                        if isinstance(name,tuple): assignment={'type':'@varObjectPattern','source':{'type':'Identifier','name':temp},'fields':name[1]}
+                        if isinstance(name,tuple): assignment={'type':'@varObjectPattern' if name[0]=='object' else '@varArrayPattern','source':{'type':'Identifier','name':temp},'fields':name[1]}
                         else: assignment={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':{'type':'Identifier','name':temp}}}
                         region.extend(statements([assignment],scope,mutable,depth+1));scope.pop(temp,None);mutable.pop(temp,None)
                     continue
@@ -4211,7 +4230,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     if standalone_realm:
         realm=ident();realm_setup.append({'op':'jsStandaloneRealm','id':realm})
         for name in sorted(function_shadows):
-            target,kinds,result_kind=signatures[name];wrapper,receiver=(ident() for _ in range(2));params=[{'id':receiver,'type':{'kind':'dynamic'}}];operations=[];args=[]
+            target,kinds,result_kind=signatures[name];wrapper,receiver=(ident() for _ in range(2));params=[{'id':receiver,'type':{'kind':'dynamic'}}];operations=[];args=[receiver]
             for kind in kinds:
                 param=ident();params.append({'id':param,'type':{'kind':'dynamic'}})
                 if kind=='dynamic': args.append(param)
@@ -4220,7 +4239,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             result=ident();operations.append({'op':'call','id':result,'callee':target,'args':args})
             if result_kind!='dynamic': boxed=ident();operations.append({'op':'dynamicBox','id':boxed,'value':result});result=boxed
             operations.append({'op':'return','value':result});definitions.append({'op':'function','id':wrapper,'params':params,'returns':{'kind':'dynamic'},'body':operations})
-            key,value=(ident() for _ in range(2));realm_setup.extend([{'op':'text','id':key,'units':list(map(ord,name))},{'op':'jsFunctionNewObject','id':value,'callee':wrapper,'arity':len(kinds),'captures':[],'thisMode':'strict','name':name,'constructible':True},{'op':'jsObjectDefineDataDescriptor','object':realm,'key':key,'value':value,'writable':True,'enumerable':True,'configurable':False}])
+            source_fn=next(item for item in nodes if item['id']['name']==name);source_body=source_fn['body']['body'];strict=tree.get('sourceType')=='module' or bool(source_body and source_body[0].get('directive')=='use strict')
+            key,value=(ident() for _ in range(2));realm_setup.extend([{'op':'text','id':key,'units':list(map(ord,name))},{'op':'jsFunctionNewObject','id':value,'callee':wrapper,'arity':len(kinds),'captures':[],'thisMode':'strict' if strict else 'sloppy','name':name,'constructible':True},{'op':'jsObjectDefineDataDescriptor','object':realm,'key':key,'value':value,'writable':True,'enumerable':True,'configurable':False}])
     clock_setup=[]
     if standalone_clock:
         clock_function,clock_value=(ident() for _ in range(2));definitions.append({'op':'function','id':clock_function,'params':[],'returns':{'kind':'i64'},'body':[{'op':'effectCall','id':clock_value,'symbol':'clock.nowMillis','args':[],'params':[],'type':{'kind':'i64'}},{'op':'return','value':clock_value}]});clock_setup=[{'op':'jsStandaloneClockBind','callee':clock_function}]
@@ -4232,4 +4252,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     if standalone_timezone_rules:
         function,param,value=(ident() for _ in range(3));definitions.append({'op':'function','id':function,'params':[{'id':param,'type':{'kind':'i64'}}],'returns':{'kind':'i64'},'body':[{'op':'effectCall','id':value,'symbol':'timezone.utcToLocal','args':[param],'params':[{'kind':'i64'}],'type':{'kind':'i64'}},{'op':'return','value':value}]});clock_setup.append({'op':'jsStandaloneTimezoneRulesBind','utcToLocal':function})
     input_checks=[{'op':'jsTruthy','id':ident(),'value':item['id']} for item in input_nodes if item['type']['kind']=='dynamic']
-    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+realm_setup+clock_setup+([{'op':'jsDateEnableSetters','id':ident()}] if date_profile=='realm-utc' else [])+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})
+    entry_args=[x['id'] for x in input_nodes]
+    if standalone_realm and entry_name in function_shadows:
+        source_fn=next(item for item in nodes if item['id']['name']==entry_name);source_body=source_fn['body']['body'];strict=tree.get('sourceType')=='module' or bool(source_body and source_body[0].get('directive')=='use strict');receiver=ident();realm_setup.append({'op':'jsUndefined','id':receiver} if strict else {'op':'dynamicBox','id':receiver,'value':realm});entry_args.insert(0,receiver)
+    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+realm_setup+clock_setup+([{'op':'jsDateEnableSetters','id':ident()}] if date_profile=='realm-utc' else [])+[{'op':'call','id':out,'callee':entry_id,'args':entry_args},{'op':'return','value':out}]})
