@@ -342,7 +342,16 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         fail('UNSUPPORTED_FEATURE','JavaScript module export name')
     pending_local_exports=[]
     for path in names:
-        exports[path]={};imports[path]=set();import_order[path]=[];aliases[path]={};module_globals[path]={};module_values[path]={};module_steps[path]=[];after_runtime=False
+        # A module's top-level var names are initialized to undefined before
+        # its body executes. Unsupported nested var forms still fail later.
+        hoisted_vars=set()
+        for statement in trees[path].get('body',[]):
+            declaration=statement.get('declaration') if statement.get('type')=='ExportNamedDeclaration' else statement
+            if isinstance(declaration,dict) and declaration.get('type')=='VariableDeclaration' and declaration.get('kind')=='var':
+                for item in declaration.get('declarations',[]):
+                    target=item.get('id',{})
+                    if target.get('type')=='Identifier': hoisted_vars.add(target['name'])
+        exports[path]={};imports[path]=set();import_order[path]=[];aliases[path]={};module_globals[path]={};module_values[path]={name:undefined_value for name in hoisted_vars};module_steps[path]=[];after_runtime=False
         for decl in trees[path].get('body',[]):
             k=decl.get('type')
             if k=='ExpressionStatement' and decl.get('expression',{}).get('type')=='CallExpression':
