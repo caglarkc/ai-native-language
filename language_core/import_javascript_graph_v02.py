@@ -168,6 +168,15 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             if not math.isfinite(value): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite initializer')
             return value
         if kind=='Identifier' and node.get('name') in module_values[path]: return module_values[path][node['name']]
+        if kind=='SequenceExpression':
+            expressions=node.get('expressions')
+            if not isinstance(expressions,list) or not expressions: fail('INVALID_FORMAT','JavaScript initializer sequence')
+            if len(expressions)>10000: fail('RESOURCE_LIMIT','JavaScript initializer sequence')
+            for item in expressions: value=static_value(item,path,depth+1)
+            return value
+        if kind=='UnaryExpression' and node.get('operator')=='void':
+            static_value(node['argument'],path,depth+1)
+            return undefined_value
         if kind=='UnaryExpression' and node.get('operator')=='-' and node.get('argument',{}).get('type')=='Literal':
             value=node['argument'].get('value')
             if type(value) is int and 0<value<=1<<31 and number_profile=='i32': return -value
