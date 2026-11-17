@@ -362,7 +362,7 @@ class Heap:
         self._js_collection_prototypes={};self._js_collection_iterator_prototypes={};self._js_collection_entries=0
         self._js_template_sites={};self._js_template_units=0;self._js_template_segments=0
         self._js_new_target=None
-        self._js_active_function=None;self._js_class_frames=[];self._js_async_frames=[];self._js_generator_frames=[];self._js_generator_prototype=None;self._js_generator_function_prototype=None
+        self._js_active_function=None;self._js_class_frames=[];self._js_async_frames=[];self._js_generator_frames=[];self._js_generator_prototype=None;self._js_generator_function_prototype=None;self._js_async_generator_prototype=None;self._js_async_generator_function_prototype=None
         self._js_error_prototypes={}
         self._js_clock_adapter=None;self._js_timezone_adapter=None;self._js_timezone_to_local_adapter=None;self._js_timezone_name_adapter=None;self._js_standalone_timezone_requires_name=False
     def define_class(self, nominal, fields, parent=None):
@@ -880,6 +880,105 @@ class Heap:
             self.js_object_define_data_descriptor(prototype,Text.from_string('constructor'),function,True,False,True)
             self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),prototype),True,False,False)
         return function
+    def js_async_generator_function_prototype(self):
+        if self._js_async_generator_function_prototype is not None: return self._js_async_generator_function_prototype
+        ref=self.js_object_new();self._js_async_generator_function_prototype=ref
+        self.js_object_set_prototype(ref,self.js_function_default_prototype())
+        constructor=JSBuiltinPlaceholder('AsyncGeneratorFunction.constructor',self._heap_id);self._js_builtin_functions[constructor.name]=constructor
+        self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),DynamicValue(Type('jsfunction'),constructor),False,False,True)
+        self.js_object_define_data_descriptor(ref,Text.from_string('prototype'),DynamicValue(Type('jsobject'),self.js_async_generator_prototype()),False,False,True)
+        self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('AsyncGeneratorFunction')),True,False,False,True)
+        return ref
+
+    def js_async_generator_prototype(self):
+        if self._js_async_generator_prototype is not None: return self._js_async_generator_prototype
+        ref=self.js_object_new();self._js_async_generator_prototype=ref
+        async_iterator=self.js_object_new();self.js_object_set_prototype(async_iterator,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        iterator=JSBuiltinPlaceholder('AsyncIterator.prototype.iterator',self._heap_id);self._js_builtin_functions[iterator.name]=iterator
+        self.js_object_update_property_data_descriptor(async_iterator,self.js_symbol_well_known('asyncIterator'),DynamicValue(Type('jsfunction'),iterator),True,True,False,True)
+        self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),async_iterator))
+        for name in ('next','return','throw'):
+            builtin=JSBuiltinPlaceholder('AsyncGenerator.prototype.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+            self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
+        self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('AsyncGenerator')),True,False,False,True)
+        self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),DynamicValue(Type('jsobject'),self.js_async_generator_function_prototype()),False,False,True)
+        return ref
+
+    def js_async_generator_function_new(self,arity,callback,captures,this_mode,name):
+        function=self.js_function_new_object(arity,callback,captures,this_mode,name,False)
+        info=self._js_user_functions[function.value.object_id];info['async_generator_function']=True
+        backing=self._js_function_own_backing(function)
+        self.js_object_set_prototype(backing,DynamicValue(Type('jsobject'),self.js_async_generator_function_prototype()))
+        prototype=self.js_object_new();self.js_object_set_prototype(prototype,DynamicValue(Type('jsobject'),self.js_async_generator_prototype()))
+        self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),prototype),True,False,False)
+        return function
+
+    def js_async_generator_new(self,function,callback,args):
+        generator=self.js_generator_new(function,callback,args,default_prototype=self.js_async_generator_prototype)
+        self._js_object(generator.value)['async_generator_frame']={'requests':deque(),'busy':False,'pumping':False}
+        return generator
+
+    def js_async_generator_await(self,value,callback):
+        awaited=self.js_promise_static('resolve',self.js_intrinsic_callable('Promise'),[value])
+        if self._js_promise_reaction_count>=1000000: fail('RESOURCE_LIMIT','JavaScript Promise reactions')
+        self._js_promise_reaction_count+=1;reaction=('async_generator',callback);obj=self._js_object(awaited.value)
+        if obj['promise_state']=='pending': obj['promise_reactions'].append(reaction)
+        else: self.js_promise_enqueue(('reaction',obj['promise_state'],obj['promise_value'],reaction))
+
+    def js_async_generator_resume(self,method,receiver,args):
+        kind,raw=self._js_value(receiver)
+        if kind!='jsobject' or 'async_generator_frame' not in self._js_object(raw):
+            promise=self.js_promise_new();self.js_promise_settle(promise,'rejected',self.js_error_from_throw('javascript.TypeError'));return promise
+        if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired async generator frame')
+        promise=self.js_promise_new();frame=self._js_object(raw)['async_generator_frame'];value=args[0] if args else DynamicValue(Type('jsundefined'),None)
+        if len(frame['requests'])>=1000000: fail('RESOURCE_LIMIT','JavaScript async generator requests')
+        frame['requests'].append((method,value,promise));self.js_async_generator_pump(receiver)
+        return promise
+
+    def js_async_generator_pump(self,generator):
+        frame=self._js_object(generator.value)['async_generator_frame']
+        if frame['busy'] or frame['pumping']: return
+        frame['pumping']=True
+        def result(value,done):
+            obj=self.js_object_new();self.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+            self.js_object_define_data(obj,Text.from_string('value'),value);self.js_object_define_data(obj,Text.from_string('done'),DynamicValue(Type('bool'),done))
+            return DynamicValue(Type('jsobject'),obj)
+        def finish(state,value):
+            _,_,request=frame['requests'].popleft();self.js_promise_settle(request,state,value);frame['busy']=False
+            if not frame['pumping']: self.js_async_generator_pump(generator)
+        def advance(method,value):
+            try: outcome=self.js_generator_resume(method,generator,[value],_async_internal=True)
+            except VMThrow as error: finish('rejected',self.js_promise_throw_value(error));return
+            done=self.js_truthy(self.js_object_get(outcome.value,Text.from_string('done')))
+            yielded=self.js_object_get(outcome.value,Text.from_string('value'))
+            def awaited(state,settled):
+                if state=='rejected':
+                    if done: finish('rejected',settled)
+                    else: advance('throw',settled)
+                else: finish('fulfilled',result(settled,done))
+            try: self.js_async_generator_await(yielded,awaited)
+            except VMThrow as error: awaited('rejected',self.js_promise_throw_value(error))
+        try:
+            while frame['requests'] and not frame['busy']:
+                frame['busy']=True;method,value,_=frame['requests'][0]
+                state=self._js_object(generator.value)['generator_frame']['state']
+                if state=='completed' and method=='next':
+                    finish('fulfilled',result(DynamicValue(Type('jsundefined'),None),True));continue
+                if state=='completed' and method=='throw': finish('rejected',value);continue
+                if method=='return':
+                    def return_awaited(status,settled,state=state):
+                        if status=='rejected':
+                            if state in ('completed','suspendedStart'):
+                                self._js_object(generator.value)['generator_frame']['state']='completed';finish('rejected',settled)
+                            else: advance('throw',settled)
+                        elif state in ('completed','suspendedStart'):
+                            self._js_object(generator.value)['generator_frame']['state']='completed';finish('fulfilled',result(settled,True))
+                        else: advance('return',settled)
+                    try: self.js_async_generator_await(value,return_awaited)
+                    except VMThrow as error: return_awaited('rejected',self.js_promise_throw_value(error))
+                else: advance(method,value)
+        finally: frame['pumping']=False
+
     def js_generator_function_prototype(self):
         if self._js_generator_function_prototype is not None: return self._js_generator_function_prototype
         ref=self.js_object_new();self._js_generator_function_prototype=ref
@@ -917,8 +1016,8 @@ class Heap:
         self._js_user_functions[function.value.object_id]['generator_body']=True
         return function
 
-    def js_generator_new(self,function,callback,args,active=None):
-        prototype=self._js_constructor_prototype(function,self.js_generator_prototype)
+    def js_generator_new(self,function,callback,args,active=None,default_prototype=None):
+        prototype=self._js_constructor_prototype(function,default_prototype or self.js_generator_prototype)
         ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),prototype))
         self._js_object(ref)['generator_frame']={'state':'suspendedStart','function':function,'active':function if active is None else active,'callback':callback,'args':args,'captures':()}
         return DynamicValue(Type('jsobject'),ref)
@@ -970,9 +1069,9 @@ class Heap:
         if not self._js_generator_frames or self._js_active_function!=self._js_generator_frames[-1]: fail('UNSUPPORTED_FEATURE','JavaScript generator continuation outside active frame')
         raise JSGeneratorTransfer(callback,args)
 
-    def js_generator_resume(self,method,receiver,args):
+    def js_generator_resume(self,method,receiver,args,*,_async_internal=False):
         kind,raw=self._js_value(receiver)
-        if kind!='jsobject' or 'generator_frame' not in self._js_object(raw): raise VMThrow('javascript.TypeError')
+        if kind!='jsobject' or 'generator_frame' not in self._js_object(raw) or 'async_generator_frame' in self._js_object(raw) and not _async_internal: raise VMThrow('javascript.TypeError')
         frame=self._js_object(raw)['generator_frame'];state=frame['state'];undefined=DynamicValue(Type('jsundefined'),None)
         value=args[0] if args else undefined
         def result(value,done):
@@ -1092,6 +1191,9 @@ class Heap:
             metadata.update({'global.Math.'+method:(method,2 if method in ('atan2','hypot','imul','min','max','pow') else 0 if method=='random' else 1) for method in self._JS_MATH_METHODS})
             metadata.update({'global.Promise.'+name:(name,0 if name=='withResolvers' else 1) for name in ('all','allSettled','any','race','withResolvers','try')})
             metadata.update({'Generator.prototype.'+name:(name,1) for name in ('next','return','throw')})
+            metadata.update({'AsyncGenerator.prototype.'+name:(name,1) for name in ('next','return','throw')})
+            metadata['AsyncIterator.prototype.iterator']=('[Symbol.asyncIterator]',0)
+            metadata['AsyncGeneratorFunction.constructor']=('AsyncGeneratorFunction',1)
             metadata['GeneratorFunction.constructor']=('GeneratorFunction',1)
             metadata.update({'global.Promise.resolve':('resolve',1),'global.Promise.reject':('reject',1),'Promise.prototype.then':('then',2),'Promise.prototype.catch':('catch',1),'Promise.prototype.finally':('finally',1),'Promise.species':('get [Symbol.species]',0)})
             metadata['AsyncFunction.constructor']=('AsyncFunction',1)
@@ -1295,6 +1397,7 @@ class Heap:
             result=info['callback'](actual,arguments,*info['captures']);self._check(Type('dynamic'),result);return result
         arguments=list(args[:info['arity']])
         while len(arguments)<info['arity']: arguments.append(DynamicValue(Type('jsundefined'),None))
+        if info.get('async_generator_function'): return self.js_async_generator_new(function,info['callback'],(actual,*arguments,*info['captures']))
         if info.get('generator_function'): return self.js_generator_new(function,info['callback'],(actual,*arguments,*info['captures']))
         if info.get('async_function'):
             promise=self.js_promise_new()
@@ -1344,6 +1447,9 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
+        if name=='AsyncGeneratorFunction.constructor': fail('UNSUPPORTED_FEATURE','JavaScript AsyncGeneratorFunction constructor')
+        if name=='AsyncIterator.prototype.iterator': return receiver
+        if name in ('AsyncGenerator.prototype.next','AsyncGenerator.prototype.return','AsyncGenerator.prototype.throw'): return self.js_async_generator_resume(name.rsplit('.',1)[1],receiver,args)
         if name=='GeneratorFunction.constructor': fail('UNSUPPORTED_FEATURE','JavaScript GeneratorFunction constructor')
         if name in ('Generator.prototype.next','Generator.prototype.return','Generator.prototype.throw'): return self.js_generator_resume(name.rsplit('.',1)[1],receiver,args)
         if name=='AsyncFunction.constructor': fail('UNSUPPORTED_FEATURE','JavaScript AsyncFunction constructor')
@@ -2721,7 +2827,7 @@ class Heap:
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder):
-            if target.name in ('AsyncFunction.constructor','GeneratorFunction.constructor'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic function constructor')
+            if target.name in ('AsyncFunction.constructor','GeneratorFunction.constructor','AsyncGeneratorFunction.constructor'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic function constructor')
             if target.name in ('global.Date','global.Object','global.Array','global.String','global.Number','global.Boolean','global.RegExp','global.Promise','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
             raise VMThrow('javascript.TypeError')
         if not self._js_user_functions[target.object_id].get('constructible',False): raise VMThrow('javascript.TypeError')
@@ -3942,6 +4048,10 @@ class Heap:
                     if not once[0]: once[0]=True;self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
                 continue
             _,state,value,reaction=job;self._js_promise_reaction_count-=1
+            if reaction[0]=='async_generator':
+                if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired async generator frame')
+                reaction[1](state,value)
+                continue
             if reaction[0]=='async':
                 _,promise,callback,captures=reaction;previous=self._js_active_function;self._js_active_function=None
                 try: self.js_async_run(promise,lambda:callback(value,state=='rejected',*captures),None)
