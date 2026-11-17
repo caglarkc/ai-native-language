@@ -2164,7 +2164,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     child=pending_async_generator.pop()
                                     if isinstance(child,list): pending_async_generator.extend(child);continue
                                     if not isinstance(child,dict): continue
-                                    if child.get('type')=='AwaitExpression' and child is not awaited or child.get('type')=='YieldExpression' and child.get('delegate') and protected: fail('UNSUPPORTED_FEATURE','JavaScript async generator suspension profile')
+                                    if child.get('type')=='AwaitExpression' and child is not awaited: fail('UNSUPPORTED_FEATURE','JavaScript async generator suspension profile')
                                     if child.get('type')=='YieldExpression' and child not in tests: fail('UNSUPPORTED_FEATURE','JavaScript async generator nested yield')
                                     if child.get('type') in ('AssignmentExpression','UpdateExpression') and child not in tests: fail('UNSUPPORTED_FEATURE','JavaScript async generator expression mutation')
                                     pending_async_generator.extend(child.values())
@@ -2638,7 +2638,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             normal=[]
                                             if assignment is not None: assign(assignment,resumed,inner,normal,phase)
                                             normal.extend(phase_steps(items[1:],inner,phase,loop_context))
-                                        definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':resume_tests(params,returned,thrown,normal)});region.append({'op':'jsAsyncGeneratorYield' if is_async_generator else 'jsGeneratorYieldStar' if expr.get('delegate') else 'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
+                                        definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':resume_tests(params,returned,thrown,normal)});region.append({'op':('jsAsyncGeneratorYieldStar' if expr.get('delegate') else 'jsAsyncGeneratorYield') if is_async_generator else 'jsGeneratorYieldStar' if expr.get('delegate') else 'jsGeneratorYield','value':value,'callee':continuation,'captures':captures});return region
                                     value=operand(expr,sc,region,phase)
                                     if assignment is not None: assign(assignment,value,sc,region,phase)
                                     if item_kind=='ReturnStatement': return finish(sc,1,value,region)
@@ -2706,7 +2706,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             normal=[]
                                             if assignment is not None: assign(assignment,resumed,inner,normal,'finally')
                                             normal.extend(final_steps(items[1:],inner,status_param,saved_param,loop_context))
-                                        definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':resume_tests(params,returned,thrown,normal)});region.append({'op':'jsAsyncGeneratorYield' if is_async_generator else 'jsGeneratorYieldStar' if expr.get('delegate') else 'jsGeneratorYield','value':value,'callee':continuation,'captures':captures+[code,saved]});return region
+                                        definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':resume_tests(params,returned,thrown,normal)});region.append({'op':('jsAsyncGeneratorYieldStar' if expr.get('delegate') else 'jsAsyncGeneratorYield') if is_async_generator else 'jsGeneratorYieldStar' if expr.get('delegate') else 'jsGeneratorYield','value':value,'callee':continuation,'captures':captures+[code,saved]});return region
                                     value=operand(expr,sc,region,'finally')
                                     if assignment is not None: assign(assignment,value,sc,region,'finally')
                                     if item_kind in ('ReturnStatement','ThrowStatement'):
