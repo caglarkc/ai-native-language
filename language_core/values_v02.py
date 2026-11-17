@@ -352,7 +352,7 @@ class Heap:
         self._js_new_target=None
         self._js_active_function=None;self._js_class_frames=[];self._js_async_frames=[]
         self._js_error_prototypes={}
-        self._js_clock_adapter=None;self._js_timezone_adapter=None;self._js_timezone_to_local_adapter=None;self._js_timezone_name_adapter=None
+        self._js_clock_adapter=None;self._js_timezone_adapter=None;self._js_timezone_to_local_adapter=None;self._js_timezone_name_adapter=None;self._js_standalone_timezone_requires_name=False
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -1542,6 +1542,7 @@ class Heap:
                 return DynamicValue(Type('i32'),result)
             if method in ('toString','toDateString','toTimeString','toUTCString') and timestamp is None: return DynamicValue(Type('text'),Text.from_string('Invalid Date'))
             if method in ('toString','toDateString','toTimeString'):
+                if method in ('toString','toTimeString') and self._js_standalone_timezone_requires_name and self._js_timezone_name_adapter is None: fail('UNSUPPORTED_FEATURE','Date local formatting requires an authorized timezone name')
                 if self._js_timezone_to_local_adapter is None: fail('UNSUPPORTED_FEATURE','Date local formatting requires an authorized UTC-to-local adapter')
                 local=self._js_timezone_to_local_adapter(timestamp)
                 year,month,day,weekday,hour,minute,second,_=self._js_date_utc_fields(local)
@@ -2387,6 +2388,7 @@ class Heap:
         self.js_object_update_property_data_descriptor(reflect.value,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('Reflect')),True,False,False,True)
         self.js_object_define_data_descriptor(ref,Text.from_string('Reflect'),reflect,True,False,True)
         self.configure_js_global_this(global_object)
+        self._js_standalone_timezone_requires_name=True
         return global_object.value
 
     def configure_js_global_this(self, value):

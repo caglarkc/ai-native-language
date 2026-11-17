@@ -427,6 +427,20 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','description'))
                 if resolve(scope,op['description'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript symbol description')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsStandaloneTimezoneRulesBind':
+                record(op,('op','utcToLocal'))
+                if not isinstance(op['utcToLocal'],str) or op['utcToLocal'] not in functions: fail('INVALID_PROGRAM','JavaScript timezone function')
+                timezone_fn=functions[op['utcToLocal']]
+                if len(timezone_fn['params'])!=1 or timezone_fn['params'][0]['type']!=Type('i64') or timezone_fn['returns']!=Type('i64'): fail('INVALID_PROGRAM','JavaScript timezone function signature')
+
+            elif kind=='jsStandaloneTimezoneBind':
+                record(op,('op','localToUtc','utcToLocal','offsetMinutes'))
+                if type(op['offsetMinutes']) is not int or not -1439<=op['offsetMinutes']<=1439: fail('INVALID_PROGRAM','JavaScript fixed timezone offset')
+                for name in ('localToUtc','utcToLocal'):
+                    if not isinstance(op[name],str) or op[name] not in functions: fail('INVALID_PROGRAM','JavaScript timezone function')
+                    timezone_fn=functions[op[name]]
+                    if len(timezone_fn['params'])!=1 or timezone_fn['params'][0]['type']!=Type('i64') or timezone_fn['returns']!=Type('i64'): fail('INVALID_PROGRAM','JavaScript timezone function signature')
+
             elif kind=='jsStandaloneClockBind':
                 record(op,('op','callee'))
                 if not isinstance(op['callee'],str) or op['callee'] not in functions: fail('INVALID_PROGRAM','JavaScript clock function')
@@ -1032,6 +1046,49 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectSetIteratorSymbol': heap.js_object_set_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsObjectDefineIteratorSymbol': heap.js_object_define_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsSymbolNew': scope[op['id']]=heap.js_symbol_new(scope[op['description']])
+                elif kind=='jsStandaloneTimezoneRulesBind':
+                    if _shared_state is not None: fail('UNSUPPORTED_FEATURE','standalone JavaScript timezone in shared project')
+                    heap.js_global_this()
+                    if heap._js_timezone_adapter is not None or heap._js_timezone_to_local_adapter is not None or heap._js_timezone_name_adapter is not None: fail('CONFLICT','JavaScript timezone already configured')
+                    timezone_fn=functions[op['utcToLocal']]
+                    def timezone_rules_callback(value,fn=timezone_fn):
+                        if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript timezone frame')
+                        heap._check(Type('i64'),value);callback_depth[0]+=1
+                        try:
+                            if callback_depth[0]>128: fail('RESOURCE_LIMIT','JavaScript timezone callback depth')
+                            local={'__types__':value_types,fn['params'][0]['id']:value}
+                            outcome=execute(fn['body'],local,callback_depth[0])
+                            if outcome.kind=='throw': raise VMThrow(outcome.value)
+                            if outcome.kind!='return': fail('INVALID_PROGRAM','JavaScript timezone function did not return')
+                            heap._check(Type('i64'),outcome.value)
+                            if abs(outcome.value-value)>=86400000: fail('UNSUPPORTED_FEATURE','JavaScript timezone offset outside supported range')
+                            return outcome.value
+                        finally: callback_depth[0]-=1
+                    heap._js_timezone_to_local_adapter=timezone_rules_callback
+
+                elif kind=='jsStandaloneTimezoneBind':
+                    if _shared_state is not None: fail('UNSUPPORTED_FEATURE','standalone JavaScript timezone in shared project')
+                    heap.js_global_this()
+                    if heap._js_timezone_adapter is not None or heap._js_timezone_to_local_adapter is not None or heap._js_timezone_name_adapter is not None: fail('CONFLICT','JavaScript timezone already configured')
+                    offset=op['offsetMinutes']*60000
+                    def timezone_callback(fn,delta):
+                        def callback(value):
+                            if not heap._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript timezone frame')
+                            heap._check(Type('i64'),value);callback_depth[0]+=1
+                            try:
+                                if callback_depth[0]>128: fail('RESOURCE_LIMIT','JavaScript timezone callback depth')
+                                local={'__types__':value_types,fn['params'][0]['id']:value}
+                                outcome=execute(fn['body'],local,callback_depth[0])
+                                if outcome.kind=='throw': raise VMThrow(outcome.value)
+                                if outcome.kind!='return': fail('INVALID_PROGRAM','JavaScript timezone function did not return')
+                                heap._check(Type('i64'),outcome.value)
+                                if outcome.value!=value+delta: fail('UNSUPPORTED_FEATURE','JavaScript timezone fixed offset mismatch')
+                                return outcome.value
+                            finally: callback_depth[0]-=1
+                        return callback
+                    heap._js_timezone_adapter=timezone_callback(functions[op['localToUtc']],-offset)
+                    heap._js_timezone_to_local_adapter=timezone_callback(functions[op['utcToLocal']],offset)
+
                 elif kind=='jsStandaloneClockBind':
                     if _shared_state is not None: fail('UNSUPPORTED_FEATURE','standalone JavaScript clock in shared project')
                     heap.js_global_this()

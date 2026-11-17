@@ -24,6 +24,10 @@ Tek fonksiyon alımında `--numeric-coercion extended`, desteklenen JavaScript t
 
 `--standalone-clock` ayrıca verilirse `Date.now()` ve saat gerektiren Date çağrıları için `clock.nowMillis` adlı açık bir etki bağlanır. Bu seçenek `--standalone-realm` gerektirir. Programı üretirken `emit-javascript-v02 --effect-manifest MANIFEST.json` ile bu etkiyi bildirin; manifest sıfır argüman ve `i64` dönüşü, adaptör dosyasının SHA-256 özeti ve izin adını içermelidir. Üretilen `run`, uygun adaptör, doğrulama baytları ve izinleri çağırandan alır. Sistem saatine otomatik geçilmez. Yerel saat dilimi gerektiren Date işlemleri ayrı bir adaptör olmadan reddedilir. Bağlanan adaptör güvenilir host kodudur; özeti, işlevinin doğru veya deterministik olduğunu kanıtlamaz.
 
+Sabit zaman dilimi farkı için `--standalone-realm --standalone-timezone-offset MINUTES` kullanılabilir; dakika değeri yerel saat eksi UTC'dir. `timezone.localToUtc` ve `timezone.utcToLocal` etkileri manifestte `i64 → i64` olarak tanımlanmalı ve adaptörleri çağıran tarafından sağlanmalıdır. Her sonuç belirtilen sabit farka karşı denetlenir. Bu seçenek yaz saati geçişlerini veya bölge adlarını desteklemez; ortamın zaman dilimi kendiliğinden kullanılmaz.
+
+Değişen zaman dilimi kurallarını yalnız UTC'den yerel saate okumak için bunun yerine `--standalone-realm --standalone-timezone-rules` seçilebilir. Bu profil manifestte `timezone.utcToLocal` adlı `i64 → i64` etkisini ve çağıranın sağladığı yetkili kural adaptörünü ister. Yerel saatten UTC'ye dönüştüren constructor ve setter'lar ile bölge adı gerektiren biçimlendirme bu profilde reddedilir. İki zaman dilimi seçeneği birlikte kullanılamaz; adaptörün kullandığı kuralların doğruluğu ayrıca doğrulanmalıdır.
+
 Üretilen dosya orijinal fonksiyon imzasını doğrudan dışa açmaz; `run` adlı çalışma zamanı arayüzünü sunar. Örnekte `f64` girişi ve çıktısı IEEE 754 bitlerini taşıyan `{bits: BigInt}` nesneleridir; sonuç `run(...).result.value` içindedir. Bu arayüz genel amaçlı JavaScript modülleriyle doğrudan uyumluluk garantisi değildir.
 
 Tek giriş seçilen modüllü kaynaklar da bir manifest ile içe alınabilir:
