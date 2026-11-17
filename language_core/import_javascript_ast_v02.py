@@ -2344,6 +2344,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             elif kind=='SequenceExpression':
                                                 children=tuple(node.get('expressions',[]))
                                                 if not children or len(children)>64: return False
+                                            elif kind=='BinaryExpression' and node.get('operator')=='in' and node.get('left',{}).get('type')=='PrivateIdentifier':
+                                                children=(node.get('right'),)
                                             elif kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%','**','===','!==','<','<=','>','>='):
                                                 children=(node.get('left'),node.get('right'))
                                             elif kind=='LogicalExpression' and node.get('operator') in ('&&','||','??'):
@@ -3224,7 +3226,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     tail=[{'op':'jsObjectDefinePropertyData','object':value_scope[object_key][0],'key':value_scope[key_name][0],'value':value}];tail.extend(object_step(index+1,value_scope,value_active));return tail
                                                 if prop.get('method') or prop.get('kind') in ('get','set'):
                                                     method=copy.deepcopy(prop['value']);method['_objectMethod']=True;method['_inferredName']='';method_scope=dict(with_key);method_scope['@home']=(with_key[object_key][0],'jsobject');old_home=mutable.get('@home');mutable['@home']=False
-                                                    try: function=lexical_dynamic(method,method_scope,prefix,None)
+                                                    try: function=lexical_dynamic(method,method_scope,prefix,None,class_bindings)
                                                     finally:
                                                         if old_home is None: mutable.pop('@home',None)
                                                         else: mutable['@home']=old_home
@@ -3282,10 +3284,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     if kind=='AssignmentExpression':
                                                         value_key='@async-lexical-reference-value:'+ident();ref[value_key]=(value,'dynamic');operation={'type':'AssignmentExpression','operator':'=','left':synthetic,'right':{'type':'Identifier','name':value_key}}
                                                     else: operation={'type':'UpdateExpression','operator':current['operator'],'prefix':current.get('prefix',False),'argument':synthetic}
-                                                    ops=[];result=lexical_dynamic(operation,ref,ops,None);ops.extend(continuation(result,value_scope,value_active));return ops
+                                                    ops=[];result=lexical_dynamic(operation,ref,ops,None,class_bindings);ops.extend(continuation(result,value_scope,value_active));return ops
                                                 if kind=='AssignmentExpression':
                                                     if current['operator']=='=': return evaluate(current['right'],local_key,key_active,perform,level+1,chain_exit,class_tdz,class_bindings)
-                                                    getter_ops=[];old_value=lexical_dynamic(synthetic,local_key,getter_ops,None)
+                                                    getter_ops=[];old_value=lexical_dynamic(synthetic,local_key,getter_ops,None,class_bindings)
                                                     if current['operator'] in ('&&=','||=','??='): getter_ops.extend(logical_assignment(old_value,local_key,key_active,perform));return getter_ops
                                                     old_key='@async-lexical-compound-old:'+ident();with_old=dict(local_key);with_old[old_key]=(old_value,'dynamic');old_active=key_active+((old_key,'dynamic'),)
                                                     def calculate_member(value,value_scope,value_active):
@@ -3310,7 +3312,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     if node.get('computed'):
                                                         key_name='@async-lexical-key:'+ident();key_scope=dict(key_scope);key_scope[key_name]=(key_value,'dynamic');synthetic['property']={'type':'Identifier','name':key_name}
                                                     else: synthetic['property']=node['property']
-                                                    ops=[];value=lexical_dynamic(synthetic,key_scope,ops,None);ops.extend(done(value,key_scope[object_key][0],key_scope,key_active));return ops
+                                                    ops=[];value=lexical_dynamic(synthetic,key_scope,ops,None,class_bindings);ops.extend(done(value,key_scope[object_key][0],key_scope,key_active));return ops
                                                 def proceed():
                                                     if node.get('computed'): return evaluate(node['property'],local,captured,property_ready,level+1,chain_exit,class_tdz,class_bindings)
                                                     return property_ready(None,local,captured)
@@ -3366,6 +3368,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                             return evaluate(sequence[index],scope,active,lambda value,inner,carried:sequence_step(index+1,inner,carried),level+1,chain_exit,class_tdz,class_bindings)
                                         return sequence_step(0,sc,extras)
                                     if kind=='BinaryExpression':
+                                        if current.get('operator')=='in' and current.get('left',{}).get('type')=='PrivateIdentifier':
+                                            def after_private_object(value,scope,active):
+                                                key='@async-lexical-private-brand:'+ident();local=dict(scope);local[key]=(value,'dynamic');expr={'type':'BinaryExpression','operator':'in','left':current['left'],'right':{'type':'Identifier','name':key}};ops=[];result=lexical_dynamic(expr,local,ops,None,class_bindings);ops.extend(continuation(result,scope,active));return ops
+                                            return evaluate(current['right'],sc,extras,after_private_object,level+1,chain_exit,class_tdz,class_bindings)
                                         def after_left(left,scope,active):
                                             key='@async-lexical-expression:'+ident();local=dict(scope);local[key]=(left,'dynamic');captured=active+((key,'dynamic'),)
                                             def after_right(right,right_scope,right_active):
