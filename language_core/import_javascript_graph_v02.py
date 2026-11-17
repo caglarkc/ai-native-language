@@ -1,8 +1,9 @@
-"""Closed ES-module graph importer for explicit i32/boolean signatures.
+"""Bounded ES-module graph importer with explicit entry signatures.
 
-Imports are statically bound to supplied artifacts. Module-level state permits
-bounded pure bool/i32 let/const initializers; dynamic import and module effects
-are rejected. Node/Acorn remain unbound external tooling.
+Imports are statically bound to supplied artifacts. Module state can contain
+selected primitive values and pure initializers; a collection may also request
+the separately bounded runtime initialization profile. Dynamic import and
+unsupported module effects remain rejected. Node/Acorn are external tooling.
 """
 import copy
 import hashlib
