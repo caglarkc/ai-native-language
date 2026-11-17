@@ -2605,6 +2605,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         def body_try(item,tail,scope,bridge=None,outer_lexical=None):
                             if len(body_names)+3>64: fail('RESOURCE_LIMIT','JavaScript async generator for-await try captures')
                             outer_lexical={} if outer_lexical is None else dict(outer_lexical)
+                            own_labels=tuple(statement.get('_generatorLabels',[]));ancestor_labels=tuple(sorted(outer_bridge.get('_labels',{}))) if outer_bridge is not None else ();all_labels=tuple(dict.fromkeys(own_labels+ancestor_labels))
+                            if len(all_labels)>16: fail('RESOURCE_LIMIT','JavaScript async generator labelled target count')
+                            pending_labels={(label,kind):5+index*2+(1 if kind=='continue' else 0) for index,label in enumerate(all_labels) for kind in ('break','continue')}
                             try_items=item['block']['body'];handler=item.get('handler');catch_items=handler['body']['body'] if handler else [];catch_name=handler['param']['name'] if handler and handler.get('param') else None;finalizer=item.get('finalizer');final_items=finalizer['body'] if finalizer else [];try_expansion=[0];catch_key='@async-for-await-catch:'+ident()
                             inherited=sorted((key,binding[1]) for key,binding in scope.items() if key not in body_names)
                             if len(body_names)+len(inherited)+3>64: fail('RESOURCE_LIMIT','JavaScript async generator nested try captures')
@@ -2623,6 +2626,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if kind=='break': return close_async(sc,'break')
                                 if kind=='continue': return [{'op':'jsAsyncGeneratorContinue','callee':check_id,'args':next_args(sc)}]
                                 return close_async(sc,kind,value)
+                            def propagate_label(sc,label,kind):
+                                if bridge is not None:
+                                    labels=bridge.get('_labels',{})
+                                    if label not in labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator protected outer label')
+                                    return [{'op':'jsAsyncGeneratorContinue','callee':labels[label][kind],'args':[sc[key][0] for key in bridge['names']]}]
+                                if label in own_labels: return close_async(sc,'break') if kind=='break' else [{'op':'jsAsyncGeneratorContinue','callee':check_id,'args':next_args(sc)}]
+                                return close_async(sc,'outer-'+kind,label=label)
                             def try_scope(sc,catch_phase):
                                 local=dict(sc);local_mutable=dict(body_mutable)
                                 for lexical_name,lexical_key in outer_lexical.items(): local[lexical_name]=sc[lexical_key];local_mutable[lexical_name]=True
@@ -2644,7 +2654,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if binding is None or binding[1]!='cell:dynamic': fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await try assignment')
                                 evaluated=[];async_generator_assign(expr,local,local_mutable,evaluated);caught=ident();region.append({'op':'jsTry','body':evaluated,'catchId':caught,'catch':on_throw(caught),'finally':[]})
                             def finish_final(sc,code,saved):
-                                one,two,three,four,is_return,is_throw,is_break,is_continue=(ident() for _ in range(8));return [{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'const','id':three,'type':{'kind':'i32'},'value':'3'},{'op':'const','id':four,'type':{'kind':'i32'},'value':'4'},{'op':'eq','id':is_return,'left':code,'right':one},{'op':'eq','id':is_throw,'left':code,'right':two},{'op':'eq','id':is_break,'left':code,'right':three},{'op':'eq','id':is_continue,'left':code,'right':four},{'op':'if','condition':is_return,'then':propagate(sc,'return',saved),'else':[{'op':'if','condition':is_throw,'then':propagate(sc,'throw',saved),'else':[{'op':'if','condition':is_break,'then':propagate(sc,'break'),'else':[{'op':'if','condition':is_continue,'then':propagate(sc,'continue'),'else':propagate(sc,'normal')}]}]}]}]
+                                region=[];normal=propagate(sc,'normal')
+                                for (label,kind),number in reversed(tuple(pending_labels.items())):
+                                    constant,match=(ident() for _ in range(2));region.extend([{'op':'const','id':constant,'type':{'kind':'i32'},'value':str(number)},{'op':'eq','id':match,'left':code,'right':constant}]);normal=[{'op':'if','condition':match,'then':propagate_label(sc,label,kind),'else':normal}]
+                                one,two,three,four,is_return,is_throw,is_break,is_continue=(ident() for _ in range(8));region.extend([{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'const','id':three,'type':{'kind':'i32'},'value':'3'},{'op':'const','id':four,'type':{'kind':'i32'},'value':'4'},{'op':'eq','id':is_return,'left':code,'right':one},{'op':'eq','id':is_throw,'left':code,'right':two},{'op':'eq','id':is_break,'left':code,'right':three},{'op':'eq','id':is_continue,'left':code,'right':four},{'op':'if','condition':is_return,'then':propagate(sc,'return',saved),'else':[{'op':'if','condition':is_throw,'then':propagate(sc,'throw',saved),'else':[{'op':'if','condition':is_break,'then':propagate(sc,'break'),'else':[{'op':'if','condition':is_continue,'then':propagate(sc,'continue'),'else':normal}]}]}]}]);return region
                             def nested_bridge(nested,remaining,sc,phase,catch_phase=False,loop_context=None,code=None,saved=None):
                                 nested_scope=dict(sc);code_key='@async-for-await-pending-code:'+ident();value_key='@async-for-await-pending-value:'+ident()
                                 if phase=='finally': nested_scope[code_key]=(code,'i32');nested_scope[value_key]=(saved,'dynamic')
@@ -2666,13 +2679,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     else: body=begin_final(mapped,{'return':1,'break':3,'continue':4}[completion],value,[])
                                     definitions.append({'op':'function','id':function,'params':params,'returns':{'kind':'dynamic'},'body':body});callbacks[completion]=function
                                 label_targets={}
-                                for label in statement.get('_generatorLabels',[]):
+                                for label in all_labels:
                                     targets={}
                                     for completion in ('break','continue'):
                                         function=ident();params=[];mapped={}
                                         for key,(_,kind) in bridge_entries:
                                             param=ident();params.append({'id':param,'type':descriptor(kind)});mapped[key]=(param,kind)
-                                        body=propagate(mapped,completion) if phase=='finally' else begin_final(mapped,3 if completion=='break' else 4,None,[])
+                                        body=propagate_label(mapped,label,completion) if phase=='finally' else begin_final(mapped,pending_labels[(label,completion)],None,[])
                                         definitions.append({'op':'function','id':function,'params':params,'returns':{'kind':'dynamic'},'body':body});targets[completion]=function
                                     label_targets[label]=targets
                                 callbacks['names']=bridge_names;callbacks['_forAwaitDepth']=nesting;callbacks['_labels']=label_targets;lexical=dict(outer_lexical)
@@ -2710,7 +2723,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 current=items[0];kind=current['type'];expr=current.get('expression') if kind=='ExpressionStatement' else current.get('argument');region=[];on_throw=lambda value:propagate(sc,'throw',value)
                                 if kind in ('BreakStatement','ContinueStatement'):
                                     label=current.get('label')
-                                    if label is not None and label.get('name') not in statement.get('_generatorLabels',[]): fail('UNSUPPORTED_FEATURE','JavaScript async generator protected outer label')
+                                    if label is not None:
+                                        label_name=label.get('name');target='break' if kind=='BreakStatement' else 'continue'
+                                        if (label_name,target) not in pending_labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator protected outer label')
+                                        return propagate_label(sc,label_name,target)
                                     if loop_context is not None and current.get('label') is None: return inner_loop_transfer(sc,loop_context,kind=='ContinueStatement',code,saved)
                                     return propagate(sc,'break') if kind=='BreakStatement' else propagate(sc,'continue')
                                 if kind in ('WhileStatement','ForStatement'): return protected_loop(current,items[1:],sc,'finally',False,loop_context,code,saved)
@@ -2751,7 +2767,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 current=items[0];kind=current['type'];expr=current.get('expression') if kind=='ExpressionStatement' else current.get('argument');region=[];on_throw=lambda value:dispatch_throw(sc,value,catch_phase)
                                 if kind in ('BreakStatement','ContinueStatement'):
                                     label=current.get('label')
-                                    if label is not None and label.get('name') not in statement.get('_generatorLabels',[]): fail('UNSUPPORTED_FEATURE','JavaScript async generator protected outer label')
+                                    if label is not None:
+                                        label_name=label.get('name');target='break' if kind=='BreakStatement' else 'continue'
+                                        if (label_name,target) not in pending_labels: fail('UNSUPPORTED_FEATURE','JavaScript async generator protected outer label')
+                                        return begin_final(sc,pending_labels[(label_name,target)],None,region)
                                     if loop_context is not None and current.get('label') is None: return inner_loop_transfer(sc,loop_context,kind=='ContinueStatement')
                                     return begin_final(sc,3 if kind=='BreakStatement' else 4,None,region)
                                 if kind in ('WhileStatement','ForStatement'): return protected_loop(current,items[1:],sc,'try',catch_phase,loop_context)
@@ -2794,10 +2813,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 function=ident();params,mapped=body_params();value=None
                                 if completion in ('return','throw'): value=ident();params.append({'id':value,'type':{'kind':'dynamic'}})
                                 body=body_sequence(remaining,mapped) if completion=='normal' else close_async(mapped,completion,value);definitions.append({'op':'function','id':function,'params':params,'returns':{'kind':'dynamic'},'body':body});callbacks[completion]=function
-                            for label in statement.get('_generatorLabels',[]):
+                            own_labels=tuple(statement.get('_generatorLabels',[]));ancestor_labels=tuple(outer_bridge.get('_labels',{})) if outer_bridge is not None else ()
+                            for label in tuple(dict.fromkeys(own_labels+ancestor_labels)):
                                 targets={}
                                 for completion in ('break','continue'):
-                                    function=ident();params,mapped=body_params();body=close_async(mapped,'break') if completion=='break' else [{'op':'jsAsyncGeneratorContinue','callee':check_id,'args':next_args(mapped)}];definitions.append({'op':'function','id':function,'params':params,'returns':{'kind':'dynamic'},'body':body});targets[completion]=function
+                                    function=ident();params,mapped=body_params()
+                                    if label in own_labels: body=close_async(mapped,'break') if completion=='break' else [{'op':'jsAsyncGeneratorContinue','callee':check_id,'args':next_args(mapped)}]
+                                    else: body=close_async(mapped,'outer-'+completion,label=label)
+                                    definitions.append({'op':'function','id':function,'params':params,'returns':{'kind':'dynamic'},'body':body});targets[completion]=function
                                 labels[label]=targets
                             callbacks['names']=body_names;callbacks['_forAwaitDepth']=nesting;callbacks['_labels']=labels;return lower_async_for_await(nested,[],dict(sc),dict(body_mutable),callbacks,outer_lexical)
                         def body_sequence(items,sc):
