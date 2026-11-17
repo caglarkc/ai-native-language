@@ -428,9 +428,10 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 call=decl['expression'];callee=call.get('callee',{})
                 if not manifest.get('runtimeInitialization',False) or not _collection or callee.get('type')!='Identifier' or call.get('optional') or not isinstance(call.get('arguments'),list): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer call')
                 module_steps[path].append(copy.deepcopy(call));after_runtime=True;continue
-            if (after_runtime or manifest.get('runtimeInitialization',False) and _collection) and k=='ExpressionStatement' and decl.get('expression',{}).get('type')=='AssignmentExpression':
+            if (after_runtime or manifest.get('runtimeInitialization',False) and _collection) and k=='ExpressionStatement' and decl.get('expression',{}).get('type') in ('AssignmentExpression','UpdateExpression'):
                 assignment=decl['expression'];target=assignment.get('left',{})
-                if assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript runtime global assignment')
+                if assignment.get('type')=='UpdateExpression': target=assignment.get('argument',{})
+                if assignment.get('operator') not in ('=','+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^=','&&=','||=','??=','++','--') or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript runtime global assignment')
                 module_steps[path].append(copy.deepcopy(assignment));after_runtime=True;continue
             if (after_runtime or manifest.get('runtimeInitialization',False) and _collection) and k in ('IfStatement','WhileStatement','ForStatement'):
                 def supported_step(statement,depth=0,loops=0):
@@ -455,7 +456,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                         assignment=statement.get('expression',{})
                         if assignment.get('type')=='UpdateExpression' and assignment.get('operator') in ('++','--'):
                             target=assignment.get('argument',{})
-                        elif assignment.get('type')=='AssignmentExpression' and assignment.get('operator')=='=':
+                        elif assignment.get('type')=='AssignmentExpression' and assignment.get('operator') in ('=','+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^=','&&=','||=','??='):
                             target=assignment.get('left',{})
                         else: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
                         if target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
@@ -646,10 +647,10 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     runtime_steps=[];synthetic_exports=set()
     for path in order:
         for call in module_steps[path]:
-            if call.get('type') in ('AssignmentExpression','IfStatement','WhileStatement','ForStatement'):
+            if call.get('type') in ('AssignmentExpression','UpdateExpression','IfStatement','WhileStatement','ForStatement'):
                 internal='__p_init_assignment_'+hashlib.sha256((path+'\0'+str(len(runtime_steps))).encode('utf-8')).hexdigest()
                 if (path,internal) in functions or internal in module_globals[path] or internal in aliases[path] or source_mentions(internal): fail('CONFLICT','JavaScript initializer name')
-                statement={'type':'ExpressionStatement','expression':call} if call['type']=='AssignmentExpression' else call
+                statement={'type':'ExpressionStatement','expression':call} if call['type'] in ('AssignmentExpression','UpdateExpression') else call
                 fn={'type':'FunctionDeclaration','id':{'type':'Identifier','name':internal},'params':[],'body':{'type':'BlockStatement','body':[statement,{'type':'ReturnStatement','argument':{'type':'Literal','value':0}}]}}
                 functions[(path,internal)]=fn;signatures[path][internal]={'params':[],'returns':'i32'}
                 exports[path][internal]=('function',(path,internal));synthetic_exports.add((path,internal));runtime_steps.append({'module':path,'name':internal});continue
