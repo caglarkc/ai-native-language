@@ -90,12 +90,14 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             condition=static_value(node['test'],path,depth+1)
             if type(condition) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
             return static_value(node['consequent'] if condition else node['alternate'],path,depth+1)
-        if kind=='BinaryExpression' and node.get('operator') in ('+','-','*'):
+        if kind=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%'):
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1)
             if type(left) not in (int,float) or type(right) not in (int,float): fail('UNSUPPORTED_FEATURE','JavaScript initializer numeric operands')
             # JavaScript Number arithmetic rounds every operation to binary64.
             left=float(left);right=float(right);operator=node['operator']
-            value=left+right if operator=='+' else left-right if operator=='-' else left*right
+            if operator in ('/','%') and right==0: fail('UNSUPPORTED_FEATURE','JavaScript nonfinite initializer')
+            value=(left+right if operator=='+' else left-right if operator=='-' else left*right if operator=='*'
+                   else left/right if operator=='/' else math.fmod(left,right))
             if not math.isfinite(value): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite initializer')
             # Preserve negative zero rather than silently converting it to i32.
             if number_profile=='i32' and value.is_integer() and -(1<<31)<=value<(1<<31) and (value!=0 or math.copysign(1,value)>0): return int(value)
