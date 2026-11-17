@@ -2277,8 +2277,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         def safe_update_value(node):
                                             if not isinstance(node,dict): return False
                                             if node.get('type')=='BinaryExpression' and node.get('operator') in ('+','-','*','/','%','===','!==','<','<=','>','>='):
-                                                left,right=node.get('left'),node.get('right');suspend=left if isinstance(left,dict) and left.get('type') in ('AwaitExpression','YieldExpression') else right if isinstance(right,dict) and right.get('type') in ('AwaitExpression','YieldExpression') else None;other=right if suspend is left else left
-                                                if suspend is not None and isinstance(other,dict) and other.get('type')=='Literal' and type(other.get('value')) in (int,float,str,bool) and isinstance(suspend.get('argument'),dict) and safe_dynamic(suspend['argument']): suspend['_lexicalSuspendedOperand']=True;return True
+                                                operands=(node.get('left'),node.get('right'));suspended=[part for part in operands if isinstance(part,dict) and part.get('type') in ('AwaitExpression','YieldExpression')]
+                                                if suspended and all(isinstance(part,dict) and (isinstance(part.get('argument'),dict) and safe_dynamic(part['argument']) if part in suspended else safe_dynamic(part)) for part in operands):
+                                                    for part in suspended: part['_lexicalSuspendedOperand']=True
+                                                    return True
                                             return node.get('type') in ('AwaitExpression','YieldExpression') and isinstance(node.get('argument'),dict) and safe_dynamic(node['argument']) or safe_dynamic(node)
                                         if any(not isinstance(decl.get('init'),dict) or not (safe_update_value(decl.get('init')) if dynamic_lexical else numeric_expr(decl.get('init'),True)) for decl in decls): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical initializer')
                                         if not (test is None or safe_dynamic(test) if dynamic_lexical else numeric_condition(test)): fail('UNSUPPORTED_FEATURE','JavaScript async generator for-await lexical test')
@@ -2961,9 +2963,39 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if context is not None:
                                     for key,value_key in context.get('aliases',{}).items(): local[key]=mapped[value_key]
                                 evaluated=[];value,kind=expression(node,evaluated,local,depth+1);value=dynamic_value(value,kind,evaluated);evaluated.append({'op':'arrayStore','array':slot,'index':zero,'value':value});ops.append({'op':'jsTry','body':evaluated,'catchId':caught,'catch':lexical_route(context,'throw',dict(mapped),caught),'finally':[]});out=ident();ops.append({'op':'arrayLoad','id':out,'array':slot,'index':zero});return out
+                            def suspended_binary(node,mapped,finish,uninitialized=frozenset()):
+                                keys=('@async-lexical-binary:'+ident(),'@async-lexical-binary:'+ident());operands=(node['left'],node['right']);expression_node=copy.deepcopy(node);expression_node['left']={'type':'Identifier','name':keys[0]};expression_node['right']={'type':'Identifier','name':keys[1]}
+                                def evaluate_operand(index,sc,extras):
+                                    if index==2:
+                                        ops=[];result=lexical_dynamic(expression_node,sc,ops,None);ops.extend(finish(result,sc));return ops
+                                    operand=operands[index];is_suspended=operand.get('type') in ('AwaitExpression','YieldExpression') and operand.get('_lexicalSuspendedOperand');argument=operand['argument'] if is_suspended else operand;pending=[argument];tdz=False
+                                    while pending:
+                                        part=pending.pop()
+                                        if isinstance(part,list): pending.extend(part);continue
+                                        if not isinstance(part,dict): continue
+                                        if part.get('type')=='Identifier' and part.get('name') in uninitialized: tdz=True;break
+                                        if part.get('type')=='MemberExpression' and not part.get('computed'): pending.append(part.get('object'));continue
+                                        if part.get('type')=='Property' and not part.get('computed') and not part.get('shorthand'): pending.append(part.get('value'));continue
+                                        pending.extend(part.values())
+                                    if tdz:
+                                        if argument.get('type')=='Identifier': return lexical_tdz(sc)
+                                        fail('UNSUPPORTED_FEATURE','JavaScript lexical initializer TDZ evaluation order')
+                                    ops=[];value=lexical_dynamic(argument,sc,ops,None)
+                                    if not is_suspended:
+                                        local=dict(sc);local[keys[index]]=(value,'dynamic');ops.extend(evaluate_operand(index+1,local,extras+((keys[index],'dynamic'),)));return ops
+                                    is_yield=operand['type']=='YieldExpression';callback,resumed,status=(ident() for _ in range(3));params,inner=lexical_params(extras);params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':status,'type':{'kind':'i32' if is_yield else 'bool'}}]+params;inner[keys[index]]=(resumed,'dynamic');success=evaluate_operand(index+1,inner,extras+((keys[index],'dynamic'),))
+                                    if is_yield:
+                                        one,two,is_return,is_throw=(ident() for _ in range(4));callback_body=[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':status,'right':one},{'op':'eq','id':is_throw,'left':status,'right':two},{'op':'if','condition':is_return,'then':abrupt(inner,'return',resumed),'else':[{'op':'if','condition':is_throw,'then':abrupt(inner,'throw',resumed),'else':success}]}];op='jsAsyncGeneratorYieldStar' if operand.get('delegate') else 'jsAsyncGeneratorYield'
+                                    else: callback_body=[{'op':'if','condition':status,'then':abrupt(inner,'throw',resumed),'else':success}];op='jsAsyncGeneratorAwait'
+                                    definitions.append({'op':'function','id':callback,'params':params,'returns':{'kind':'dynamic'},'body':callback_body});ops.append({'op':op,'value':value,'callee':callback,'captures':lexical_args(sc,extras)});return ops
+                                return evaluate_operand(0,mapped,())
                             def update_sequence(parts,index,mapped):
                                 if index==len(parts): return [{'op':'jsAsyncGeneratorContinue','callee':lexical_check_id,'args':lexical_args(mapped)}]
-                                part=parts[index];candidate,post,post_key=suspension(part.get('right') if part.get('type')=='AssignmentExpression' else None);ops=[]
+                                part=parts[index];rhs=part.get('right') if part.get('type')=='AssignmentExpression' else None;candidate,post,post_key=suspension(rhs);ops=[]
+                                if candidate is not None and isinstance(rhs,dict) and rhs.get('type')=='BinaryExpression':
+                                    def finish(result,inner):
+                                        success=[];async_generator_store(part['left']['name'],result,inner,success);success.extend(update_sequence(parts,index+1,inner));return success
+                                    return suspended_binary(rhs,mapped,finish)
                                 if candidate is not None:
                                     value=lexical_dynamic(candidate['argument'],mapped,ops,None);is_yield=candidate['type']=='YieldExpression';callback,resumed,status=(ident() for _ in range(3));params,inner=lexical_params();params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':status,'type':{'kind':'i32' if is_yield else 'bool'}}]+params;success=[];result=resumed
                                     if post is not None: inner[post_key]=(resumed,'dynamic');result=lexical_dynamic(post,inner,success,None)
@@ -3205,10 +3237,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if part.get('type')=='MemberExpression' and not part.get('computed'): pending.append(part.get('object'));continue
                                         if part.get('type')=='Property' and not part.get('computed') and not part.get('shorthand'): pending.append(part.get('value'));continue
                                         pending.extend(part.values())
-                                    if tdz:
+                                    candidate,post,post_key=suspension(initializer)
+                                    if tdz and not (candidate is not None and initializer.get('type')=='BinaryExpression'):
                                         if initializer.get('type')=='Identifier' or initializer.get('type') in ('AwaitExpression','YieldExpression') and initializer.get('argument',{}).get('type')=='Identifier': return lexical_tdz(mapped)
                                         fail('UNSUPPORTED_FEATURE','JavaScript lexical initializer TDZ evaluation order')
-                                    ops=[];candidate,post,post_key=suspension(initializer);is_suspended=candidate is not None;argument=candidate['argument'] if is_suspended else initializer;value=lexical_dynamic(argument,mapped,ops,None)
+                                    if candidate is not None and initializer.get('type')=='BinaryExpression':
+                                        def finish(result,inner):
+                                            success=[];async_generator_store(key,result,inner,success);success.extend(initialize(index+1,inner));return success
+                                        return suspended_binary(initializer,mapped,finish,uninitialized)
+                                    ops=[];is_suspended=candidate is not None;argument=candidate['argument'] if is_suspended else initializer;value=lexical_dynamic(argument,mapped,ops,None)
                                     if not is_suspended:
                                         async_generator_store(key,value,mapped,ops);ops.extend(initialize(index+1,mapped));return ops
                                     is_yield=candidate['type']=='YieldExpression';callback,resumed,status=(ident() for _ in range(3));params,inner=lexical_params();params=[{'id':resumed,'type':{'kind':'dynamic'}},{'id':status,'type':{'kind':'i32' if is_yield else 'bool'}}]+params;success=[];result=resumed
