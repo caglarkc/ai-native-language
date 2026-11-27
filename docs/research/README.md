@@ -12,3 +12,7 @@ Bu arşiv önceki araştırma ve hakem görüşlerini korur. Ham raporlardaki ö
 - [Son hakem görüşü](archive/gemini-nihai-hakem.txt)
 
 Arşiv dosyaları değişmeden aktarılmıştır. Kaynakların bütünlük özetleri provenance.json içinde bulunur.
+
+## Sonraki araştırma kayıtları
+
+- [Teknik yaklaşım araştırması (Kasım 2026)](2026-11-teknik-yaklasimlar/README.md): mimari değerlendirme, literatür kategorileri, beş bileşenli mimari, teorik çerçeve, alternatif bakış açıları ve ekonomik senaryolar. Araştırma notudur; ADR veya kanıtlanmış sonuç değildir.

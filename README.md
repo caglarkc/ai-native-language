@@ -19,6 +19,7 @@ Yeni yönetici AI sohbetini bu yerel depoda açın:
 - [Çalışma kuralları](AGENTS.md) ve [GitHub akışı](docs/operations/WORKFLOW.md).
 - [Durum ve devam kaydı](docs/operations/STATUS.md).
 - [Konsey kayıtları](docs/research/README.md).
+- [Teknik yaklaşım araştırması, Kasım 2026](docs/research/2026-11-teknik-yaklasimlar/README.md): mimari değerlendirme, model bağımsız köprü, beş bileşenli mimari, teorik çerçeve ve ekonomik senaryolar (araştırma notu, karar değildir).
 - [Alt ajan görev sözleşmesi](prompts/SUBAGENT_TASK.md).
 
 ## Kapsam
