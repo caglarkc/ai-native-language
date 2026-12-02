@@ -1,5 +1,7 @@
 # Konsey araştırma kayıtları
 
+**2026-12-02 — Rust'a geçiş:** [Geçiş raporu](2026-12-02-rust-gecis-raporu.md) · [Gemini P-Rust v0.1 taslağı](archive/gemini-2026-12-02-prust-v01-kapsam.txt) · [Gemini teknik araştırma (çok dilli dönem)](archive/gemini-2026-12-02-teknik-arastirma.txt). Aşağıdaki konsey kayıtları çok dilli döneme aittir (ESKİ).
+
 Bu arşiv önceki araştırma ve hakem görüşlerini korur. Ham raporlardaki öneri, yüzde, kesin ifade veya kaynaklar bağımsız uygulama kanıtı değildir. Sonraki revizyonlar önceki hataları düzeltebilir; teknik başlangıç için V3 ve ana plan esas alınır.
 
 - [Konsey özeti](archive/konsey-sonucu.txt)

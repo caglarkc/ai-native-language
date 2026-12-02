@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # F02-T03 şema sözleşmesi 0.1
 
 Durum: **bağımsız ajan incelemesinden geçmiş normatif tasarım 0.1**. Bu sözleşme uygulama veya davranış kanıtı değildir; F04 implementasyonu ve testleri not_run. Ortak programın anlamı, paket codec'i, dil profili ve model olayları ayrı sürümlüdür. D01–D12 ve plan 1.1 geçerlidir.

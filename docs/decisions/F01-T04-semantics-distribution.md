@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # D08 ve D11 — Semantik ve yerel dağıtım araştırması
 
 Durum: **açık araştırma seçenekleri; mimari dondurulmadı**. [F01-T04 issue #17](https://github.com/caglarkc/ai-native-language/issues/17), [envanter ve kaynak sınırları](../evidence/F01-T04-semantics.md). Ürün uygulaması ve uygunluk testleri yapılmadı.

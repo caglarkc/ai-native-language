@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # 17 hedefin sürümlü başlangıç profilleri — 0.1 sözleşmesi
 
 Bu tabloda her profil adı `language-min/0.1` ve kesin dil/toolchain/OS tuple'ı [sürüm matrisi](../contracts/F02-T03-targets-draft.md) ile birlikte kimliktir. Tümü `unverified`; aşağıdaki yollar uygulama veya davranış sonucu değildir. F12 her dilde implementasyon, gerçek kaynak derleyici/runtime, bağımsız olay izi, import/edit/emit ve izin verilen her transfer yönünü sınar. **G12 yalnız bu küçük profillerin geçişiyle kapanmaz:** plan §4'ün bütün 79 alt gereksinimi, 1.343 capability kaydı ve 289 yön için sürümlü kapsam, eksiklerin çözümü ve planın tam ürün kabulü korunur. Retler 0.1 başlangıç profiline aittir, geleceğin zorunlu özelliklerini iptal etmez. Profil değişikliği yeni sürüm ve karşılaştırmalı oracle gerektirir.

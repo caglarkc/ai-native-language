@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # F02-T04 emanetçi rezervi — bağımsız incelemeden geçti
 
 Ön kayıt `dcbc335027316a667cda41c293a2cc44b5979b29` üzerinde sabitlendi. Bu emanetçi kaydı tek başına G02 kararı, F07 görev paketi veya final ürün değerlendirmesi değildir. [Bağımsız seal_review](https://github.com/caglarkc/ai-native-language/pull/28#issuecomment-6841985915), ardından [G02_review](https://github.com/caglarkc/ai-native-language/pull/28#issuecomment-6842007712) ve yönetici kararı ayrı kanıttır. Opaque kimlikler, dosya bütünlük özetleri ve sayımlar [özet manifestindedir](F02-T04-sealed-summary.json); upstream kimlikleri ve yolları yalnız prosedürel olarak ayrı yerel emanetçi kaydında tutulur. Aynı hesap ve dosya sistemi erişimi nedeniyle bu bir teknik ACL veya ayrı insan onayı değildir.

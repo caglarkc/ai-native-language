@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # P/0.2 → JavaScript inceleme akışı
 
 Bu deneysel akış, yapılandırılmış bir P/0.2 programını ve değişiklik önerisini doğrular, JavaScript kaynağındaki farkı gösterir ve ayrı bir kabul adımında yeni program dosyası üretir. Mevcut program dosyasının üzerine yazmaz. JavaScript çıktısı doğrulanmamış deneysel bir hedeftir; kaynak üretilmesi, davranışın eşdeğer olduğunu göstermez.

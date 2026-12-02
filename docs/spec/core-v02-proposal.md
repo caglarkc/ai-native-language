@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # Core 0.2 çalışma taslağı: metin, nesne ve ani tamamlanma
 
 Durum: taslak, normatif değil; mevcut 0.1 P/codec/model sözleşmesini değiştirmez ve G04/G05 kapı kanıtı değildir. Deneysel 0.2 P, `programId`, `revision`, sıralı `classes` (opsiyonel kaynak adı ile), opsiyonel `entryName` ve tek `instructions` bölgesi taşır. Her alan/işlem kapalıdır; kimlikler 128-bit, tam sayı sabitleri işaretli ondalık string, Java text sabitleri unsigned 16-bit code unit, Python unicode sabitleri 0..0x10ffff code point dizisidir. Bu P tipli fonksiyon/çağrı, yapılandırılmış if/loop ve blok argümanlı CFG destekler; kapsamlı tip sistemi veya kaynak metadata sağlamaz; dolayısıyla 0.1'in genel yerine geçmez.

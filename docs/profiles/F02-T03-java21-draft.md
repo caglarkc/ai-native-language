@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # Java 21 minimum profil — 0.1
 
 Bu bağımsız incelenmiş profil Java'nın tümünü veya çalışan bir dönüşümü iddia etmez. Dil normu [JLS 21](https://docs.oracle.com/javase/specs/jls/se21/html/); Java'nın ifadelerde soldan sağa değerlendirmesi ve kısa devre [JLS 15.7](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.7) ve ilgili operatör kurallarıdır. Belirtilen referans JDK Eclipse Temurin 21.0.13+9'dur; dil sürümü 21 ve runtime patch/distribution ayrıdır. Gerçek uyum F05 oracle'larında gösterilmelidir.

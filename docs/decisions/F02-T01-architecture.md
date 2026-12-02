@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # F02-T01 — Mimari kararlar D01–D12
 
 Sürüm: ADR paketi 0.1, 2026-11-13. Durum: **incelemede**; yalnız Java 21 araştırma/prototip mimarisi ve belirtilen ürün değişmezleri için. Başlangıç main `d872833820322cd3f5d05805ad8969c950101ac1`; [issue #21](https://github.com/caglarkc/ai-native-language/issues/21). G01 araştırma kapısı geçti; bu kararlar ürün uygunluğu veya G02 geçişi değildir. Her kararın sahibi teknik liderdir; değişiklik sürümlü ADR ve etkilenen kapıların yeniden koşulmasını gerektirir. 0.1 burada karar paketinin sürümüdür; henüz şema, API, codebook, profil veya veri mühürü değildir.

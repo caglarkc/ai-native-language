@@ -1,0 +1,119 @@
+AI Native Language: Kanıtlanmış Teknikler, Algoritmalar ve 2024–2026 Araştırma Raporu
+
+Tarih: 2026-12-02
+Kapsam: Ana Plan (F06, F08, F10, F11), ADR Paketi (D01–D12) ve Konsey Arşivi içindeki tekniklere ek olarak, 2024–2026 döneminin deneysel olarak kanıtlanmış fine-tuning, dil/byte temsili ve çıkarım hızlandırma yöntemlerinin karşılaştırmalı değerlendirmesi.
+
+Yönetici Özeti
+
+Proje notlarındaki mimari omurga (kalıcı ortak program P, kaynak kökeni R, BPE / 16-bit / koşullu çarpanlı alan karşılaştırması, dinamik pointer, spekülatif doğrulama) bilimsel olarak sağlamdır. Ancak 2024–2026 literatürü incelendiğinde, bu projedeki hedeflere ("aynı veya daha yüksek doğrulukta daha az token, daha düşük GPU maliyeti ve daha kısa teslim süresi") doğrudan hizmet eden ve deneysel başarısı kanıtlanmış kritik yeni tekniklerin henüz plana eklenmediği görülmektedir:
+
+Fine-Tuning / Eğitim tarafında: Projenin halihazırda deterministik yorumlayıcısı, tip denetleyicisi ve test oracle'ları olduğu için GRPO + RLVR (Verifiable Rewards) ve EGCA (Execution-Grounded Credit Assignment) en yüksek getirili yeni tekniktir. PEFT tarafında ise standart LoRA/QLoRA yerine DoRA, LoRA+ ve PiSSA; yeni token/codebook eklerken ise soğuk başlangıcı çözen FOCUS / ZeTT embedding başlatması kanıtlı üstünlük sağlar.
+Dil / Byte / Temsil tarafında: Mevcut AIPRG01 paketi hâlâ JSON payload taşırken, MLIR Bytecode / Wasm LEB128 depolama katmanında 5–20× küçülme ve mmap hızı sağlar. Model tarafında Bolmo (Two-Stage Byteification) <%1 ön-eğitim bütçesiyle mevcut BPE modellerini byte-seviyesine uyarlamayı kanıtlamış; H-Net ve SuperBPE ise standart BPE'yi kodda ve token verimliliğinde geride bırakmıştır. Makro sözlüğü (D09) için Stitch / Babble (e-graph) kanıtlı kütüphane öğrenme algoritmaları sunar.
+Çıkarım (Inference) & Doğruluk tarafında: XGrammar 2 (<6% ek yük) ile birlikte PLDI 2025 Tip-Kısıtlı Çözümleme (Type-Constrained Decoding) derleme hatalarını yarıdan fazla azaltır. EAGLE-3 kod üretiminde 2.5×–3.3× (6.5×'e kadar) hızlanma, Multi-Token Prediction (MTP) ise hem +12%/+17% kod doğruluğu hem de 1.5×–3× hızlanma kanıtlamıştır.
+
+IMPORTANT
+
+Proje ilkeleri gereği aşağıdaki literatür sonuçları harici kanıt olarak değerlendirilmelidir; kendi veri kümemiz, Türkçe isteklerimiz ve P/0.2 şemamız üzerindeki gerçek kazanım yalnızca F08/F10 aşamalarında eşleştirilmiş deneylerle kanıtlanabilir.
+
+1. Projeye Eklenebilecek Yeni Teknikler (Notlarda Olmayanlar)
+
+Aşağıdaki teknikler mevcut proje belgelerinde henüz yer almayan, ancak mimarimizle doğrudan örtüşen yüksek potansiyelli yöntemlerdir:
+
+A. Fine-Tuning ve Post-Training Tarafı
+GRPO + RLVR (Reinforcement Learning with Verifiable Rewards) ve EGCA:
+Neden bu projeye mükemmel uyar? Projede zaten deterministik bir P doğrulayıcısı, yorumlayıcı (runtime_v02), hedef derleyici ve bağımsız test oracle'ları var. Ödül modeli (RM) eğitmek yerine doğrudan "geçerli P mi + derlendi mi + testlerden geçti mi?" ikili/kademeli ödülüyle GRPO (eleştirmen/critic model gerektirmeyen, PPO'ya göre %35–50 daha az VRAM tüketen RL) uygulanabilir.
+EGCA (Execution-Grounded Credit Assignment): Standart GRPO'nun uzun kod bloklarında tüm tokenlara tek bir ödül dağıtma sorununu çözer; yürütme izini referansla karşılaştırıp hatanın tam başladığı düğümden sonrasını maskeler.
+Yeni Nesil PEFT Yöntemleri (DoRA, LoRA+, PiSSA, ReFT):
+DoRA: Ağırlıkları büyüklük (magnitude) ve yön (direction) olarak ayırıp LoRA'yı yalnızca yöne uygular; tam fine-tuning ile LoRA arasındaki doğruluk farkının yaklaşık yarısını sadece +%5–10 VRAM ile kapatır.
+LoRA+: A ve B matrislerine farklı öğrenme hızları (
+𝜆
+𝐵
+≈
+16
+×
+𝜆
+𝐴
+λ
+B
+	​
+
+≈16×λ
+A
+	​
+
+) vererek sıfır ek VRAM ile çok daha hızlı yakınsama sağlar.
+PiSSA: Rastgele başlatma yerine ana ağırlık matrisinin temel tekil değerleriyle (SVD) başlatır; erken aşama kararsızlığını azaltır ve ön-eğitim bilgisini (Türkçe/genel kod) daha iyi korur.
+ReFT (LoReFT): Ağırlıklar yerine doğrudan ara gizli temsillere (hidden representations) müdahale ederek <%0.01 parametre ile yüksek verim sunar.
+Sözlük Aktarımı ve Akıllı Embedding Başlatma (FOCUS & ZeTT):
+Projede 16-bit veya yeni yapısal tokenlar (F08-T02/T03) eklendiğinde rastgele başlatılan embedding'ler çok yüksek veri gerektirir. FOCUS yeni tokenları mevcut BPE uzayındaki örtüşen tokenların seyrek (sparsemax) bileşimi olarak başlatır; ZeTT ise bir hypernetwork ile sıfır-atış (zero-shot) embedding matrisi üretir.
+B. Dil, Byte ve IR Temsili Tarafı
+H-Net (End-to-End Differentiable Dynamic Chunking):
+Dışsal sabit bir tokenizer (BPE) yerine ağın içine türevlenebilir bir dinamik parçalama (chunking) katmanı koyar. Ham byte akışını bağlama göre ~4.5–5 byte'lık anlamsal parçalara kendiliğinden böler; özellikle kod ve İngilizce dışı dillerde (Türkçe gibi eklemeli dillerde) sabit BPE'yi geride bırakır.
+SuperBPE (İki Aşamalı Boşluk-Aşan BPE):
+Önce klasik BPE gibi boşluk sınırlarına uyarak alt-kelime öğrenir; ikinci aşamada boşluk kısıtını kaldırıp sık geçen çok-kelimeli kod/IR kalıplarını tek "süper-token" olarak birleştirir. Mevcut BPE kontrol kolunu (Kol C) çok ucuza güçlendirmek için idealdir.
+Gerçek İkili Tel Biçimi (MLIR Bytecode & WebAssembly LEB128):
+Mevcut AIPRG01 paketi hâlâ UTF-8 JSON payload kullanıyor. Depolama ve yükleme hızında (modelden bağımsız olarak) LEB128 değişken uzunluklu tamsayılar, deduplicated sembol/tip tabloları ve mmap uyumlu MLIR Bytecode tasarımı JSON'a göre 5–20× daha küçük boyut ve milisaniye seviyesinde yükleme sunar.
+Sembolik Kütüphane / Makro Öğrenme (Stitch & Babble):
+D09 ve F11-T03'te planlanan "eğitim verisinden açılabilir makro keşfi" için rastgele n-gram yerine, Stitch (yukarıdan aşağıya hızlı 
+𝜆
+λ-soyutlama sıkıştırması) ve Babble (e-graph / equality saturation ile anlamsal olarak eşdeğer farklı yazımlardan tek makro çıkarma) algoritmaları kullanılabilir.
+C. Çıkarım (Inference) ve Kod Düzenleme Hızlandırma Tarafı
+Tip-Kısıtlı Çözümleme (Type-Constrained Decoding — PLDI 2025):
+XGrammar yalnızca sözdizimi (CFG/JSON) geçerliliği sağlar; oysa PLDI 2025 çalışması formal tip kurallarını (prefix automata + inhabitable types) doğrudan logit maskeleme döngüsüne gömerek derleme hatalarını yarıdan fazla azaltır. Bizim P şemamız zaten statik tipli olduğu için bu yöntem doğal olarak entegre edilebilir.
+EAGLE-3 (Çok Katmanlı Özellik Füzyonlu Spekülatif Çözümleme):
+Ayrı bir küçük taslakçı model (draft model) eğitip senkronize tutmak yerine, hedef modelin alt, orta ve üst katman gizli durumlarını birleştiren tek bir hafif başlık kullanır. Kod üretiminde en yüksek kabul uzunluğuna ulaşan yöntemdir.
+XGrammar 2 (TagDispatch + JIT) ve LLGuidance:
+Bizim V3 mimarisindeki 3 modlu çıkış (işlem/şema ↔ dinamik pointer ↔ BPE literal) geçişlerini milisaniyeler içinde JIT derleyip dinamik yönlendirebilen (TagDispatch) güncel motorlardır.
+Diffusion Kod Modelleri ve Locate-then-Infill (Mercury Coder, DiffuCoder):
+Otoregresif soldan sağa üretim yerine paralel blok gürültü giderme (denoising) ile 5–10× token/sn hızına ulaşan yeni paradigma. Ancak araştırmalar, kod düzenlemede modelin nereyi değiştireceğini bulması ile değişikliği doldurması arasında bir composition gap olduğunu; bu yüzden ancak hedefli locate-then-infill (bizim P düğüm hedefleme + düzenleme yaklaşımımıza benzer) arayüzle verimli çalıştığını gösteriyor.
+2. Tüm Tekniklerin (Mevcut + Yeni) 2024–2026 Deney ve Başarı İncelemesi
+
+Aşağıdaki tablo, hem proje notlarında zaten kayıtlı olan hem de yukarıda önerilen tüm tekniklerin en güncel hakemli/arXiv deney sonuçlarını özetler:
+
+Teknik / Algoritma	Kaynak & Yıl	Kanıtlanmış Deney Sonuçları	Güçlü Yön & Sınır / Risk
+CODESTRUCT (AST Yapısal Aksiyon Uzayı) (Mevcut)	Amazon Science, arXiv:2604.05407 (2026)	SWE-Bench Verified & CodeAssistBench: %12–38 token azalması, %33'e kadar maliyet düşüşü, frontier modellerde +1.2–5.0% pass@1, küçük modellerde (GPT-5-nano) +20.8 puan artış (boş yama hatası %46.6 → %7.2).	Sıfır model eğitimiyle devasa kazanım. Bizim en güçlü baseline'ımız (Kol B) olmak zorunda.
+GRPO + RLVR + EGCA (Yeni)	DeepSeek / Meta DMC-Optim / OpenReview (2025–2026)	PPO'ya göre %35–50 VRAM tasarrufu; küçük modellerde (Qwen3-0.6B/1B) unit-test + linter ödülüyle MBPP +13 puan; EGCA ile ham GRPO üzerine +3.1% HumanEval; optimizasyon RL'sinde %100–200 göreli iyileşme.	Sadece linter ödülü reward hacking yapar (kısa/anlamsız kod); mutlaka fonksiyonel testlerle birleştirilmeli. Aşırı sıkı KL cezası reasoning contraction yaratır.
+Multi-Token Prediction (MTP) (Mevcut notta)	Gloeckle et al. (ICML 2024) & DeepSeek-V3 (2024–2026)	13B modelde 4-token MTP ile HumanEval +%12, MBPP +%17 daha fazla problem çözümü; kendi kendine spekülatif çözümleme ile 1.5×–3× çıkarım hızlanması.	Kodda çok adımlı sözdizimi/kapsam planlamasını zorladığı için doğal dilden çok kodda parlıyor.
+EAGLE-3 (Spekülatif Çözümleme) (Yeni)	Li et al. / vLLM & SGLang (2025–2026)	Vanilla decoding'e göre 6.5×'e kadar hızlanma (EAGLE-2'den ~1.4× hızlı); HumanEval kod üretiminde 2.5×–3.32+ ortalama kabul uzunluğu (AL); düşük batch'te (1–4) 2.3×–2.5× gerçek duvar saati hızlanması.	Yüksek batch'te (64+) kazanç ~1.38×'e iner; yerel tek-kullanıcı (batch=1) aracımız için en yüksek verimi verir.
+XGrammar 2 & LLGuidance (Mevcut/Güncel)	CMU / NVIDIA / Guidance-ai (2025–2026)	<%6 ek yük (çoğu zaman gereksiz metni kestiği için kısıtsız üretimden daha hızlı); JIT derleme ~10 ms; BFCL-v3'te 3B kısıtlı model 70B kısıtsız modeli format/çağrı doğruluğunda geçiyor.	%100 sözdizimi doğruluğu sağlar ama semantik doğruluğu garanti etmez; doğrulayıcı/test şart.
+Type-Constrained Decoding (Yeni)	Mündler et al., ETH Zurich / Berkeley (PLDI 2025)	HumanEval & MBPP sentez/çeviri/onarım görevlerinde (TypeScript dahil) derleme hatalarını %50'den fazla azaltır ve fonksiyonel doğruluğu anlamlı artırır.	Sadece CFG değil, formal tip sistemini üretim döngüsüne sokar; statik tipli P şemamız için biçilmiş kaftan.
+DoRA / LoRA+ / PiSSA / ReFT (Yeni)	NVIDIA / ICLR / NeurIPS (2024–2026)	DoRA tam FT ile LoRA farkının yarısını kapatır (+%5–10 VRAM, çıkarımda 0 ek yük). LoRA+ 0 ek VRAM ile belirgin hızlı yakınsama. PiSSA SVD başlatmasıyla kararlı hizalama. ReFT <%0.01 parametre.	16 GB donanım sınırında standart QLoRA'ya göre çok daha yüksek doğruluk/VRAM oranı sunar.
+Bolmo (Two-Stage Byteification) (Mevcut)	Ai2 / Cambridge / UW, arXiv:2512.15586 (2025–2026)	<%1 ön-eğitim bütçesiyle Olmo 3 7B'yi byte-seviyesine dönüştürür; genel kıyaslarda BPE ile neredeyse eşit, karakter/kod görevlerinde (CUTE/EXECUTE) +20 puan üstün; BLT 7B'yi kod ve matematikte geçer.	Aşama 1 (frozen gövde + mLSTM yerel modüllerle damıtma) → Aşama 2 (kısa uçtan uca uyarlama) reçetesi doğrudan bizim F08 planımıza uyarlanabilir.
+SuperBPE (Yeni)	UW / NVIDIA / Ai2 (2025)	200k sözlükte standart BPE'ye göre %33'e kadar daha az token, %27 daha az çıkarım hesabı, 30 görevde ortalama +4.0% (MMLU +8.2%) artış.	Sıfırdan ön-eğitimde kanıtlı; mevcut bir modele sonradan uygulamak için extend_existing_tokenizer + FOCUS/adaptasyon gerekir.
+BLT (Byte Latent Transformer) (Mevcut)	Meta FAIR, arXiv:2412.09871 (2024–2025)	8B parametre / 4T byte ölçeğinde BPE ile FLOP eşdeğerliği, dinamik entropi yamalarıyla %50'ye kadar çıkarım/FLOP kazancı.	Sıfırdan eğitim gerektirir (4T byte); küçük bütçede doğrudan uygulanamaz, ancak entropi tabanlı yama fikri Bolmo ile birleştirilebilir.
+H-Net (Dynamic Chunking) (Yeni)	Hwang, Wang, Gu / CMU (2025)	1-aşamalı H-Net ham byte'ta GPT-2 BPE'yi geçer (~4.5–5 byte/parça); 2-aşamalı H-Net 2× büyük token tabanlı Transformer ile eşleşir; kod ve Çincede büyük kazanım.	Sıfırdan mimari eğitimi gerektirir; uzun vadeli (sıfırdan model eğitimi açılırsa) en güçlü byte mimarisidir.
+Diffusion Kod Modelleri (Mercury / DiffuCoder) (Yeni)	Inception Labs / Apple (2025–2026)	Mercury Coder H100'de 737–1.109 token/sn (otoregresif modellere göre 5×–10× hız); DiffuCoder + coupled-GRPO ile EvalPlus +4.4%.	CanItEdit üzerinde composition gap kanıtlandı: yer bulma + doldurma birlikte zayıf; sadece izole infill / Apply-Edit adımında parlak.
+Stitch & Babble (Library Learning) (Yeni)	MIT / UW (2023–2025)	Stitch, DreamCoder'dan katlarca hızlı ve az bellekli 
+𝜆
+λ-soyutlama sıkıştırması; Babble e-graph ile anlamsal eşdeğer makroları bulur.	D09 makro sözlüğü keşfi için sızıntısız (yalnız eğitim split'inde) bilimsel yöntem.
+FOCUS / ZeTT (Vocab Transfer) (Yeni)	Dobler & de Melo / Minixhofer et al. (2023–2025)	Rastgele embedding başlatmaya göre adaptasyon veri ihtiyacını ve erken kayıp sıçramasını dramatik azaltır.	F08-T02/T03 yeni 16-bit / yapısal token eklerken cold-start riskini düşürür.
+MLIR Bytecode / Wasm LEB128 (Mevcut/Yeni)	LLVM MLIR / W3C Wasm	JSON AST'ye göre 5×–20× daha küçük boyut; mmap ile saniyelerden milisaniyelere inen yükleme süresi.	Depolama ve araç zinciri hızını çözer; tek başına model token tasarrufu değildir.
+16-Bit Atomik vs. Koşullu Çarpanlı Başlıklar + Pointer (Mevcut)	Proje Hipotezi (D02, D07, F01-T01)	F01-T01 yalnızca depolamada test edildi (BPE 2220 B vs 16-bit 507 B vs Koşullu 466 B). Büyük ölçekli LLM kod üretiminde kanıtlı dış benchmark henüz yok.	Projenin özgün araştırma iddiasıdır; F08'de yukarıdaki kanıtlı baseline'lara karşı adil yarıştırılmalıdır.
+3. Verimliliği Kanıtlanmış Tekniklerin Öncelik Matrisi (Tier List)
+
+Bu projenin 16 GB bellek (Apple M4 / RTX 5060 Ti), sıfır ek nakit bütçe ve yüksek doğruluk + düşük GPU-saniye kısıtları göz önüne alındığında teknikler 3 katmana ayrılır:
+
+Tier 1 — Kesin Kanıtlanmış, Yüksek ROI (Öncelikle Uygulanmalı)
+CODESTRUCT Yaklaşımı (Yapısal AST/P Aksiyonları): Eğitim gerekmeden %12–38 token ve %33 maliyet düşüşü, küçük modellerde +20 puan doğruluk. Hem ürünün P düzenleme arayüzünde hem de F03-T04 güçlü baseline'ında kullanılmalı.
+XGrammar 2 (TagDispatch) + Tip-Kısıtlı Çözümleme (PLDI 2025): Sözdizimi hatalarını sıfırlar, derleme hatalarını yarıdan fazla keser, 0.6B–3B gibi küçük modellerin format kalitesini 70B seviyesine çeker.
+GRPO + RLVR (+ EGCA): Projenin halihazırda mevcut olan P yorumlayıcısı, tip denetleyicisi ve Node/Java test oracle'ları doğrudan doğrulanabilir ödül (verifiable reward) olarak kullanılabilir. Küçük modellerde (+13 puan MBPP) etkisi kanıtlıdır.
+DoRA + LoRA+ / PiSSA: F08 uyarlama fazında standart LoRA yerine DoRA (doğruluk için) ve LoRA+/PiSSA (hızlı ve kararlı yakınsama için) seçilmelidir.
+Multi-Token Prediction (MTP) + EAGLE-3: Kodda hem doğruluğu (+%12–17) hem de yerel tek-kullanıcı (batch=1) hızını (2.5×–3.3×) aynı anda artıran en olgun çıkarım/eğitim ikilisidir.
+Tier 2 — Güçlü Kanıtlı, Belirli Fazlarda Değerlendirilmeli (F08–F11)
+Bolmo İki Aşamalı Uyarlama Reçetesi: Yeni byte/ikili temsil için önce frozen gövde + yerel modül damıtma, sonra kısa uçtan uca uyarlama protokolü (F08 için doğrudan yol haritası).
+FOCUS / ZeTT Embedding Başlatma: F08-T02/T03'te yeni yapısal/16-bit tokenlar eklenirken soğuk başlangıcı önlemek için.
+SuperBPE (IR / Yapısal Kod için): Kol C (BPE yapısal gösterim) kolunda sık geçen IR kalıplarını tek tokenda birleştirerek %20–33 ek sıkıştırma sınaması.
+MLIR Bytecode / LEB128 Paket Biçimi: AIPRG01 JSON payload'ı darboğaz olduğunda (F11-T01) depolama ve yükleme hızı için.
+Stitch / Babble: F11-T03 (D09) makro sözlüğü keşfinde sızıntısız soyutlama çıkarma algoritması olarak.
+Tier 3 — Yüksek Riskli / Önce Küçük Ayırt Edici Deney Gerektirenler
+65.536 Atomik 16-Bit Softmax vs. Koşullu Çarpanlı Başlıklar + Dinamik Pointer: Literatürde hazır başarı garantisi yok; F08'de MTP/Bolmo/FOCUS desteğiyle küçük ayırt edici deneylerde CODESTRUCT + XGrammar 2 + EAGLE-3 baseline'ına karşı sınanmalı.
+BLT / H-Net (Sıfırdan Byte Mimarisi): Bilimsel olarak çok güçlü fakat sıfırdan eğitim maliyeti (trilyonlarca byte) mevcut 16 GB yerel bütçeyi aşıyor; yalnızca uzun vadeli (bütçe açılırsa) araştırma adayıdır.
+Diffusion Kod Modelleri (Mercury / DiffuCoder): Çok yüksek hız potansiyeli var ancak locate aşamasındaki composition gap nedeniyle tam ajan döngüsü yerine yalnızca ileride izole bir "düğüm gövdesi doldurma (infill)" modülü olarak düşünülebilir.
+4. Proje Fazlarına Göre Önerilen Entegrasyon Sırası
+F03-T04 (Güçlü Referans Ajanı): Baseline olarak yalnızca düz diff değil, CODESTRUCT tarzı AST düzenleme + XGrammar 2 + Prompt Lookup Decoding (PLD) kurulmalı ki kendi ortak dilimizin gerçekten ekonomik üstünlüğü adil ölçülsün.
+F06 (Bağlam ve Model Olay Protokolü): P zaten statik tipli olduğundan, çıkış durum makinesine (F06-T04) PLDI 2025 Tip-Kısıtlı Maskeleme ve XGrammar 2 TagDispatch desteği eklenmeli.
+F08 (Model Uyarlama — RTX 5060 Ti 16 GB / M4 16 GB):
+Yeni yapısal/16-bit tokenları FOCUS benzeri semantik başlatmayla açıp, Bolmo iki aşamalı protokolünü (DoRA veya LoRA+ + PiSSA ile) uygulayın.
+SFT sonrasında mevcut language_core yorumlayıcısını ve derleyici/test oracle'larını ödül fonksiyonu yaparak GRPO + RLVR (+ EGCA) ile pekiştirmeli ince ayar yapın.
+Gövdeye MTP (Multi-Token Prediction) yardımcı hedefi ekleyerek hem yapısal planlama doğruluğunu artırın hem de çıkarım hızına zemin hazırlayın.
+F11 (Verimlilik İyileştirmesi): Darboğaza göre EAGLE-3 spekülatif başlık, Stitch/Babble ile sızıntısız makro keşfi ve AIPRG01 için LEB128 / MLIR Bytecode ikili serileştirmesi devreye alınabilir.

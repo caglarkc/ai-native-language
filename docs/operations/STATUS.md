@@ -1,5 +1,17 @@
 # Proje durumu ve devam kaydı
 
+## GÜNCEL — 2026-12-02: Rust'a geçiş (kilitli)
+
+- **Yön:** tek dil, tek hedef Rust (P-Rust). Kararlar: [D13](../decisions/D13-rust-tek-hedef.md). Kapsam: [P-Rust v0.1](../spec/P-RUST-v0.1.md). Tartışma ve açık konular: [geçiş raporu](../research/2026-12-02-rust-gecis-raporu.md).
+- **Kilitlenenler:** Rust 1.100.1 / edition 2024; makrolar varsayılan opak, yaygın std makroları yarı opak; depolama LEB128 ve kayıpsız sözdizim ağacı; model mevcut tokenizer + yapısal aksiyonlar (16-bit sözlük alternatif B); araç zinciri Rust crate'i (`ra_ap_syntax`, rust-analyzer, LLGuidance 1.9.1); eğitim Colab 40–48 GB, LoRA SFT → GRPO + RLVR; kapı varsayımı: P-Rust düz Rust'ı geçer (ölçüm bloke etmez).
+- **Eski yapı:** çok dilli plan, D01–D12, 17 hedefli kod ve JavaScript önceliği **ESKİ — DEĞİŞTİRİLDİ**; silinmedi, etiketlendi ([LEGACY.md](../LEGACY.md)).
+- **Uygulama:** başlamadı. Sonraki somut iş: P-Rust crate iskeleti ve kayıpsız roundtrip testi.
+- **Açık konular:** taban model, eğitim verisi ve lisansı, pilot görev kümesi, yeni faz/kapı planı, Rust CI, `ra_ap_*` kesin sürümü, Colab bütçesi (rapor §6).
+
+---
+
+## ESKİ — DEĞİŞTİRİLDİ: çok dilli dönem kaydı (tarihsel)
+
 Güncel durum: F00/G00, F01/G01, F02/G02 ve F03-T01/T02 main üzerinde tamamlandı. Son doğrulanmış main `793dbcfd587da4dc262e06f3c24e43b561df2822`; [PR #32 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/32#issuecomment-6842139319) doğrulandı. F03-T03 [PR #34](https://github.com/caglarkc/ai-native-language/pull/34) bağımsız ajan incelemesinden geçti ve yönetici içerik kabulü verdi; son metadata/CI ve merge bekliyor. T04 hazır, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
