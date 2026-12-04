@@ -1,0 +1,45 @@
+**Net hüküm:** Claude'un **`2 + 8 + 6`** tasarımı, benim önceki **`4 + 6 + 6`** taslağımdan **açık ara daha sağlam ve eksiksiz.** Kendi önerimi bırakıp `2 + 8 + 6`'yı temel almak teknik olarak doğru karar.
+
+---
+
+### 1. `4 + 6 + 6` (Benimki) vs. `2 + 8 + 6` (Claude'unki)
+
+| Karşılaştırma Ekseni | `4 + 6 + 6` (Önceki Taslağım) | `2 + 8 + 6` (Claude'un Önerisi) | Kazanan |
+|---|---|---|---|
+| **İç içe + Zincir (`.map(\|x\| ..).collect()`)** | `OPEN` ve `CHAIN` çakışıyor, kırılıyor. | Rust kaynak sırası + sabit arite + değişken listelerde `END`. Hiç kırılmıyor. | **`2 + 8 + 6`** |
+| **Kapanış / Kuyruk (`;` vs dönüş)** | `CLOSE_TAIL` baştan tahmin istiyor. | `END[;]` bloğun **sonunda** yazılıyor; model için çok daha doğal. | **`2 + 8 + 6`** |
+| **Bayrak Sırası (`.await?` vs `?.await`, `let (mut a, b)`)** | Bağımsız bool'lar sırayı ve tekrarları (`??`) taşıyamıyor. | Sıralı numaralandırma (`{yok, ?, .await, .await?}`) + tek kanonik kaçış. | **`2 + 8 + 6`** |
+| **Nadir Token Sorunu** | Kombinasyon patlaması riski açık. | `E(sözcük) = E_tür + Σ E_değiştirici` + anahtar kelimelerden başlatma. | **`2 + 8 + 6`** |
+| **İsimler / Anlam Koruma** | `#db` numaraları (girişte tablo öneki şart). | İlk aşamada BPE isimler (ön-eğitim korunur), **`Sınıf 10`** sembol ref deneyi için yedek! | **`2 + 8 + 6`** |
+
+#### `2 + 8 + 6`'ya Ekleyeceğim Tek Somut Teknik Uyarı (Örtük `;` Çakışması)
+5. ilkedeki *"son olmayan, blok olmayan ifadede `;` örtüktür"* kuralında küçük bir LR(1) belirsizliği var:
+- Bir deyim `f(x)` ile bitip sonraki satır `-y`, `*p`, `&x`, `(a, b)` veya `[1, 2]` ile başlarsa ayrıştırıcı bunun `f(x) - y` (tek ifade) mi yoksa `f(x); -y` (iki ayrı deyim) mi olduğunu ayıramaz.
+- **Basit düzeltme:** Sonraki deyim ikili operatör veya çağrı/indeksle çakışabilecek bir tokenla başlıyorsa (`-`, `*`, `&`, `(`, `[`) `SEMI` tokenı zorunlu tutulur. Böylece belirsizlik %100 kapanır.
+
+---
+
+### 2. Tokenization Hesabı ve 4 Yönlü Karşılaştırma
+
+Aynı fonksiyonu (`pub async fn kontrol(db: &mut Db) -> Result<usize, Hata> { let sayi = db.kayitlar().await?.len(); Ok(sayi) }`) ve İngilizce isimli eşdeğerini (`check_records`, `Database`, `AppError`, `count`, `fetch_records`) eşit şartlarda sayalım *(not: yerelde aktif tokenizer kurulu olmadığı için BPE parçalama sayıları tahmini, yapısal sözcük sayıları kesindir)*:
+
+**Claude'un `2 + 8 + 6` kodlaması:**
+- **Yapısal sözcükler (kesin 13 token):** `FN[pub,async]`, `PARAM`, `TY_REF[mut]`, `RET`, `GARGS`, `END`, `BLOCK`, `LET[init]`, `.METHOD[argsız,.await?]`, `.METHOD[argsız]`, `CALL`, `END`, `END`.
+- **12 isim dizisi:** `kontrol`, `db`, `Db`, `Result`, `usize`, `Hata`, `sayi`, `db`, `kayitlar`, `len`, `Ok`, `sayi`.
+  - **Türkçe isimlerle BPE:** `kontrol`(2), `db`(1), `Db`(1), `Result`(1), `usize`(1), `Hata`(2), `sayi`(2), `db`(1), `kayitlar`(3), `len`(1), `Ok`(1), `sayi`(2) ≈ **18 BPE token** → Toplam `13 + 18` = **~31 token**.
+  - **İngilizce isimlerle BPE:** `check_records`(2), `db`(1), `Database`(1), `Result`(1), `usize`(1), `AppError`(2), `count`(1), `db`(1), `fetch_records`(2), `len`(1), `Ok`(1), `count`(1) ≈ **15 BPE token** → Toplam `13 + 15` = **~28 token**.
+
+| Şema | Türkçe İsimler | İngilizce İsimler | Düz BPE'ye Göre Fark | Gramer / 1:1 Sağlamlığı |
+|---|---:|---:|---:|---|
+| **1. Düz Rust (Standart BPE)** | ~42–45 token | ~36–39 token | Referans (%0) | Tam |
+| **2. Benim `4 + 6 + 6` (düzeltilmiş dürüst sayım\*)** | ~20–22 *(+tablo öneki)* | ~20–22 *(+tablo öneki)* | ~%45–50 *(gövdede)* | **Bozuk** (`OPEN+CHAIN`, `OK_WRAP`, `?.await`) |
+| **3. Claude `2 + 8 + 6` (BPE İsimlerle)** | **~31 token** | **~28 token** | **~%24–28 azalma** | **Tam ve kanonik** |
+| **4. Claude `2 + 8 + 6` + `Sınıf 10` (Yerel Sembol Ref.)** | **~25 token** *(13+12)* | **~25 token** *(13+12)* | **~%34–42 azalma** *(büyük dosyada artar)* | **Tam** *(girişte tablo önekiyle)* |
+
+*\*Önceki mesajımda `4 + 6 + 6` için 18 demiştim; Claude'un yakaladığı eksik `GARGS`/`END` ve `OK_WRAP` düzeltilince 20–22'ye çıkıyor, üstelik gramer hataları yüzünden zaten eleniyor.*
+
+---
+
+### Sonuç ve Öneri
+- **Buradaki en önemli sayısal ders:** İsimler BPE olarak kaldığında (`2 + 8 + 6` saf hali) kazanım **~%25** civarında (yine de gayet temiz ve sıfır anlam kaybıyla); asıl %40+ sıkıştırma ancak **`Sınıf 10` (yerel sembol referansı)** eklendiğinde ve özellikle aynı değişkenin onlarca kez tekrarlandığı büyük dosyalarda ortaya çıkacak.
+- Claude'un `Sınıf 10`'u şimdiden yedek bırakması mükemmel: önce `2 + 8 + 6`'yı **`docs/spec/` altına Alternatif B taslağı** olarak yazıp, önerdiği `experiments/` ölçüm betiğiyle `semver` ve `serde_json` üzerinde **gerçek tokenizer ile** (tahmin etmeden) hem BPE isimleri hem de `Sınıf 10` sembol referansını ölçtürmeni kesinlikle öneririm.

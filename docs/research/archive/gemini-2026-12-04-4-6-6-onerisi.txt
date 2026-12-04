@@ -1,0 +1,92 @@
+Sadece Rust'ın kendi gramerini ve çalışma mantığını merkeze alarak bakalım.
+
+---
+
+### 1. Rust'ta Yapısal Olarak Kaç Farklı Tür Var?
+
+Noktalama işaretlerini (`;`, `{`, `,`) ve ham anahtar kelimeleri bir kenara bıraktığımızda, Rust 2024 gramerinin tamamı yaklaşık **115–125 yapısal düğümden** oluşur ve bunlar tam **8 ana aileye** bölünür (en kalabalık aile bile 40 türü geçmez):
+
+1. **Üst Öğeler (`Item` — ~14 tür):** `mod`, `use`, `fn`, `struct`, `enum`, `trait`, `impl`, `type`, `const`, `static` *(+ opak: `union`, `extern`, `macro_rules!`)*.
+2. **Deyimler (`Stmt` — 4 tür):** `let` tanımlaması (`let` / `let..else`), blok içi öğe, noktalı virgüllü deyim (`expr;`), ve Rust'a özgü **noktalı virgülsüz kuyruk ifadesi (`expr` — bloğun dönüş değeri)**.
+3. **İfadeler (`Expr` — ~38 tür):**
+   - *Blok ve Akış:* `{ ... }`, `if`, `match`, `loop`, `while`, `for`, `async {}`, `const {}`, `return`, `break`, `continue`.
+   - *Çağrı ve Zincir:* `f()`, `.metot()`, `.alan`, `.0`, `dizi[i]`, closure (`|x| ...`), `?`, `.await`.
+   - *Değer ve Operatör:* `&x`, `&mut x`, `*x`, aritmetik/mantık/atama operatörleri, `as`, `Struct { .. }`, `[a, b]`, `[x; n]`, `(a, b)`, `a..b`, sabit (literal), değişken/yol.
+4. **Desenler (`Pat` — ~15 tür):** `_`, değişken bağlama (`x`, `mut x`, `ref x`), `Struct { .. }`, `Enum(x)`, `(a, b)`, `[a, ..]`, `A | B`, `1..=5`, `&pat`.
+5. **Tipler (`Ty` — ~14 tür):** `Path<T>`, `&T`, `&mut T`, `[T; N]`, `[T]`, `(A, B)`, `fn() -> R`, `impl Trait`, `dyn Trait`, `!` (never), `_`.
+6. **İmza ve Jenerikler (`Sig` — ~10 tür):** Generic `<T: Bound>`, lifetime `'a`, `const N: usize`, `where` kuralı, `use<..>` yakalaması, parametre, `&self` / `&mut self`, dönüş tipi.
+7. **Yarı-Opak `std` Makroları (`StdMacro` — 7 grup):** `println!`/`format!`, `write!`, `vec!`, `assert!`, `assert_eq!`, `panic!`/`todo!`, `dbg!`.
+8. **Opak Kutular ve Proje (`Opaque` — ~6 tür):** `unsafe` kutusu, özel makro çağrısı, `#[derive]`/öznitelik, `Cargo.toml` bağımlılığı.
+
+---
+
+### 2. Neden Düz `8 + 8` Rust İçin İsraf Olur?
+
+Düz `8 + 8` yaptığında:
+- Üst 8 bit **256 aile** verir ama Rust'ta sadece **8 ana aile** var (248 yuva boş kalır).
+- Alt 8 bit **256 tür** verir ama en büyük ailede bile **~38 tür** var.
+
+Asıl önemlisi, Rust kodunun iki özel karakteri vardır:
+1. **Ardışık Zincirleme (Chaining):** `veri.iter().filter(|x| ...).collect::<Vec<_>>()?` gibi sonek zincirleri. Klasik ağaçta bu **tersten** tutulur (en tepede `?`, altında `collect`, altında `filter`, en dipte `veri`). Model daha cümleye başlarken en sondaki `?`'i tahmin etmek zorunda kalır — bu da hızı ve doğruluğu düşürür.
+2. **Küçük Tek-Bitlik Rust Ekleri:** `pub`, `async`, `mut`, `&`, `&mut`, `.await`, `?` ve blok sonundaki `;` olup olmaması. Bunların her birine ayrı 16-bit harcarsan kod iki kat uzar.
+
+---
+
+### 3. Rust İçin En Verimli 16-Bit Düzeni: **`4 + 6 + 6` Bit**
+
+16 biti **3 parçaya** böldüğümüzde sıfır bit israfıyla hem kategoriyi, hem işlemi, hem de **iç içe / ard arda bağlamayı** tek sözcüğe sığdırırız:
+
+```text
+┌───────────────┬──────────────────────┬─────────────────────────────────┐
+│  Üst 4 Bit    │     Orta 6 Bit       │            Alt 6 Bit            │
+│ AİLE (0..15)  │ YAPI / İŞLEM (0..63) │ 2 Bit: AKIŞ BAĞI + 4 Bit: BAYRAK│
+└───────────────┴──────────────────────┴─────────────────────────────────┘
+```
+
+#### A. Üst 4 Bit — Aile (`16` yuva: 8'i dolu, 8'i yedek)
+`0: Item`, `1: Stmt`, `2: Expr`, `3: Operator`, `4: Pat`, `5: Ty`, `6: Sig`, `7: StdMacro`, `8: Opaque`, `9: EditAction` *(10..15 gelecek sürümler için boş)*.
+
+#### B. Orta 6 Bit — O Ailedeki Yapı (`64` yuva)
+Her ailede 64 farklı yapı tanımlanabilir (`Expr` içindeki ~38 tür, `Operatör` içindeki ~28 operatör rahatça sığar).
+
+#### C. Alt 6 Bitin İlk 2 Biti — İç İçe ve Ard Arda Bağlama Motoru!
+İşte iç içe geçmeyi (parantez/blok) ve zincirlemeyi en hızlı çözen kısım burasıdır:
+- **`00` = `TEKİL (LEAF)`:** Alt çocuğu yok (ör. değişken okuma `x`, sabit `42`), doğrudan sıradaki adıma geç.
+- **`01` = `İÇ İÇE AÇ (OPEN)`:** Yeni bir iç kapsam / çocuk listesi başlatır (`fn` gövdesi, `if` bloğu, `match` kolları, argüman listesi).
+- **`10` = `ARD ARDA ZİNCİRLE (CHAIN)`:** Önceki adımın çıktısını al, kendine girdi yap ve soldan sağa devam et (`.iter()` → `.map()` → `.collect()`). Ağacı ters çevirmez!
+- **`11` = `KUYRUK / KAPAT (CLOSE_TAIL)`:** Bu düğüm mevcut iç içe bloğun **son elemanıdır**; yani ekstra bir "kapanış parantezi tokenı (`}`)" harcamadan bloğu kapatır!
+
+#### D. Alt 6 Bitin Son 4 Biti — Rust'a Özgü Hız Bayrakları
+Ayrı token harcamak yerine en sık kullanılan Rust eklerini tek bitte taşır:
+- **`Item` (`fn`, `struct`) için:** `[pub(2 bit) | async(1 bit) | const(1 bit)]`
+  → `pub async fn` **3 token yerine tek bir 16-bit sözcük!**
+- **`Expr` (İfade) için:** `[referans: değer / & / &mut / * (2 bit) | ? var mı (1 bit) | .await var mı (1 bit)]`
+  → `kullaniciyi_getir(&mut db).await?` normalde 5 katmanlı iç içe ağaçken burada **sadece 2 sözcükte** biter!
+- **`Stmt` (`let`) için:** `[mut var mı | tip yazılı mı | let..else mi | noktalı virgüllü mü vs kuyruk dönüşü mü]`
+- **`Ty` (Tip) için:** `[& mi | mut mu | açık 'a lifetime var mı | generic <T> var mı]`
+  → `&'a mut Vec<T>` sarmalayıcı düğümler olmadan tek başlıkla açılır.
+
+---
+
+### Somut Karşılaştırma: Gerçek Bir Rust Kodu Nasıl Kısalır?
+
+```rust
+pub async fn kontrol(db: &mut Db) -> Result<usize, Hata> {
+    let sayi = db.kayitlar().await?.len();
+    Ok(sayi)
+}
+```
+
+- **Normal metin / BPE token olarak:** ~28–32 token.
+- **Klasik düz AST düğümü olarak:** ~19 düğüm (ve `db.kayitlar().await?.len()` ters sırada!).
+- **Bu `4 + 6 + 6` Rust-özel 16-bit diziliminde (soldan sağa, doğal sırada):**
+  1. `[Item: FN | OPEN | pub + async]` + `#kontrol`
+  2. `[Sig: PARAM | LEAF]` + `#db` + `[Ty: PATH | &mut]` + `#Db`
+  3. `[Sig: RET_TY | CLOSE_TAIL]` + `[Ty: RESULT]` + `usize`, `#Hata`
+  4. `[Stmt: LET | OPEN | ;]` + `#sayi`
+  5. ↳ `[Expr: VAR | CHAIN]` (`#db`) → `[Expr: METHOD | CHAIN | .await + ?]` (`#kayitlar`) → `[Expr: METHOD | CLOSE_TAIL]` (`#len`)
+  6. `[Expr: OK_WRAP | CLOSE_TAIL]` (`#sayi`) *(hem `Ok(sayi)` kuyruk dönüşünü yazar hem fonksiyonu kapatır!)*
+
+Toplam **6 yapısal satır** — hem `pub async`, `&mut`, `.await?` ve noktalı virgülsüz `Ok(sayi)` kuyruk dönüşü kayıpsız taşındı, hem zincir soldan sağa aktı, hem de ekstra `}` kapanış tokenı harcanmadı.
+
+Bu `4 + 6 + 6` mantığı (Aile + Yapı + Akış/Rust Bayrakları) senin aradığın o Rust'a özel, iç içe ve zincirleme yapıyı tam karşılıyor mu? Üzerinde değiştirmek veya sorgulamak istediğin bir köşe var mı?

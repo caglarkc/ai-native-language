@@ -1,5 +1,12 @@
 # Proje durumu ve devam kaydı
 
+## GÜNCEL — 2026-12-04: Alternatif B sözcük düzeni (2+8+6) kabul edildi
+
+- **Karar:** [D14](../decisions/D14-yapisal-sozcuk-2-8-6.md). D13-K4 alternatif B'nin (16-bit sözlük) biçimi 2 + 8 + 6 olarak belirlendi: sınıf(2) + global tür(8) + türe özgü değiştirici(6). Yapı bitlerle değil serileştirme kurallarıyla taşınır. Spec: [P-Rust Alternatif B](../spec/P-RUST-B-sozcuk-2-8-6.md). Tartışma: [değerlendirme raporu](../research/2026-12-04-bit-duzeni-degerlendirmesi.md).
+- **Reddedilen:** Gemini'nin 4+6+6 önerisi (akış bitleri eksik parantez kodlaması; bayraklar sıra/tekrar taşımıyor; aile alanı fazlalık).
+- **Değişmeyen:** v0.1 model birimi alternatif A; depolama rowan CST + LEB128.
+- **Kanıt durumu:** yalnız gramer analizi ve elle sayım. Token/hız kazancı **DOĞRULANMADI**; ölçüm (spec §8) taban tokenizer seçimine (A1) bağlı. Uygulama başlamadı.
+
 ## GÜNCEL — 2026-12-02: Rust'a geçiş (kilitli)
 
 - **Yön:** tek dil, tek hedef Rust (P-Rust). Kararlar: [D13](../decisions/D13-rust-tek-hedef.md). Kapsam: [P-Rust v0.1](../spec/P-RUST-v0.1.md). Tartışma ve açık konular: [geçiş raporu](../research/2026-12-02-rust-gecis-raporu.md).
