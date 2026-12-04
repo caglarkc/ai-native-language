@@ -1,5 +1,7 @@
 # Çalışma talimatları
 
+> **Yön değişikliği (2026-12-02):** Proje tek dil, tek hedef Rust (P-Rust) yönüne geçti; bağlayıcı belgeler [D13](docs/decisions/D13-rust-tek-hedef.md) ve [P-Rust v0.1](docs/spec/P-RUST-v0.1.md). Aşağıdaki Git/PR/güvenilirlik kuralları geçerlidir; eski plana (faz, kapı, 17 hedef) yapılan atıflar ESKİ'dir — bkz. [LEGACY.md](docs/LEGACY.md).
+
 Bu depo için kullanıcı talebi, planın bir yönetici AI tarafından alt ajanlara yaptırılması ve kanıtla denetlenmesidir. Yönetici rolü prompts/MANAGER_START.md ile başlar; görev ajanları yalnız kendilerine atanmış sözleşme kapsamında çalışır.
 
 ## Kaynak ve kapsam

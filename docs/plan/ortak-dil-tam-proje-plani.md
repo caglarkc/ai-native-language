@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # AI için ortak binary dil geliştirme ve ürünleştirme planı
 
 Sürüm 1.1 • F00/G00 ve F01/G01 tamamlandı; F02 sürüyor • Temel: F02-T01 ADR 0.1 ve F01 kanıtları

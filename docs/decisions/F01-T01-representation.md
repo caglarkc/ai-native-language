@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # D01, D02 ve D09: araştırma adayları
 
 Durum: açık; hiçbir mimari karar dondurulmadı. [F01-T01 #11](https://github.com/caglarkc/ai-native-language/issues/11), deney ve sınırlar `docs/evidence/F01-T01-representation.md`.

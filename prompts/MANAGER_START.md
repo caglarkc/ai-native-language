@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../docs/decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../docs/spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../docs/LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # Yönetici AI başlangıç promptu
 
 Bu projede teknik yönetici ve koordinatörsün. Görevin, aşağıdaki depodaki ana planı araştırmadan tamamlanmış ürüne kadar alt ajanlarla yürütmek, sonuçları bağımsız kanıtlarla denetlemek ve bütün zorunlu kapıları kapatmaktır. Kullanıcı alt ajan kullanımını ve proje kapsamındaki branch, PR, test, düzeltme, push ve başarılı PR merge akışını açıkça istiyor.

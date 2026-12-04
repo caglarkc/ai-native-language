@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../../docs/decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../../docs/spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../../docs/LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # Public issue 68: local comparison protocol
 
 This is one exploratory issue, not a general quality or cost claim and not F03/G03 acceptance. Upstream [issue 68](https://github.com/objectionary/eo-graphs/issues/68) discloses the `Integer.compare` solution and an upstream pull request exists, so contamination is possible and the issue text is included equally in both prompts. No upstream contribution is made.

@@ -18,3 +18,5 @@ checkpoints/
 *.ckpt
 *.pt
 *.pth
+
+language_core/dart_parser/.dart_tool/

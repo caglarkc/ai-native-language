@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # F02-T04 veri split manifesti — bağımsız incelemeden geçti
 
 Bu sürümlü indeks gerçek kaynak dosyaları ve emanetçi özetini birbirine bağlar; bütünlük özeti gizli içeriği açmaz. Temel main `3054d3b5eca18c77a3a63d854d5aa69c47f35e2f`. Kaynak seçimi ve yöntem [ön kayıtta](F02-T04-preregister.md); [public kaynaklar](F02-T04-public-sources.json); [kör rezerv özeti](F02-T04-sealed-summary.json); [emanetçi denetim kanıtı](F02-T04-custodian-evidence.md). [Bağımsız T04/G02 ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/28#issuecomment-6842007712) ve yönetici kararına göre T04 tamamlandı, G02 geçti; PR metadata/CI ve merge bekler.

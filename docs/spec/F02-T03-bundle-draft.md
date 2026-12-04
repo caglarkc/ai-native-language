@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # Birlikte sürüm ve model olayı — F02-T03 sözleşmesi 0.1
 
 Bağımsız ajan incelemesinden geçmiş normatif tasarım 0.1; implementasyon veya eğitim kanıtı değildir. SHA-256 yalnız gerçek artefaktlardan hesaplanır; gelecekteki model, codebook ve compiler özetleri uydurulmaz. Manifest kanonik JSON; kimlik/sürüm 1–256 UTF-8 bayt, hash 64 küçük hex karakterdir. Manifest kimliği kendi alanı dışında, kanonik baytlarının SHA-256 özetidir. Bütün required alanlar ve gerçek artefakt özetleri doğrulanmadan ilgili operasyon çalıştırılmaz.

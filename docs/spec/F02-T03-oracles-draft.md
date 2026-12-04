@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # F02-T03: önerilen bağımsız fixture ve oracle'lar
 
 Tüm satırlar **not_run**. Tasarım incelemesi ürün testi değildir. Fixture'ların ve seed'lerin gerçek artefaktları daha sonra ilgili görev tarafından sürümlenir; aşağıdaki girdiler test sahiplerine bağlayıcı örneklerdir.

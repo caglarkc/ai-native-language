@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../../docs/decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../../docs/spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../../docs/LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # Yeniden üretim ve sınırlar
 
 `docs/evidence/F01-T03/pre-download.md` kaynak hakları, pin ve deney girdileri (bağımsız ön-kayıt zamanlaması doğrulanmadı); `wheels.json` tam çözümlenmiş wheel/hash envanteridir. Önce ayni lisans/izinleri ve diski doğrulayın; internet/girdi kurallarını ihlal etmeyin. Ortam değişkenleri repo kökü altına sabitlenmelidir:

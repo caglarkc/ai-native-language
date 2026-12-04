@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../docs/decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../docs/spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../docs/LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # Alt ajan görev sözleşmesi
 
 Yönetici her atamada aşağıdaki alanları somut olarak doldurur.

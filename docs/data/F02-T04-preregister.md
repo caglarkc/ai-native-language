@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](../decisions/D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # F02-T04 — split ve kör kaynak rezervi ön kaydı
 
 Durum: ön kayıt; kaynak seçimi, rezerv mühürü, sızıntı denetimi, T04 kabulü veya G02 geçişi değildir. Temel main `3054d3b5eca18c77a3a63d854d5aa69c47f35e2f`; [T03 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/26#issuecomment-6841792268); [T04 issue #27](https://github.com/caglarkc/ai-native-language/issues/27). Ön kayıt kör kaynakların seçiminden önce commit ve push edilir. G02 not_run.

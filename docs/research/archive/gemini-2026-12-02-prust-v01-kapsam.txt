@@ -1,0 +1,194 @@
+Searched "Announcing Rust" stable release 2026 releases.rs OR blog.rust-lang.org
+Searched site:crates.io "ra_ap_syntax" version 2026
+Searched site:crates.io "llguidance" version 2026
+Searched "guidance-ai/llguidance" releases 2026 OR "rust-lang/rust-analyzer" releases 2026
+Searched site:crates.io "semver" OR "serde_json" OR "bitflags" OR "toml" OR "regex-lite" license MIT Apache-2.0
+
+# P-Rust v0.1 Kapsam Belgesi
+
+Bu belge, **AI Native Language** projesinin Rust odaklı ilk sürümü (`P-Rust v0.1`) için toolchain, dil alt kümesi, makro politikası, yapısal düzenleme aksiyonları, LEB128 ikili kayıt düzeni ve kabul ölçütlerini tanımlar. Tüm kararlar proje bağlamındaki 9 sabit karara bağlı kalır; teknik itirazlar en sondaki ayrı bölümde listelenmiştir.
+
+---
+
+## A. Toolchain Sabitlemesi
+
+### 1. Rust Derleyicisi ve Edition
+- **Sabitlenecek `rustc` sürümü:** **`1.100.1`** (27 Kasım 2026 kararlı sürümü; 12 Kasım 2026'da yayımlanan `1.100.0` sürümünün yama sürümü).
+  - Kaynak: [Rust Blog — Release Announcements](https://blog.rust-lang.org/releases.html)
+- **Edition:** **`2024`** (Aralık 2026 itibarıyla güncel kararlı edition).
+- **Gerekçe:** `1.100.1`, Aralık 2026 itibarıyla en güncel kararlı sürümdür; `1.100.0`'da kararlı hâle gelen `!` (never type) dahil güncel Rust 2024 sözdizimini kapsar ve yama sürümü olduğu için bilinen erken regresyonları giderir.
+
+### 2. `ra_ap_*` (`rust-analyzer`) ve `llguidance` Sürümleri
+- **`ra_ap_syntax` ve tüm `ra_ap_*` crate'leri:** **`=0.0.364`** (Kasım 2026 sonu itibarıyla crates.io'da doğrulanan sürüm).
+  - Kaynak: [crates.io/crates/ra_ap_syntax](https://crates.io/crates/ra_ap_syntax)
+  - **API kararsızlığı ve sabitleme kuralı:** `rust-analyzer` haftalık sürüm çıkarır ve `ra_ap_*` crate'leri `0.0.x` alanında SemVer garantisi vermez. Bu nedenle:
+    1. Tüm `ra_ap_*` bağımlılıkları (`ra_ap_syntax`, `ra_ap_hir`, `ra_ap_ide`, `ra_ap_load-cargo`, `ra_ap_vfs`, `ra_ap_project_model`) **tam eşleme (`=0.0.364`)** ile birebir aynı sürüme sabitlenmelidir.
+    2. `Cargo.lock` depoya commit edilmelidir.
+    3. `ra_ap_*` tipleri doğrudan P-Rust çekirdeğine sızdırılmamalı; ince bir `p_rust_ra_adapter` crate'i arkasında izole edilmelidir.
+  - *Not:* `0.0.364` Kasım 2026 sonu itibarıyla doğrulanmıştır; 2 Aralık 2026 itibarıyla Pazartesi günkü yeni haftalık sürümün (`0.0.365` vb.) çıkıp çıkmadığı ve `ra_ap_syntax =0.0.364` paketinin tam MSRV alanı `DOĞRULANMADI` — proje ilk `Cargo.lock` kilitlenirken tek seferde doğrulanmalıdır.
+- **`llguidance`:** **`=1.9.1`** (Kasım 2026 sürümü).
+  - Kaynak: [crates.io/crates/llguidance](https://crates.io/crates/llguidance) ve [docs.rs/llguidance](https://docs.rs/llguidance/)
+  - **Sabitleme kuralı:** `llguidance` 1.x serisinde olsa da gramer derleyicisi/maskeleme API'si sık güncellendiği için `=1.9.1` ile kilitlenmeli ve bir `ConstraintEngine` trait'i arkasında sarılmalıdır.
+
+### 3. Önerilen `rust-toolchain.toml`
+```toml
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy", "rust-src"]
+targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
+```
+- **Neden `rust-src` zorunlu?** `ra_ap_load-cargo` / `rust-analyzer`'ın `core`, `alloc` ve `std` tiplerini çözümleyebilmesi için standart kütüphane kaynak kodu (`rust-src`) bileşeni gereklidir.
+- **Neden iki target?** Yerel geliştirme Apple M4 (`aarch64-apple-darwin`), Colab/CI doğrulama ve RLVR ortamı Linux x86-64 (`x86_64-unknown-linux-gnu`) üzerindedir.
+
+---
+
+## B. Rust Dil Alt Kümesi (v0.1)
+
+| Özellik | Kategori | Gerekçe |
+|---|---|---|
+| Modüller ve `use` bildirimleri | Tam yapısal | Proje gezintisi, sembol çözümleme ve otomatik import yönetimi için modelin doğrudan düzenleyebilmesi zorunludur. |
+| İç içe modüller (`mod foo { ... }`) | Tam yapısal | Gerçek Rust crate'lerinde (özellikle `mod tests { ... }`) çok yaygındır ve modül ağacıyla aynı düğüm şemasını paylaşır. |
+| Fonksiyonlar (`fn`) | Tam yapısal | Kod üretiminin ve yapısal düzenlemenin birincil çalışma birimidir. |
+| Closure'lar (`\|x\| ...`, `move \|x\| ...`) | Tam yapısal | Iterator zincirleri ve callback'ler Rust'ta çekirdek ifade kalıbıdır; opak bırakılırsa çoğu fonksiyon gövdesi düzenlenemez. |
+| `struct` ve `enum` | Tam yapısal | Rust'ın veri modelleme omurgasıdır; yeni özellik eklemenin neredeyse tamamı tip tanımları gerektirir. |
+| `union` | Opak | Yalnız FFI ve düşük seviyeli bellek düzeninde kullanılır; roundtrip korunmalı ama v0.1'de yapısal düzenleme getirisi düşüktür. |
+| `trait` ve `impl` (generic ve associated type dahil) | Tam yapısal | Polimorfizm, metot tanımları ve standart kütüphane entegrasyonu (`Display`, `From`, `Iterator`) bunlara dayanır. |
+| Generic'ler ve `where` kuralları | Tam yapısal | `struct`, `enum`, `fn`, `trait` ve `impl` imzalarının ayrılmaz parçasıdır; çıkarılırsa gerçek crate'lerin çoğu kapsanamaz. |
+| Açık lifetime'lar (`'a`, `'static`, `for<'a>`) | Tam yapısal | Derleyicinin çıkardığı gizli lifetime'lar yazılmaz, ancak kaynakta açıkça bulunan lifetime parametreleri imza düzenleme ve roundtrip için yapısal taşınmalıdır. |
+| Referanslar, sahiplik, `mut`, `move` | Tam yapısal | Rust'ın temel değer/ödünç alma semantiğini oluşturur ve neredeyse her ifade ile parametrede yer alır. |
+| Pattern'ler ve `match` | Tam yapısal | Cebirsel veri tipleriyle çalışan Rust kontrol akışının temel yapısıdır. |
+| `if let` ve `let ... else` | Tam yapısal | Modern Rust 2024 kodunda `Option`/`Result` erken dönüş ve açılım kalıplarının standart biçimidir. |
+| Döngüler (`loop`, `while`, `for`) ve etiketli `break`/`continue` | Tam yapısal | Temel yineleme yapılarıdır ve etiketli kırılma sözdizimi CST'de basit bir etiket referansı olarak temsil edilir. |
+| `Result`, `Option` ve `?` operatörü | Tam yapısal | Rust'ta hata yönetimi ve yayılımının standart yoludur; `?` operatörü ifade düzeyinde tek bir sarmalayıcı düğümdür. |
+| `const` ve `static` (`const fn` dahil) | Tam yapısal | Sabitler, yapılandırma değerleri ve `const` bloklar yaygın olarak düzenlenir (yalnız `static mut` erişimi `unsafe` kuralına tabidir). |
+| `unsafe` bloklar, `unsafe fn`, `unsafe trait`, `unsafe impl` | Opak | Bellek güvenliği invariant'ları derleyici tarafından doğrulanamadığından modelin içini parça parça düzenlemesi yüksek risklidir; v0.1'de bütün olarak korunur. |
+| Raw pointer'lar (`*const T`, `*mut T`) | Opak | Genellikle `unsafe` ve FFI sınırlarında geçer; tip konumunda opak tip düğümü olarak kayıpsız taşınır. |
+| `async` / `.await` | Tam yapısal | Sözdizimi (`async fn`, `async { }`, `.await`) son derece yalındır ve modern Rust ağ/servis kodunda çok yaygındır. |
+| `dyn Trait` ve `impl Trait` | Tam yapısal | Modern Rust API imzalarında (dönüş tipleri, trait nesneleri) standart tip yapılarıdır. |
+| Öznitelikler (`#[cfg]`, `#[test]`, `#[derive]`, `#[allow]` vb.) | Opak | Sabit Karar 5 gereği opak taşınır; ayrıca `#[cfg]` koşullu dalları `ra_ap_*` çözümlemesinde aktif olmayabildiğinden güvenli sınır oluşturur. |
+| `extern` blokları ve FFI (`extern "C"`) | Opak | ABI ve dış kütüphane bağlamaları hassas ve nadirdir; kayıpsız taşınır ama v0.1'de iç düzenlemeye açılmaz. |
+| Inline `asm!` / `global_asm!` | Ret | ISA/platforma özgü assembly şablonları ve register kısıtları v0.1'de güvenli doğrulanamadığından sessiz hata yerine açık ret verilir. |
+| Nightly `#![feature(...)]` uzantıları | Ret | v0.1 kararlı Rust `1.100.1` ile sınırlıdır; kararsız derleyici uzantıları açıkça reddedilir. |
+| Doc yorumları (`///`, `//!`) ve normal yorumlar (`//`, `/* */`) | Opak | Kayıpsız roundtrip için trivia katmanında saklanır; model normal yorumlara dokunmaz, doc yorumu gerekirse bütün blok olarak güncellenir. |
+
+---
+
+## C. Makro Listesi
+
+### 1. "Yarı Opak" (Argümanları P-Rust İfadesi Olarak Ayrıştırılan) `std` Makroları
+
+Sabit Karar 5 gereği, aşağıdaki makrolarda argümanlar P-Rust ifadesi olarak ayrıştırılır; ayrıştırma herhangi bir özel sözdizimi nedeniyle başarısız olursa düğüm sessizce bozulmaz, **otomatik olarak tam opak düğüme düşer** (roundtrip korunur).
+
+| Makro Grubu | Makrolar | Beklenen Argüman Biçimi | Özel Durumlar |
+|---|---|---|---|
+| **Biçimlendirmeli çıktı / metin** | `format!`, `print!`, `println!`, `eprint!`, `eprintln!`, `format_args!` | `(fmt_lit, expr*, (ident = expr)*)` | İlk argüman format literal olmalıdır; değilse opak kalır. Adlandırılmış argümanlar (`name = expr`) `NamedArg` olarak ayrıştırılır. |
+| **Hedefli yazım** | `write!`, `writeln!` | `(dst_expr, fmt_lit, expr*, (ident = expr)*)` | İlk argüman yazılacak hedef (`&mut buf`) ifadesidir; ikinci argüman format literaldir. |
+| **Panik / yer tutucu** | `panic!`, `todo!`, `unimplemented!`, `unreachable!` | `()` VEYA `(fmt_lit, expr*, (ident = expr)*)` | 0 argümanlı çağrı geçerlidir. Tek bir format-olmayan değerle `panic!(val)` kullanımı (eski/özel payload) ayrıştırma uyuşmazlığında opak kalır. |
+| **Doğrulama (tek koşul)** | `assert!`, `debug_assert!` | `(cond_expr)` VEYA `(cond_expr, fmt_lit, expr*, (ident = expr)*)` | Koşul ifadesi zorunlu, ardından opsiyonel format mesajı gelir. |
+| **Doğrulama (eşitlik)** | `assert_eq!`, `assert_ne!`, `debug_assert_eq!`, `debug_assert_ne!` | `(left_expr, right_expr)` VEYA `(left_expr, right_expr, fmt_lit, expr*, (ident = expr)*)` | İlk iki ifade zorunlu, ardından opsiyonel format mesajı gelir. |
+| **Hata ayıklama** | `dbg!` | `(expr*)` | 0, 1 veya virgülle ayrılmış birden fazla ifade alır (sondaki virgül trivia ile korunur). |
+| **Vektör oluşturma** | `vec!` | `[]` VEYA `[expr, ...]` VEYA `[elem_expr; count_expr]` | İki ayrı yapısal varyant taşır: `VecList(Vec<Expr>)` ve `VecRepeat { elem: Expr, count: Expr }`. Ayırıcı (`, ` vs `; `) ve köşeli/normal parantez türü (`[]`, `()`, `{}`) trivia'da korunur. |
+
+### 2. Format String'lerin (`"{}"`, `"{name}"`, `"{:?}"`) Temsili
+- **Karar:** **Opak literal + yan kanalda çıkarılmış implicit-capture sembol referansları.**
+- **Gerekçe:** Biçimlendirme belirteçlerini (`{x:>8.2?}`, `{{`, `}}`) tam AST'ye bölmek hem karmaşıklığı hem de model çıkış boyutunu gereksiz yere büyütür. Ancak Rust 2021+ ile gelen `{name}` (implicit format argument capture) gerçek bir yerel değişken referansıdır. Format metni opak literal olarak kalırken, P-Rust ayrıştırıcısı literal içindeki `{ident}` yakalamalarını sembol tablosuna bağlar; böylece `rename_symbol` aksiyonu format string içindeki değişken adını da güvenle güncelleyebilir. Ayrıştırılamayan veya karmaşık kaçışlı format literal'leri tamamen opak kalır.
+
+### 3. Opak Kalacak Önemli Makrolar ve Gerekçeleri
+- **`macro_rules!` tanımları ve tüm `proc-macro`'lar (`serde_json::json!`, `sqlx::query!`, `tokio::select!`, `pin_project!`):** İfade listesi değil, keyfi özel DSL ve derleme zamanı token dönüşümü içerirler.
+- **`matches!(expr, pat if guard)`:** İkinci argüman ifade değil Rust pattern'ı ve opsiyonel `if` koruyucusudur; "argümanları ifade listesi olan std makrosu" kuralının dışındadır.
+- **`cfg!(...)`:** İfade değil, koşullu derleme predicate DSL'i (`all(unix, target_pointer_width = "64")`) alır.
+- **`include_str!`, `include_bytes!`, `include!`, `env!`, `option_env!`, `concat!`:** Derleme zamanı dosya sistemi / ortam değişkeni girdisi veya yalnızca sabit literal birleştirmesi yapar; ifade düzenleme değeri düşüktür.
+- **`thread_local!`, `bitflags!`:** Özel bildirim sözdizimi kullanır.
+
+### 4. `#[derive(...)]` Kararı
+- **Karar:** Sabit Karar 5 ile uyumlu olarak **`#[derive(...)]` opak öznitelik** olarak taşınır; ancak hangi trait'lerin türetildiği bilgisi `ra_ap_*` üzerinden okunup yan kanal bağlamına (sembol/trait listesine) eklenir.
+- **Gerekçe:** `#[derive(Debug, Clone, serde::Serialize)]` içinde proc-macro path'leri, yardımcı öznitelikler (`#[serde(...)]`) ve özellik kapıları (`#[cfg_attr(..., derive(...))]`) iç içe geçebilir. v0.1'de opak bırakmak roundtrip riskini sıfırlar; model yeni bir derive eklemek isterse `replace_opaque` ile özniteliği bütün olarak günceller.
+
+---
+
+## D. Düzenleme Aksiyonları (v0.1)
+
+### Adresleme Biçimi
+Her hedef iki parçalı kararlı adresleme ve iyimser eşzamanlılık koruması kullanır:
+- **`base_revision`:** Programın mevcut revizyon kimliği (eski revizyon reddedilir).
+- **`item_path`:** Kanonik öğe yolu: `crate::<mod_yol>::<OgeAdi>` (ör. `crate::parser::Lexer::next_token`). `impl` blokları için `crate::<mod_yol>::<impl [Trait for] Tip [#n]>::<metot>` biçimi; çakışma veya anonim bloklarda `(file_id, item_ordinal)` ayırıcısı zorunludur.
+- **`node_path` (isteğe bağlı, öğe içi düzenlemeler için):** Öğe kökünden göreli yapısal yol (ör. `body.stmt[2].expr.arm[0].body`) + **`expected_hash`** (hedef düğümün mevcut kanonik özet değeri).
+
+### Aksiyon Kümesi
+
+| Aksiyon | Parametreler | Hedef | Geçersiz Olduğu Durumlar (Açık Ret) |
+|---|---|---|---|
+| `read_item` | `item_path`, `include_trivia: bool` | Öğe | `item_path` çözümlenemez veya birden fazla öğeyle belirsiz eşleşirse. |
+| `read_node` | `item_path`, `node_path` | Alt düğüm | `item_path` veya `node_path` geçersiz/aralık dışıysa. |
+| `insert_item` | `base_revision`, `parent_mod_path`, `position` (`start` \| `end` \| `before(item)` \| `after(item)`), `item_ast` | Modül / `impl` bloğu | Stale `base_revision`; `parent_mod_path` bulunamaz; aynı kapsamda ad/imza çakışması varsa; `Ret` kategorisindeki bir özellik (`asm!`) içeriyorsa. |
+| `replace_item` | `base_revision`, `item_path`, `expected_hash`, `new_item_ast` | Öğe | Stale `base_revision`; `expected_hash` uyuşmaz; `item_path` bulunamaz; `new_item_ast` ayrıştırılamaz veya `Ret` yapı içerirse. |
+| `delete_item` | `base_revision`, `item_path`, `expected_hash` | Öğe | Stale `base_revision`; `expected_hash` uyuşmaz; hedef bulunamaz. *(Not: Kalan dış referanslar aksiyonu değil, sonraki `cargo check` doğrulamasını başarısız kılar; böylece çok adımlı refaktör mümkündür.)* |
+| `edit_block` | `base_revision`, `item_path`, `node_path`, `expected_hash`, `op` (`insert_stmt(idx, stmt)` \| `replace_stmt(idx, stmt)` \| `delete_stmt(idx)` \| `replace_expr(expr)`) | Blok / ifade düğümü | Stale `base_revision`; `expected_hash` uyuşmaz; hedef düğüm **`Opak`** bir düğümün (örn. `unsafe` blok veya opak makro) içindeyse; `idx` aralık dışıysa; yeni ifade/deyim gramerce geçersizse. |
+| `update_signature` | `base_revision`, `item_path`, `expected_hash`, `visibility?`, `is_async?`, `generics?`, `params?`, `return_type?`, `where_clause?` | `fn` / metot | Stale `base_revision`; `expected_hash` uyuşmaz; hedef fonksiyon/metot değilse; `unsafe fn` veya `extern` imza değişimi `Opak` sınırını ihlal ediyorsa; duplicate parametre adı varsa. |
+| `manage_use` | `base_revision`, `mod_path`, `op` (`add(use_tree)` \| `remove(use_tree)` \| `replace(old, new)`) | Modül `use` bölümü | Stale `base_revision`; `mod_path` bulunamaz; `remove`/`replace` hedefi mevcut değilse; sözdizimi geçersiz `use_tree` verilirse. |
+| `rename_symbol` | `base_revision`, `symbol_id`, `new_name` | Sembol tablosu girdisi | Stale `base_revision`; `symbol_id` bulunamaz; `new_name` geçerli Rust tanımlayıcısı değil veya anahtar sözcükse; hedef kapsamda shadowing/isim çakışması yaratıyorsa; sembolün bir kullanımı `Opak` makro içindeyse ve güvenli yeniden yazım garanti edilemiyorsa (açık uyarı/ret). |
+| `replace_opaque` | `base_revision`, `item_path`, `node_path`, `expected_hash`, `raw_rust_tokens` | Opak düğüm (`unsafe`, makro, öznitelik, `extern`) | Stale `base_revision`; `expected_hash` uyuşmaz; hedef düğüm `Opak` değilse; `raw_rust_tokens` ilgili sözdizimi bağlamında `ra_ap_syntax` tarafından dengeli token/öğe olarak ayrıştırılamazsa veya `Ret` yapı içerirse. |
+
+---
+
+## E. LEB128 Kayıt Düzeni (Üst Düzey İkili Taslak)
+
+Tüm çok baytlı tamsayı boyutları ve indeksler **ULEB128** (işaretli literal ofsetleri gerekirse **SLEB128**) ile kodlanır. Paket sonundaki bütünlük özeti bozuk/yarım yazımları reddeder.
+
+1. **Paket Başlığı (Header):**
+   - `magic`: 8 bayt (`PRUST01\0`)
+   - `format_major`, `format_minor`: ULEB128 (`0`, `1`)
+   - `rust_edition`: ULEB128 (`2024`)
+   - `toolchain_fingerprint`: string tablosu indeksi (`rustc 1.100.1` + `ra_ap_syntax 0.0.364`)
+   - `section_count`: ULEB128 ve ardından her bölüm için `(section_kind, flags, byte_offset, byte_len, sha256_32bytes)` dizini.
+2. **Bölüm 1 — Metin ve Literal Havuzu (`STRING_POOL`):**
+   - Tekilleştirilmiş UTF-8 dizileri (`byte_len: ULEB128`, `utf8_bytes`). Tanımlayıcı adları, string/sayı literalleri (orijinal yazımıyla, ör. `1_000u32` — roundtrip için) ve dosya yolları buradan indekslenir.
+3. **Bölüm 2 — Sembol Tablosu (`SYMBOL_TABLE`):**
+   - Her kayıt: `symbol_id (ULEB128)`, `name_str_id`, `canonical_path_str_id`, `kind` (`Module`, `Fn`, `Struct`, `Enum`, `Trait`, `Impl`, `Local`, `Param`, `Const`, `Static`, `TypeAlias`), `visibility`, `parent_scope_id`, `def_node_id`.
+   - Modelin referans verdiği tüm isimler bu tablodaki kararlı kimliklere bağlanır.
+4. **Bölüm 3 — Yapısal Düğüm Arenası (`NODE_ARENA`):**
+   - Düz dizi (pre-order, `NodeId = 0..N-1`).
+   - Her düğüm: `node_kind (ULEB128)`, `flags`, `parent_id`, `symbol_ref (opsiyonel)`, `child_count` + `child_ids[]`, `payload` (türe özgü alanlar: operatör kodu, literal havuzu indeksi, yarı-opak makro biçimi) ve `trivia_ref`.
+5. **Bölüm 4 — Opak Token Ağaçları (`OPAQUE_TREES`):**
+   - `opaque_id (ULEB128)` → `opaque_kind` (`MacroCall`, `MacroRules`, `Attribute`, `UnsafeBlock`, `ExternBlock`, `Union`, `RawPtrType`), `delimiter_kind`, `raw_text_str_id` (orijinal UTF-8 baytları kayıpsız) ve varsa `captured_symbol_ids[]` (format string `{ident}` yakalamaları için).
+6. **Bölüm 5 — Trivia ve Kaynak Kökeni (`TRIVIA_TABLE`):**
+   - Her token/düğüm için `leading_trivia_slice` ve `trailing_trivia_slice`: boşluklar, girinti, satır sonu (`LF`/`CRLF`), satır/blok yorumları ve doc yorumları `STRING_POOL` dilimleri olarak tutulur. `emit(P-Rust)` bu bölümü okuyarak dokunulmamış her düğümde birebir aynı baytları üretir.
+7. **Bölüm 6 — Opsiyonel Semantik Yan Kanal (`SEMANTIC_CACHE`, non-critical bayraklı):**
+   - `ra_ap_*` üzerinden elde edilen çıkarılmış tipler, ömür özetleri ve bilgi amaçlı makro açılım önizlemeleri. Roundtrip bu bölüme bağımlı değildir; sürüm uyuşmazsa güvenle yeniden üretilir.
+
+---
+
+## F. Test ve Kabul Ölçütleri (v0.1)
+
+### 1. 1:1 Kayıpsız Roundtrip Testi
+- **Kural:** Desteklenen (`Ret` yapı içermeyen) her `.rs` dosyası için:
+  `original_bytes == emit_rust(decode_leb128(encode_leb128(import_rust(original_bytes))))`
+- **Eşik:** Test paketindeki tüm uygun dosyalarda **%100 byte eşitliği** (sıfır `git diff`, yorumlar, boşluklar, sayısal alt çizgiler ve `LF`/`CRLF` dahil).
+- **Negatif test:** `inline asm!` veya `#![feature(...)]` içeren sentetik fixture'larda sessiz bozulma değil, **%100 açık `Ret` hata kodu** dönmesi.
+
+### 2. Açık Kaynak Rust Test Crate'leri
+Aşağıdaki 5 crate, standart Rust çift lisansı (**MIT OR Apache-2.0**, crates.io üzerinden doğrulandı) taşır ve küçükten ortaya farklı dil özelliklerini kapsar:
+1. **`itoa`** ([crates.io/crates/itoa](https://crates.io/crates/itoa)) — Çok küçük; `unsafe` bloklar ve ham performans kodu (opak `unsafe` roundtrip testi).
+2. **`semver`** ([crates.io/crates/semver](https://crates.io/crates/semver)) — Küçük-orta; temiz `struct`/`enum`/`match`/`trait`/`Result` ağırlıklı saf Rust.
+3. **`bitflags`** ([crates.io/crates/bitflags](https://crates.io/crates/bitflags)) — Küçük-orta; yoğun `macro_rules!` ve öznitelikler (makro opaklık stres testi).
+4. **`serde_json`** ([crates.io/crates/serde_json](https://crates.io/crates/serde_json)) — Orta boy; yoğun generic'ler, `where` kuralları, trait/impl, `?` operatörü ve zengin birim test paketi.
+5. **`toml`** ([crates.io/crates/toml](https://crates.io/crates/toml)) — Orta boy; çoklu modül yapısı, parser/serializer kodları ve gerçekçi crate organizasyonu.
+
+*(Her crate'in kesin commit SHA'sı ve sürümü v0.1 test manifestinde sabitlenir; `inline asm!` içeren bir dosya çıkarsa kapsam dışı olarak açıkça raporlanır.)*
+
+### 3. `cargo check`, `cargo test` ve Düzenleme Kabul Eşikleri
+- **Değişikliksiz roundtrip sonrası derleme/test:** Yukarıdaki 5 crate'in tamamında **`cargo check` %100** ve **`cargo test` %100** geçiş (sıfır regresyon).
+- **Deterministik yapısal aksiyon paketi (model olmadan):** 9 aksiyon türü için en az 50 pozitif + 30 negatif (stale revision, hash mismatch, opak içine `edit_block`, geçersiz `rename_symbol` vb.) test senaryosunda **%100 geçerli çıktı + `cargo check` geçişi** ve **%100 negatif ret / rollback bütünlüğü**.
+- **LEB128 codec sağlamlığı:** Truncated dosya, bozuk checksum, geçersiz ULEB128/UTF-8 ve aşırı nesting fuzz girdilerinde sıfır panic, %100 açık hata.
+- **Model katmanı (eğitimsiz baseline — gramer + kapsam maskesi + en fazla 3 `cargo check` onarım turu):** Küçük pilot görev kümesinde (ör. 30–50 görev, `semver`/`serde_json`/`toml` üzerinde) başlangıç kabul hedefi **≥%80 `cargo check` geçişi** ve baseline'a göre eşleştirilmiş doğruluk/token/süre raporu olarak ölçüm öncesi kilitlenmelidir. *(Not: Bu oran v0.1 için ön-kayıt hedefidir, henüz ölçülmüş bir sonuç değildir — `DOĞRULANMADI`.)*
+
+---
+
+## Sabit Kararlara İtirazlarım
+
+1. **Karar 3 — Düzenlenen düğümlerde 1:1 byte-eşitliği beklentisi:** Dokunulmayan düğümlerde rowan CST + trivia ile %100 byte-eşitliği kesinlikle sağlanır. Ancak model *yeni* bir ifade/öğe eklediğinde veya mevcut bir bloğu değiştirdiğinde trivia (girinti, satır kırma) üretmek zorundadır; bu yüzden kabul kuralı *"dokunulmayan bölgede %100 byte-eşitliği, düzenlenen düğümde deterministik yerel girinti / `rustfmt` uyumu"* olarak ayrılmalıdır.
+2. **Karar 7 & 8 — `ra_ap_*` ile canlı kapsam/tür maskeleme gecikmesi:** `rust-analyzer` tam proje analizinde yüksek RAM ve saniyeler mertebesinde başlangıç/güncelleme süresi harcar; her token adımında `LLGuidance` içine canlı sorgu atmak çıkarımı kilitler. `ra_ap_*` yalnızca *aksiyon öncesinde* (hedef kapsam için bir kez) geçerli sembol/tip tablosunu çıkarıp `LLGuidance` gramerine önceden enjekte etmeli, token döngüsünde çağrılmamalıdır.
+3. **Karar 6 — Yeni token eklenmeden token tasarrufu beklentisi:** v0.1'de mevcut taban model tokenizer'ı ile devam etmek soğuk başlangıç riskini önlediği için doğrudur; ancak yapısal aksiyonlar mevcut BPE tokenizer'ıyla metin olarak üretildiğinde ham token sayısında büyük bir sıkıştırma beklenmemelidir. v0.1'deki asıl ölçülebilir kazanç token sıkıştırmasından değil, **tüm dosya yerine hedefli düğüm düzenleme ve `cargo check` geçme oranındaki artıştan** gelecektir.
+4. **Karar 9 — Google Colab üzerinde `cargo check`/`cargo test` tabanlı GRPO/RLVR darboğazı:** GRPO her prompt için bir grup (ör. 8–16) aday üretir; her aday için Colab'ın sınırlı CPU'sunda tam `cargo test` koşmak ağır I/O ve derleme kilidi yaratarak 40–48 GB GPU'yu boşta bekletir. RLVR ödül hattında önceden derlenmiş bağımlılıklarla (`--offline`, paylaşımlı `rlib` şablonları veya izole hafif `rustc --emit=metadata` kontrolü) paralel değerlendirme havuzu kurulmazsa eğitim süresi pratik olmaktan çıkar.
+5. **Karar 5 — `#[cfg]` ve opak makroların `rename_symbol` ile etkileşimi:** `#[cfg]` ile devre dışı kalan dallar veya opak makrolar içindeki sembol kullanımları `ra_ap_*` tarafından çözümlenemeyebilir; bu durumda `rename_symbol` aksiyonu sessizce eksik güncelleme yapma riski taşır ve mutlaka "opak/cfg kullanım tespit edildi" uyarısıyla güvenli ret mekanizması içermelidir.

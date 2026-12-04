@@ -1,3 +1,5 @@
+> **ESKİ — DEĞİŞTİRİLDİ (2026-12-02):** Bu belge çok dilli (17 hedefli) ortak program dönemine aittir. Proje **tek dil, tek hedef Rust (P-Rust)** yönüne geçti; bkz. [D13](D13-rust-tek-hedef.md), [P-Rust v0.1](../spec/P-RUST-v0.1.md) ve [eski yapı envanteri](../LEGACY.md). İçerik tarihsel kayıt olarak korunur; bağlayıcı değildir.
+
 # D05–D07: Model, uyarlama ve sembol yolu (araştırma kararı)
 
 Durum: **öneri; ürün veya G01 kabulü değil**. [Deney ve sınırlar](../evidence/F01-T03-model-serving.md), [issue #15](https://github.com/caglarkc/ai-native-language/issues/15).
