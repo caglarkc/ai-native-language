@@ -1,0 +1,258 @@
+{
+  "schema_version": "1.0",
+  "plan": "docs/plan/donusturucu/PLAN.md",
+  "decisions": ["docs/decisions/D13-rust-tek-hedef.md", "docs/decisions/D14-donusturucu-kapsami.md"],
+  "status_values": ["planned", "in_progress", "in_review", "blocked", "done", "superseded"],
+  "roles": ["spec", "implementer", "independent_tester", "clean_room_reference", "corpus_operator", "triage", "reviewer", "integrator"],
+  "tasks": [
+    {
+      "id": "DN-00", "milestone": "M0", "role": "implementer",
+      "title": "Ortam, prust/ Cargo workspace iskeleti ve Rust CI",
+      "deps": [],
+      "outputs": ["rust-toolchain.toml (1.100.1)", "prust/Cargo.toml workspace + boş crate'ler (PLAN §2.1)", ".github/workflows/rust.yml: fmt, clippy -D warnings, nextest; ubuntu + macos"],
+      "acceptance": ["CI iki platformda yeşil", "clippy deny(unwrap_used, expect_used, indexing_slicing) kütüphane crate'lerinde açık", "Eski CI işleri bozulmadı"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-01", "milestone": "M0", "role": "implementer",
+      "title": "Kütüphane sürüm keşfi, sabitleme ve RA fizibilite denemesi",
+      "deps": ["DN-00"],
+      "outputs": ["Seçilen sürümler: ra_ap_* (=0.0.N, hepsi aynı), toml_edit, cargo_metadata, tree-sitter-rust, blake3, sha2 → Cargo.lock", "Fizibilite raporu: rust-lang/rust'tan 1000 .rs dosyası (tests/ui dahil) ra_ap_syntax ile parse → text() == orijinal oranı, BOM/shebang/CR davranışı", "ide_db NameClass/NameRefClass ve StaticIndex API'lerinin seçilen sürümde varlığı"],
+      "acceptance": ["Her sürüm kaynağıyla (crates.io sayfası/tarih) kayıtlı", "Fizibilite raporu docs/evidence/donusturucu/ altında", "P-Rust v0.1 §A'daki DOĞRULANMADI maddeleri için değer önerisi"],
+      "fallback": "RA roundtrip oranı < %99 ise tree-sitter-rust aynı örneklemle ölçülür ve DN-02'ye girdi olur",
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-02", "milestone": "M0", "role": "spec",
+      "title": "P-Rust v0.2 spec'i (dönüştürücü bölümleri) ve sabit kind tablosu v1",
+      "deps": ["DN-01"],
+      "outputs": ["docs/spec/P-RUST-v0.2.md: PLAN §3–§6 bağlayıcı metin, bayt düzeyi kayıt tanımları", "Ek A: kind tablosu (prust_kind ↔ ad ↔ RA SyntaxKind)", "Ek B: altın vektör listesi (içerik DN-11'de)", "D14-K1 gereği v0.1 Ret kategorisinin opak taşımaya çevrilmesi"],
+      "acceptance": ["Spec, Rust koduna bakmadan bağımsız bir çözücü yazılabilecek kesinlikte (DN-11 ajanı soru listesiyle doğrular)", "Bağımsız reviewer onayı", "v0.1 dosyası değiştirilmedi; v0.2 ayrı dosya"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-10", "milestone": "M1", "role": "implementer",
+      "title": "prust-format: konteyner okuyucu/yazıcı",
+      "deps": ["DN-02"],
+      "outputs": ["LEB128, header, bölüm dizini, STRING_POOL, BLOB_STORE, FILE_TABLE, CST/TOKENS kayıtları, özetler", "Özyinelemesiz okuyucu, sınır parametreleri, tipli hatalar"],
+      "acceptance": ["T0 property testleri yeşil", "cargo-mutants hayatta kalan ≤ %5", "Panic yok (clippy kuralları + fuzz smoke)"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-11", "milestone": "M1", "role": "clean_room_reference",
+      "title": "Bağımsız Python referans çözücü ve elle hesaplanmış altın vektörler",
+      "deps": ["DN-02"],
+      "outputs": ["reference/py-decoder/: yalnız stdlib; paket → dosya ağacı + tree_digest", "docs/spec/vectors/: her vektör için girdi ağacı, beklenen hex, açıklama"],
+      "acceptance": ["Ajan prust/ kaynak koduna erişmeden çalıştı (prompt kısıtı + rapor beyanı)", "Spec'te belirsiz bulunan her nokta soru olarak DN-02'ye döndü", "Rust kodlayıcı ile vektörlerde %100 uyum (DN-10 bitince)"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-12", "milestone": "M1", "role": "implementer",
+      "title": "Codec fuzz hedefleri",
+      "deps": ["DN-10"],
+      "outputs": ["prust/fuzz/: decode_package, decode_section_*, leb128, verify hedefleri; tohum külliyatı"],
+      "acceptance": ["Yerelde her hedef 1 CPU-saat sıfır çökme", "Bulunan çökmeler fixture olarak eklendi"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-20", "milestone": "M2", "role": "implementer",
+      "title": "prust-ra-adapter sözdizimi: edition'lı parse, kind eşlemesi, CST üretimi",
+      "deps": ["DN-10"],
+      "outputs": ["SyntaxKind → prust_kind tam eşleme (derleme zamanı kapsama testi)", "BOM/shebang/CR işleme", "Büyük yığınlı parse iş parçacığı"],
+      "acceptance": ["RA'nın her SyntaxKind'ı eşlenmiş", "DN-23 sözdizimsel fixture'larının tümünde L2 roundtrip"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-21", "milestone": "M2", "role": "implementer",
+      "title": "Seviye merdiveni ve encode sırasında doğrulama (L2→L1→L0)",
+      "deps": ["DN-20"],
+      "outputs": ["prust-lex L1 yolu", "Düşüş neden kodları ve IMPORT_REPORT"],
+      "acceptance": ["Rastgele bayt fuzz'unda roundtrip eşitsizliği sıfır", "Her düşüş neden kodlu"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-22", "milestone": "M2", "role": "implementer",
+      "title": "Yapısal indeks, opaklık sınıflandırması, yarı opak std makroları",
+      "deps": ["DN-20"],
+      "outputs": ["STRUCT_INDEX (v0.1 §E.5 + v0.2 opaklık türleri)", "Yarı opak makro argüman ayrıştırması ve başarısızlıkta tam opaklık"],
+      "acceptance": ["DN-23 opaklık beklentilerinde %100", "asm!/nightly/2015 fixture'ları opak taşındı, reddedilmedi"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-23", "milestone": "M2", "role": "independent_tester",
+      "title": "Uç durum fixture kataloğu (≥ 400) ve elle yazılmış beklentiler",
+      "deps": ["DN-02"],
+      "outputs": ["tests/prust-fixtures/: PLAN §9.3 kategorileri; her fixture için expect.json (seviye, opaklık, semboller/geçişler)", "Kategori kapsama tablosu"],
+      "acceptance": ["PLAN §9.3'teki her madde en az bir fixture ile karşılanmış", "Beklentiler dönüştürücü çıktısından kopyalanmamış (ajan uygulamaya erişmeden yazdı)", "Üçüncü taraf koddan alınan örnekler lisans uyumlu veya elle yeniden yazılmış"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-30", "milestone": "M3", "role": "implementer",
+      "title": "prust-project: ağaç yakalama (ham yollar, mod bitleri, symlink, boş dizin, blob)",
+      "deps": ["DN-10"],
+      "outputs": ["Yürüyücü, hariç tutma, büyük-küçük harf çakışma tespiti, tree_digest"],
+      "acceptance": ["DN-23 proje/metadata fixture'larında %100", "Python çözücü ile digest uyumu"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-31", "milestone": "M3", "role": "implementer",
+      "title": "Cargo modeli ve dosyalar arası bağlantılar",
+      "deps": ["DN-30", "DN-20"],
+      "outputs": ["PROJECT_MODEL, MANIFEST (tüm Cargo.toml'lar), edition çözümü, mod/#[path]/include*/OUT_DIR bağlantıları"],
+      "acceptance": ["Workspace fixture'larında beklenen model %100", "cargo metadata başarısız olduğunda toml_edit yedeği test edildi"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-32", "milestone": "M3", "role": "implementer",
+      "title": "Dışa çıkarma (atomik, metadata uygulama, digest doğrulama)",
+      "deps": ["DN-21", "DN-30"],
+      "outputs": ["export hattı", "verify komutu çekirdeği"],
+      "acceptance": ["T2 tüm fixture'larda ağaç eşitliği", "Bozuk pakette açık hata, kısmi yazım yok"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-33", "milestone": "M3", "role": "implementer",
+      "title": "prust-cli ve ilk uçtan uca akış",
+      "deps": ["DN-32", "DN-31", "DN-22"],
+      "outputs": ["import/export/verify/inspect/diff/stats; JSON raporlar", "snapbox testleri"],
+      "acceptance": ["T9 CLI testleri yeşil", "Küçük bir Cargo projesi + bir workspace: import → export → cargo test geçer, ağaç eşit"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-40", "milestone": "M4", "role": "implementer",
+      "title": "RA workspace yükleyici (çevrimdışı, proc-macro/build-script anahtarları, izolasyon)",
+      "deps": ["DN-31"],
+      "outputs": ["load_workspace sarmalayıcı, crate başına catch_unwind, bellek ölçümü"],
+      "acceptance": ["DN-23 workspace fixture'ları yüklendi", "RA panic'i tüm içe almayı düşürmüyor (enjekte edilmiş panic testi)"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-41", "milestone": "M4", "role": "implementer",
+      "title": "Sembol tablosu, geçişler ve kapsam ağacı (tüm SymbolKind'lar)",
+      "deps": ["DN-40", "DN-22"],
+      "outputs": ["SYMBOL_TABLE, OCCURRENCES, SCOPES; format capture, intra-doc, metavar; unresolved_reason kodları"],
+      "acceptance": ["DN-23 semantik beklentilerinde %100", "StaticIndex çapraz kontrolünde fark sıfır veya sınıflandırılmış"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-42", "milestone": "M4", "role": "implementer",
+      "title": "Cfg işaretleme ve isteğe bağlı cfg matrisi",
+      "deps": ["DN-41"],
+      "outputs": ["InactiveCfg işaretleri, --cfg-matrix birleşimi"],
+      "acceptance": ["cfg fixture'larında %100"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-43", "milestone": "M4", "role": "implementer",
+      "title": "Yedek çözümleyiciler: sözdizimsel yerel çözümleyici ve SCIP yolu",
+      "deps": ["DN-41"],
+      "outputs": ["prust-sema/syntactic", "scip okuyucu"],
+      "acceptance": ["Yerel değişkenlerde RA ile ≥ %99 uyum (fixture + yerel örneklem)"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-44", "milestone": "M4", "role": "independent_tester",
+      "title": "Semantik kâhinler ve alfa-yeniden adlandırma değişmez harness'ı",
+      "deps": ["DN-41"],
+      "outputs": ["rustc_private sürücüsü (nightly, ayrı dizin, ürün koduna bağlanmaz)", "rustdoc JSON karşılaştırıcısı", "rename-test komutu: yeniden adlandır → export → cargo check/test → geri adlandır → bayt eşitliği"],
+      "acceptance": ["Harness'ın kendisi bilinen hatalı çözümlemeyi yakalıyor (enjekte edilmiş hata testi)", "Yerel küçük örneklemde PLAN §9.5 hedefleri ölçüldü"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-45", "milestone": "M4", "role": "implementer",
+      "title": "Tür yan kanalı (SEMANTIC_CACHE)",
+      "deps": ["DN-41"],
+      "outputs": ["Bağlama türleri, imzalar, derive listeleri; isteğe bağlı ifade türleri"],
+      "acceptance": ["Roundtrip SEMANTIC_CACHE silinse de değişmiyor", "Sürüm uyuşmazlığında yeniden üretim testi"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-50", "milestone": "M5", "role": "implementer",
+      "title": "Kararlı kimlik şeması",
+      "deps": ["DN-41"],
+      "outputs": ["prust-ids: öğe/yerel/düğüm kimlikleri, revizyon"],
+      "acceptance": ["Sentetik mutasyon fixture'larında PLAN §9.8 hedefleri", "Determinizm testi"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-51", "milestone": "M5", "role": "implementer",
+      "title": "Yeniden içe alma (artımlı) ve eşleme raporu",
+      "deps": ["DN-50", "DN-33"],
+      "outputs": ["reimport komutu, eski→yeni eşleme raporu, GumTree tarzı yeniden adlandırma tahmini"],
+      "acceptance": ["reimport == import bayt eşitliği her testte", "Dokunulmayan dosyalarda kimlik korunumu %100"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-52", "milestone": "M5", "role": "independent_tester",
+      "title": "Git geçmişi tekrar harness'ı",
+      "deps": ["DN-51"],
+      "outputs": ["Commit commit reimport + import karşılaştırma aracı, kimlik metrikleri"],
+      "acceptance": ["Yerelde 3 küçük depoda tüm geçmiş üzerinde çalıştı ve PLAN §9.8 metriklerini üretti"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-60", "milestone": "M6", "role": "corpus_operator",
+      "title": "Colab test makinesi kurulumu ve aktarım yolunun kanıtı",
+      "deps": ["DN-10"],
+      "outputs": ["Seçilen çalışma zamanı + gerekçe", "Seçilen aktarım yolu (PLAN §10.2) + duman testi kanıtı", "Tekrar kurulum not defteri/betiği (depoda, sırsız)"],
+      "acceptance": ["Bilinen fixture paketinin Colab'daki tree_digest'i yerelle aynı ve sonuç yerelde doğrulandı", "Ajan hiçbir kimlik bilgisi girmedi; kullanıcı onay adımları kayıtlı"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-61", "milestone": "M6", "role": "corpus_operator",
+      "title": "Külliyat edinme: crates.io son sürümler, büyük workspace'ler, tarihsel sürümler",
+      "deps": ["DN-60"],
+      "outputs": ["Külliyat manifesti (ad, sürüm, sha256 / repo + commit SHA)", "Akışlı indir-işle-sil çalıştırıcısı (prust-corpus)"],
+      "acceptance": ["Manifest db dump tarihine sabitlendi", "Checksum doğrulaması her indirmede"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-62", "milestone": "M6", "role": "corpus_operator",
+      "title": "Roundtrip kampanyası (T3, T5) + düzeltme döngüsü",
+      "deps": ["DN-61", "DN-33"],
+      "outputs": ["K-a..K-d sonuçları, failures.jsonl, triage kovaları"],
+      "acceptance": ["%100 ağaç eşitliği tüm katmanlarda", "Python çözücü digest uyumu %100", "Stable L2 oranı ≥ %99,9 veya sınıflandırılmış istisna + kullanıcı kararı"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-63", "milestone": "M6", "role": "corpus_operator",
+      "title": "Semantik kampanya (T4, T7) + düzeltme döngüsü",
+      "deps": ["DN-62", "DN-44", "DN-52"],
+      "outputs": ["Kâhin uyumu, alfa-yeniden adlandırma, kapsama, git tekrarı sonuçları"],
+      "acceptance": ["PLAN §9.5 ve §9.8 hedefleri veya sınıflandırılmış istisna + kullanıcı kararı", "Güvenlik: yalıtım düzeyi kayıtlı, yerelde güvenilmeyen kod çalışmadı"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-64", "milestone": "M6", "role": "implementer",
+      "title": "Performans ve bellek: ölçüm, ön kayıt, iyileştirme",
+      "deps": ["DN-62"],
+      "outputs": ["Ön kayıtlı hedefler (ilk ölçümden sonra)", "Profil raporları, iyileştirme PR'ları"],
+      "acceptance": ["rust-lang/rust tam içe alma Colab'da tamamlandı (süre, tepe RSS kayıtlı)", "Hedefler tutuldu veya §11 yedeği karar kaydıyla devrede"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-65", "milestone": "M6", "role": "independent_tester",
+      "title": "Platformlar arası ve iş parçacığı sayısından bağımsız determinizm",
+      "deps": ["DN-62"],
+      "outputs": ["macOS ve Linux, 1 ve N iş parçacığı paket özetleri karşılaştırması"],
+      "acceptance": ["K-c projelerinde bayt özdeş"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-66", "milestone": "M6", "role": "corpus_operator",
+      "title": "Uzun fuzz kampanyası (Colab)",
+      "deps": ["DN-60", "DN-21"],
+      "outputs": ["Her hedef ≥ 24 CPU-saat; çökme → fixture"],
+      "acceptance": ["Son 24 saatte sıfır yeni çökme"],
+      "status": "planned", "evidence": []
+    },
+    {
+      "id": "DN-70", "milestone": "M7", "role": "reviewer",
+      "title": "Bağımsız denetim ve dönüştürücü 1.0",
+      "deps": ["DN-62", "DN-63", "DN-64", "DN-65", "DN-66", "DN-45", "DN-42", "DN-43"],
+      "outputs": ["Denetim raporu: her kampanyadan rastgele parça yeniden çalıştırma, kanıt tutarlılığı", "Sürüm etiketi önerisi"],
+      "acceptance": ["Yeniden çalıştırılan parçalar aynı sonucu verdi", "Bitti tanımı (PLAN §14) maddeleri tek tek kanıtlı"],
+      "status": "planned", "evidence": []
+    }
+  ]
+}
