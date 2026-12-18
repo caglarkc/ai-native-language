@@ -126,7 +126,7 @@
         "A100 veya G4 gerçek profili, ortam ve F00 koşulları kaydedildi"
       ],
       "acceptance": [
-        "A100 veya G4 gerçek profili ölçüldü, fit ve kaynak koşulları doğrulandı. Hiçbir profil otomatik yeterli sayılmadı"
+        "A100 veya G4 gerçek profilinde boş/toplam bellek, native BF16, donanım ve yetki ölçülüp ilk kapasite olasılığı kaydedildi. Modelin gerçek fit kanıtı EGT-07 ve uzun koşu uygunluğu EGT-17 kapsamındadır"
       ]
     },
     {

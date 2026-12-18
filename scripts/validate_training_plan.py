@@ -86,7 +86,19 @@ def validate(data):
         errors.append('EGT-12: missing pass gate')
     if promotion.get('status') in ACTIVE and (review.get('status') != 'done' or review.get('outcome') != 'pass'):
         errors.append('EGT-12: review must pass')
-    for ident, required in {'EGT-02': {'EGT-01', 'EGT-18'}, 'EGT-04': {'EGT-00', 'EGT-01', 'EGT-02'}, 'EGT-07': {'EGT-04', 'EGT-06', 'EGT-18'}, 'EGT-08': {'EGT-07', 'EGT-17', 'EGT-18'}, 'EGT-09': {'EGT-08', 'EGT-18'}, 'EGT-12': {'EGT-10', 'EGT-11'}, 'EGT-13': {'EGT-12', 'EGT-16'}, 'EGT-14': {'EGT-13', 'EGT-19'}, 'EGT-19': {'EGT-01', 'EGT-04', 'EGT-11'}}.items():
+    required_edges = {
+        'EGT-02': {'EGT-01', 'EGT-18'},
+        'EGT-04': {'EGT-00', 'EGT-01', 'EGT-02'},
+        'EGT-07': {'EGT-04', 'EGT-06', 'EGT-18'},
+        'EGT-08': {'EGT-07', 'EGT-17', 'EGT-18'},
+        'EGT-09': {'EGT-08', 'EGT-18'},
+        'EGT-12': {'EGT-10', 'EGT-11'},
+        'EGT-13': {'EGT-12', 'EGT-16'},
+        'EGT-14': {'EGT-13', 'EGT-19'},
+        'EGT-17': {'EGT-07'},
+        'EGT-19': {'EGT-01', 'EGT-04', 'EGT-11'},
+    }
+    for ident, required in required_edges.items():
         deps = indexed.get(ident, {}).get('deps', [])
         if not isinstance(deps, list) or not required.issubset(deps):
             errors.append(f'{ident}: required safety gate missing')
