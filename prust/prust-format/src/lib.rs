@@ -284,3 +284,5 @@ mod property_tests {
         }
     }
 }
+
+pub mod struct_index;

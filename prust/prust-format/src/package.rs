@@ -25,6 +25,7 @@ pub enum Error {
     NoSema,
     ContentReference,
     ExcludedPath,
+    StructIndex(crate::struct_index::Error),
     UnsupportedNonCoreRecord,
 }
 impl From<container::Error> for Error {
@@ -215,7 +216,7 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
             }
         }
     }
-    let (_, cst_data) = syntax::read_budget(
+    let (cst, cst_data) = syntax::read_budget(
         section(&container, 5)?,
         &files,
         &strings,
@@ -257,7 +258,16 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
         .first()
         .is_some_and(|c| c.flags & 2 != 0);
     for s in &container.sections {
-        if (7..=12).contains(&s.kind) || s.kind == 14 {
+        if s.kind == 7 {
+            crate::struct_index::validate(
+                s.data,
+                &cst,
+                &strings,
+                limits.noncore_records,
+                limits.noncore_record_bytes,
+            )
+            .map_err(Error::StructIndex)?;
+        } else if (8..=12).contains(&s.kind) || s.kind == 14 {
             let count = noncore(s.data, s.kind, limits, &files, &contents, &strings)?;
             if !sema && (10..=12).contains(&s.kind) && count != 0 {
                 return Err(Error::NoSema);
