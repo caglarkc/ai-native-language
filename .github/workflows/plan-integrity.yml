@@ -17,6 +17,8 @@ jobs:
           persist-credentials: false
       - name: Validate plan and task references
         run: python3 scripts/validate_plan.py
+      - name: Validate editor plan and fixture manifest
+        run: python3 scripts/validate_editor_plan.py
       - name: Validate training task graph and gates
         run: python3 scripts/validate_training_plan.py --self-test
       - name: Validate F00 scope contract
