@@ -49,9 +49,74 @@ pub fn read_u64(input: &[u8]) -> Result<(u64, usize), IntegerError> {
     }
 }
 
+/// A bounded reader over an in-memory section; it never performs I/O.
+#[derive(Debug)]
+pub struct Reader<'a> {
+    remaining: &'a [u8],
+}
+
+/// Structural errors from a bounded reader.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadError {
+    Integer(IntegerError),
+    Truncated,
+    LimitExceeded,
+    InvalidUtf8,
+    TrailingBytes,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(input: &'a [u8]) -> Self {
+        Self { remaining: input }
+    }
+
+    pub fn integer(&mut self) -> Result<u64, ReadError> {
+        let (value, length) = read_u64(self.remaining).map_err(ReadError::Integer)?;
+        self.remaining = self.remaining.get(length..).ok_or(ReadError::Truncated)?;
+        Ok(value)
+    }
+
+    /// Read length-prefixed bytes with an explicit caller-supplied resource limit.
+    pub fn bytes(&mut self, limit: usize) -> Result<&'a [u8], ReadError> {
+        let length = usize::try_from(self.integer()?).map_err(|_| ReadError::LimitExceeded)?;
+        if length > limit {
+            return Err(ReadError::LimitExceeded);
+        }
+        let value = self.remaining.get(..length).ok_or(ReadError::Truncated)?;
+        self.remaining = self.remaining.get(length..).ok_or(ReadError::Truncated)?;
+        Ok(value)
+    }
+
+    pub fn text(&mut self, limit: usize) -> Result<&'a str, ReadError> {
+        std::str::from_utf8(self.bytes(limit)?).map_err(|_| ReadError::InvalidUtf8)
+    }
+
+    pub fn finish(self) -> Result<(), ReadError> {
+        if self.remaining.is_empty() {
+            Ok(())
+        } else {
+            Err(ReadError::TrailingBytes)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{IntegerError, read_u64, write_u64};
+    use super::{IntegerError, ReadError, Reader, read_u64, write_u64};
+
+    #[test]
+    fn bounded_reader_rejects_bad_lengths_and_trailing_data() {
+        assert_eq!(Reader::new(&[2, b'a']).bytes(8), Err(ReadError::Truncated));
+        assert_eq!(
+            Reader::new(&[2, b'a', b'b']).bytes(1),
+            Err(ReadError::LimitExceeded)
+        );
+        assert_eq!(Reader::new(&[1, 0xff]).text(1), Err(ReadError::InvalidUtf8));
+        assert_eq!(Reader::new(&[0]).finish(), Err(ReadError::TrailingBytes));
+        let mut reader = Reader::new(&[1, b'a']);
+        assert_eq!(reader.text(1), Ok("a"));
+        assert_eq!(reader.finish(), Ok(()));
+    }
 
     #[test]
     fn canonical_examples_and_boundaries() {
