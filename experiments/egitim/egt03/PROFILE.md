@@ -18,3 +18,7 @@ Model revision: https://huggingface.co/mistralai/Mistral-Nemo-Instruct-2407/tree
 Small file hashes and LFS object IDs are pinned in model_files.py; actual shard
 bytes have not been downloaded or verified. The exact index-to-shard relationship
 must be verified on actual authorized files before model loading.
+
+Atomic rename and fsync are local filesystem operations; remote or mounted Drive
+power-loss durability is not established. A parent fsync error after rename
+raises PublicationUncertain and requires inspection, never automatic replacement.

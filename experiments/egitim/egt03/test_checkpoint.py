@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+from unittest.mock import patch
+import os
 from pathlib import Path
 import checkpoint as c
 
@@ -45,5 +47,47 @@ class CheckpointTests(unittest.TestCase):
         with self.assertRaises(ValueError): c.publish(self.src, self.root / "cp2", self.ident)
         c.verify(old, self.ident)
         self.assertFalse((self.root / "cp2").exists())
+
+    def test_marker_and_staging_rejected(self):
+        dest = self.root / "cp1"
+        c.publish(self.src, dest, self.ident)
+        stage = self.root / ".checkpoint-stage-fake"
+        os.rename(dest, stage)
+        with self.assertRaises(ValueError): c.verify(stage, self.ident)
+        os.rename(stage, dest)
+        (dest / "COMMITTED").write_text("bad")
+        with self.assertRaises(ValueError): c.verify(dest, self.ident)
+
+    def test_failures_preserve_prior_and_signal_uncertain(self):
+        old = self.root / "cp1"
+        c.publish(self.src, old, self.ident)
+        with patch.object(c.os, "fsync", side_effect=OSError("sync")):
+            with self.assertRaises(OSError): c.publish(self.src, self.root / "cp2", self.ident)
+        c.verify(old, self.ident)
+        self.assertFalse((self.root / "cp2").exists())
+        with patch.object(c.os, "rename", side_effect=OSError("rename")):
+            with self.assertRaises(OSError): c.publish(self.src, self.root / "cp2", self.ident)
+        c.verify(old, self.ident)
+        self.assertFalse((self.root / "cp2").exists())
+        real_fsync = os.fsync
+        def fail_stage(fd):
+            target = os.readlink("/proc/self/fd/" + str(fd))
+            if Path(target).name.startswith(".checkpoint-stage-"):
+                raise OSError("stage sync")
+            return real_fsync(fd)
+        with patch.object(c.os, "fsync", side_effect=fail_stage):
+            with self.assertRaises(OSError):
+                c.publish(self.src, self.root / "cp2", self.ident)
+        c.verify(old, self.ident)
+        self.assertFalse((self.root / "cp2").exists())
+        def fail_parent(fd):
+            if os.path.samefile("/proc/self/fd/" + str(fd), self.root):
+                raise OSError("parent sync")
+            return real_fsync(fd)
+        with patch.object(c.os, "fsync", side_effect=fail_parent):
+            with self.assertRaises(c.PublicationUncertain):
+                c.publish(self.src, self.root / "cp2", self.ident)
+        c.verify(old, self.ident)
+        c.verify(self.root / "cp2", self.ident)
 
 if __name__ == "__main__": unittest.main()

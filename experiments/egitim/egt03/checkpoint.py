@@ -39,10 +39,13 @@ def _hash(path):
             digest.update(chunk)
     return digest.hexdigest()
 
-def verify(path, identity):
+def _verify(path, identity, staged=False):
     _identity(identity)
-    files = _files(Path(path))
-    if set(files) != REQUIRED | {"manifest.json"}:
+    path = Path(path)
+    if not staged and (path.name.startswith(".") or not NAME.fullmatch(path.name)):
+        raise ValueError("not a published checkpoint")
+    files = _files(path)
+    if set(files) != REQUIRED | {"manifest.json", "COMMITTED"}:
         raise ValueError("unexpected or missing checkpoint files")
     try:
         data = json.loads(files["manifest.json"].read_text(encoding="utf-8"))
@@ -58,7 +61,16 @@ def verify(path, identity):
         expected = data["files"][name]
         if not isinstance(expected, str) or not HEX.fullmatch(expected) or _hash(files[name]) != expected:
             raise ValueError("file hash mismatch: " + name)
+    marker = files["COMMITTED"].read_text(encoding="ascii")
+    if marker != _hash(files["manifest.json"]) + "\n":
+        raise ValueError("invalid commit marker")
     return data
+
+def verify(path, identity):
+    return _verify(path, identity)
+
+class PublicationUncertain(RuntimeError):
+    """Rename completed but durable publication could not be confirmed."""
 
 def publish(source, destination, identity):
     """Copy to a private sibling staging directory and atomically publish a new name.
@@ -72,7 +84,7 @@ def publish(source, destination, identity):
     if set(files) != REQUIRED:
         raise ValueError("incomplete source")
     parent = destination.parent
-    if parent.is_symlink() or not parent.is_dir() or destination.exists() or destination.is_symlink():
+    if not NAME.fullmatch(destination.name) or parent.is_symlink() or not parent.is_dir() or destination.exists() or destination.is_symlink():
         raise ValueError("unsafe destination")
     stage = Path(tempfile.mkdtemp(prefix=".checkpoint-stage-", dir=parent))
     try:
@@ -87,13 +99,23 @@ def publish(source, destination, identity):
         for name in REQUIRED:
             with (stage / name).open("rb") as f:
                 os.fsync(f.fileno())
-        verify(stage, identity)
+        with (stage / "COMMITTED").open("x", encoding="ascii") as f:
+            f.write(_hash(stage / "manifest.json") + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        fd = os.open(stage, os.O_RDONLY)
+        try: os.fsync(fd)
+        finally: os.close(fd)
+        _verify(stage, identity, staged=True)
         if destination.exists() or destination.is_symlink():
             raise ValueError("destination already exists")
         os.rename(stage, destination)
-        fd = os.open(parent, os.O_RDONLY)
-        try: os.fsync(fd)
-        finally: os.close(fd)
+        try:
+            fd = os.open(parent, os.O_RDONLY)
+            try: os.fsync(fd)
+            finally: os.close(fd)
+        except OSError as exc:
+            raise PublicationUncertain("renamed but parent sync failed; inspect before reuse") from exc
     finally:
         if stage.exists():
             shutil.rmtree(stage)
