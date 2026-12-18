@@ -20,7 +20,10 @@ pub enum Op {
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub enum TargetKind { Expression, FunctionBody }
+pub enum TargetKind {
+    Expression,
+    FunctionBody,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Binding<'a> {
@@ -42,7 +45,9 @@ pub struct Bound<'a> {
 }
 
 impl<'a> Bound<'a> {
-    pub fn binding(&self) -> &Binding<'a> { self.binding }
+    pub fn binding(&self) -> &Binding<'a> {
+        self.binding
+    }
 }
 
 pub fn bind<'a>(binding: &'a Binding<'a>, revision: &str, hash: &str) -> Result<Bound<'a>, Reject> {
@@ -67,7 +72,12 @@ pub fn bind<'a>(binding: &'a Binding<'a>, revision: &str, hash: &str) -> Result<
     {
         return Err(Reject::TargetMismatch);
     }
-    if !matches!((binding.op, binding.kind), (Op::ReplaceExpr, TargetKind::Expression) | (Op::ReplaceFnBody, TargetKind::FunctionBody)) { return Err(Reject::TargetMismatch); }
+    if !matches!(
+        (binding.op, binding.kind),
+        (Op::ReplaceExpr, TargetKind::Expression) | (Op::ReplaceFnBody, TargetKind::FunctionBody)
+    ) {
+        return Err(Reject::TargetMismatch);
+    }
     Ok(Bound { binding })
 }
 
@@ -78,9 +88,15 @@ pub struct Action<'a> {
 }
 
 impl<'a> Action<'a> {
-    pub fn op(&self) -> Op { self.bound.binding.op }
-    pub fn target_id(&self) -> &str { self.bound.binding.target_id }
-    pub fn replacement(&self) -> &str { &self.replacement }
+    pub fn op(&self) -> Op {
+        self.bound.binding.op
+    }
+    pub fn target_id(&self) -> &str {
+        self.bound.binding.target_id
+    }
+    pub fn replacement(&self) -> &str {
+        &self.replacement
+    }
     pub fn binding(&self) -> &Binding<'a> {
         self.bound.binding
     }
@@ -265,7 +281,12 @@ mod tests {
     }
     #[test]
     fn all_duplicate_fields_fail() {
-        for suffix in [r#", "schema_version":1"#, r#", "op":"replace_expr""#, r#", "target_id":"T1""#, r#", "replacement":"x""#] {
+        for suffix in [
+            r#", "schema_version":1"#,
+            r#", "op":"replace_expr""#,
+            r#", "target_id":"T1""#,
+            r#", "replacement":"x""#,
+        ] {
             let value = msg("1").replace('}', &format!("{suffix}}}"));
             assert_eq!(run(value.as_bytes()), Err(Reject::InvalidJson));
         }
@@ -293,7 +314,9 @@ mod tests {
         let mut b = binding();
         b.op = Op::ReplaceFnBody;
         b.kind = TargetKind::FunctionBody;
-        let body = msg("1").replace("replace_expr", "replace_fn_body").replace("\"x\"", "\"{ x }\"");
+        let body = msg("1")
+            .replace("replace_expr", "replace_fn_body")
+            .replace("\"x\"", "\"{ x }\"");
         if let Ok(bound) = bind(&b, "r1", "h1") {
             assert!(accept_model_action(&bound, "assistant", body.as_bytes()).is_ok());
         } else {
