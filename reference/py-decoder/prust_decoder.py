@@ -342,6 +342,7 @@ def decode_package(data, max_sections=4096, max_records=10000000):
         entries[file_id]["content"] = content
     if file_table_digest(entries) != container["tree_digest"]:
         raise FormatError("tree digest")
+    validate_sections_7_10(sections, entries, pool, container["contexts"])
     return {"entries": entries, "tree_digest": container["tree_digest"],
             "container": container}
 
@@ -526,3 +527,21 @@ def validate_project(data, entries, pool):
             raise FormatError("project source order")
         groups[tag].append((source, record))
     return groups
+
+
+def validate_sections_7_10(sections, entries, pool, contexts):
+    cst = _cst_spans(sections[5], pool)
+    r = Reader(sections[6])
+    token_counts = {}
+    for _ in range(bounded_count(r)):
+        fid, n = r.u(), bounded_count(r)
+        token_counts[fid] = n
+        for _ in range(n):
+            r.u(); r.u()
+    r.finish()
+    validate_struct_index(sections[7], entries, cst)
+    validate_project(sections[8], entries, pool)
+    validate_manifests(sections[9], entries, pool)
+    validate_symbols(sections[10], entries, pool, contexts, cst, token_counts)
+    if not (contexts[0][1] & 2) and framed_records(sections[10]):
+        raise FormatError("symbols present without semantics")
