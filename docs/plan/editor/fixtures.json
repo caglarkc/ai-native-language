@@ -347,7 +347,7 @@
         "file": "src/lib.rs",
         "target": "t1",
         "op": "replace_expr",
-        "source": "fn f() { m!() }",
+        "source": "macro_rules! m {\n    () => { 1 };\n}\n\nfn f() -> i32 {\n    m!()\n}\n",
         "span": "m!()"
       },
       "action": {
@@ -378,7 +378,7 @@
         "file": "src/lib.rs",
         "target": "t1",
         "op": "replace_expr",
-        "source": "fn f(x: i32) -> i32 {\n    x + 1\n}\n",
+        "source": "#[cfg(any())]\nfn f(x: i32) -> i32 {\n    x + 1\n}\n",
         "span": "x + 1"
       },
       "action": {
@@ -409,7 +409,7 @@
         "file": "src/lib.rs",
         "target": "t1",
         "op": "replace_expr",
-        "source": "fn f(a: i32, b: i32, c: i32) -> i32 {\n    a * g()\n}\n",
+        "source": "fn g() -> i32 {\n    1\n}\n\nfn f(a: i32, b: i32, c: i32) -> i32 {\n    a * g()\n}\n",
         "span": "g()"
       },
       "action": {
@@ -440,7 +440,7 @@
         "file": "src/lib.rs",
         "target": "t1",
         "op": "replace_expr",
-        "source": "fn f(x: i32) -> i32 {\n    x + 1\n}\n",
+        "source": "fn f(x:i32) -> i32 {\n    x + 1\n}\n",
         "span": "x + 1"
       },
       "action": {
@@ -1308,7 +1308,7 @@
         "file": "src/lib.rs",
         "target": "t1",
         "op": "replace_expr",
-        "source": "fn f(x: i32) -> i32 {\n    x + 1\n}\n\nm!();\n",
+        "source": "macro_rules! m {\n    () => {};\n}\n\nfn other() {\n    m!();\n}\n\nfn f(x: i32) -> i32 {\n    x + 1\n}\n",
         "span": "x + 1"
       },
       "action": {
