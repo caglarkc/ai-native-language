@@ -50,7 +50,8 @@ def directory(package):
             byte = package[pos]; pos += 1; v |= (byte & 127) << shift
             if byte < 128: return v
             shift += 7
-    for _ in range(read_u()): pos += read_u()
+    for _ in range(read_u()):
+        n=read_u(); pos += n
     for _ in range(read_u()):
         n=read_u(); pos += n; read_u()
         for _ in range(2):
@@ -76,6 +77,20 @@ class VectorTests(unittest.TestCase):
                 decoded=decode_package(packet)
                 self.assertEqual(decoded["tree_digest"].hex(),tree_sha)
                 self.assertEqual(decoded["entries"][0]["content"],b"x"*n)
+
+    def test_frozen_packets(self):
+        expected = {
+            "empty-project": [],
+            "empty-rs-l2": [(b"e.rs", b"")],
+            "raw-dir-symlink": [(b"d", None), (b"d/a", b"\xff"), (b"d/l", b"../a")],
+            "mixed-core-l1": [(b"bom.rs", b"\xef\xbb\xbf"), (b"comment.rs", b"// hi\n"),
+                              (b"crlf.rs", b"\r\n"), (b"main.rs", b"fn main(){}"), (b"x\xff.rs", b"\xff")],
+        }
+        for name, want in expected.items():
+            with self.subTest(name=name):
+                entries = decode_package(get_vector(name))["entries"]
+                got = [(e["path"], e.get("content") if e["kind"] == 0 else e.get("target")) for e in entries]
+                self.assertEqual(got, want)
 
     def test_negative_edits(self):
         original=get_vector("empty-rs-l2")
