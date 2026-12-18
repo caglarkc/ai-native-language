@@ -1,6 +1,6 @@
 # İlk editör durumu
 
-EDT-00 ve EDT-01 sözleşme ve fixture hazırlığı `done` olarak kaydedildi; bu PR üzerindeki son SHA için bağımsız inceleme ve CI sonucu henüz bekleniyor. EDT-00 [sözleşme](../plan/editor/SPEC-v1.md) ve [şema](../plan/editor/aksiyon-v1.schema.json) değişiklikleri 59b6d6da ve 4c3e0403; EDT-01 [manifest](../plan/editor/fixtures.json) ve [fixture açıklaması](../plan/editor/fixtures.md) 4ab1d742 ve cf1d4f1c revizyonlarında hazırlanmış, sentetik kaynaklar 3b0993fa ve 4e908b85 ile düzeltilmiştir. İlgili işler [#66](https://github.com/caglarkc/ai-native-language/issues/66) ve [#67](https://github.com/caglarkc/ai-native-language/issues/67).
+EDT-00 ve EDT-01 sözleşme ve fixture hazırlığı `done` olarak kaydedildi; [PR #68](https://github.com/caglarkc/ai-native-language/pull/68) üzerinde sabit HEAD bağımsız incelemesi ve CI sonuçları izlenir. EDT-00 [sözleşme](../plan/editor/SPEC-v1.md) commit’leri 59b6d6da ve 4c3e0403; doğrulanan mevcut [şema](../plan/editor/aksiyon-v1.schema.json) blobu 8b8edcef38fae850ab153318524ab0e4ffa99ed9; EDT-01 [manifest](../plan/editor/fixtures.json) ve [fixture açıklaması](../plan/editor/fixtures.md) 4ab1d742 ve cf1d4f1c revizyonlarında hazırlanmış, sentetik kaynaklar 3b0993fa ve 4e908b85 ile düzeltilmiştir. İlgili işler [#66](https://github.com/caglarkc/ai-native-language/issues/66) ve [#67](https://github.com/caglarkc/ai-native-language/issues/67).
 
 Yerel doğrulamalar:
 
