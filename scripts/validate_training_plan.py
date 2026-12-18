@@ -112,6 +112,7 @@ def negative_tests(data):
     cases.append(('cycle', bad, 'cycle:'))
     bad = copy.deepcopy(data)
     bad['tasks'][0]['status'] = 'done'
+    bad['tasks'][0]['evidence'] = []
     cases.append(('missing evidence', bad, 'done requires evidence'))
     bad = copy.deepcopy(data)
     by_id = {t['id']: t for t in bad['tasks']}
