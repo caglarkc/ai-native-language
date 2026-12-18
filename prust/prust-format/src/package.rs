@@ -207,6 +207,12 @@ mod tests {
             noncore_record_bytes: 100,
         }
     }
+    proptest::proptest! {
+        #[test]
+        fn arbitrary_input_never_panics(input in proptest::collection::vec(proptest::num::u8::ANY, 0..4096)) {
+            let _ = decode(&input, limits());
+        }
+    }
     #[test]
     fn complete_package_all_levels_roundtrips() {
         let lim = limits();

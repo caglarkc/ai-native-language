@@ -1,0 +1,50 @@
+name: DN-10 codec evidence
+on:
+  pull_request:
+    paths:
+      - 'prust/prust-format/**'
+      - 'prust/fuzz/**'
+      - 'prust/Cargo.lock'
+      - '.github/workflows/dn10-codec-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: prust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: cargo test --locked -p prust-format
+      - run: cargo install --locked cargo-mutants --version 27.1.0
+      - run: cargo mutants --list --package prust-format > mutant-inventory.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dn10-mutant-inventory
+          path: prust/mutant-inventory.txt
+          if-no-files-found: warn
+  fuzz-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: prust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly-2026-12-01 --profile minimal
+      - run: cargo install --locked cargo-fuzz --version 0.13.2
+      - run: cargo +nightly-2026-12-01 fuzz run decode_package -- -max_total_time=60 -timeout=5 -print_final_stats=1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dn10-fuzz-findings
+          path: prust/fuzz/artifacts/
+          if-no-files-found: ignore

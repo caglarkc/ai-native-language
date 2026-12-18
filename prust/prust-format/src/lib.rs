@@ -263,3 +263,24 @@ pub mod files;
 pub mod syntax;
 
 pub mod package;
+
+#[cfg(test)]
+mod property_tests {
+    use super::{read_string_pool, read_u64, write_string_pool, write_u64};
+    use proptest::prelude::*;
+    proptest! {
+        #[test]
+        fn integer_roundtrip(value in any::<u64>()) {
+            let mut encoded = Vec::new();
+            write_u64(value, &mut encoded);
+            prop_assert_eq!(read_u64(&encoded), Ok((value, encoded.len())));
+        }
+        #[test]
+        fn sorted_string_pools_roundtrip(mut values in prop::collection::vec("[a-z]{0,16}", 0..40)) {
+            values.sort(); values.dedup();
+            let refs: Vec<&str> = values.iter().map(String::as_str).collect();
+            let encoded = write_string_pool(&refs).map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+            prop_assert_eq!(read_string_pool(&encoded, 40, 16), Ok(refs));
+        }
+    }
+}
