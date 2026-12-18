@@ -20,7 +20,7 @@
       "outputs": ["Seçilen sürümler: ra_ap_* (=0.0.N, hepsi aynı), toml_edit, cargo_metadata, tree-sitter-rust, blake3, sha2 → Cargo.lock", "Fizibilite raporu: rust-lang/rust'tan 1000 .rs dosyası (tests/ui dahil) ra_ap_syntax ile parse → text() == orijinal oranı, BOM/shebang/CR davranışı", "ide_db NameClass/NameRefClass ve StaticIndex API'lerinin seçilen sürümde varlığı"],
       "acceptance": ["Her sürüm kaynağıyla (crates.io sayfası/tarih) kayıtlı", "Fizibilite raporu docs/evidence/donusturucu/ altında", "P-Rust v0.1 §A'daki DOĞRULANMADI maddeleri için değer önerisi"],
       "fallback": "RA roundtrip oranı < %99 ise tree-sitter-rust aynı örneklemle ölçülür ve DN-02'ye girdi olur",
-      "status": "planned", "evidence": []
+      "status": "done", "evidence": ["docs/evidence/donusturucu/dn-01/versions.md", "docs/evidence/donusturucu/dn-01/measurement.md", "https://github.com/caglarkc/ai-native-language/pull/65", "https://github.com/caglarkc/ai-native-language/pull/65#pullrequestreview-6419416379", "https://github.com/caglarkc/ai-native-language/actions/runs/50405496331", "https://github.com/caglarkc/ai-native-language/actions/runs/50405496294", "https://github.com/caglarkc/ai-native-language/actions/runs/50405496230", "https://github.com/caglarkc/ai-native-language/actions/runs/50405496245"]
     },
     {
       "id": "DN-02", "milestone": "M0", "role": "spec",

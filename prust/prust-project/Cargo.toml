@@ -2,3 +2,7 @@
 name = "prust-project"
 version = "0.1.0"
 edition = "2024"
+
+[dependencies]
+toml_edit = "=0.25.22"
+cargo_metadata = "=0.23.1"
