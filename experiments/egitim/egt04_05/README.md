@@ -1,20 +1,28 @@
 # EGT-04/05 preliminary harness
 
-Issue #85. CPU preparation only: EGT-02/18 independent verifier and sealed-panel
-acceptance are still open. No generated code is executed by this module.
-request() wraps EGT-01 rows into deterministic whole-file UTF-8 byte actions.
-user_turn accepts only caller-sanitized cargo-check diagnostics, never hidden test
-results; the trusted bridge must enforce this externally.
+Issue #85. CPU preparation only. EGT-02/18 independent verifier and sealed
+panel acceptance are open. No generated code is executed by these modules.
 
-encode() checks token-level prefix parity, distinct pad/EOS, terminal EOS, one
-BOS, no truncation, and reserves 384 output tokens for every prompt including
-repair. collate() sets prompt and padded labels to -100. Both branches must use
-the exact same prompt and decoding configuration. Receipt/bridge validation,
-schema/path/revision/atomic update and custodian controls still require EGT-02/18.
+training_example accepts complete EGT-01 train rows and stores immutable fixture
+ID, split, family, lineage, source hash and revision as metadata separate from
+model input. eval_prompt accepts only id, instruction and before: unknown fields
+including expected output, test or oracle are rejected. The verifier contract
+will pass only fixed status cargo_check_failed to repair_prompt; no arbitrary
+diagnostic text or behavioral result is accepted by the repair API. The future
+bridge must enforce this separation independently.
 
-sft.build_trainer() constructs the planned BF16 LoRA trainer; it does not train
-or manage checkpoints. Gate hashes only acknowledge previously verified evidence,
-and do not authenticate it. Caller must verify EGT-03 environment, source hashes,
-full gates, available disk and hardware; only manager may run EGT-07 on authorized
-GPU. Full optimizer/sampler checkpoint bridge, last partial batch and fresh-process
-restore parity require real tests before EGT-05/07 acceptance.
+encode checks token-level prefix parity, pad/EOS, terminal EOS, BOS, no
+truncation, and reserves 384 output tokens for each prompt including repair.
+collate masks prompt/padding. Both branches require identical prompt/decode.
+Bridge action validation, byte atomicity, final observed behavior comparison and
+custodian controls remain EGT-02/18 work.
+
+sft.build_trainer builds the planned BF16 LoRA trainer, without calling train or
+managing checkpoints. Gate hashes acknowledge previously verified evidence but
+do not authenticate it. Caller must verify environment, all gate evidence,
+disk and hardware. Full optimizer/sampler checkpoint bridge and fresh-process
+restore parity require EGT-07 real GPU tests.
+
+Tokenizer load uses fix_mistral_regex=True in both branches. The published
+tokenizer includes <pad> at 10 but leaves pad_token unset; configure_tokenizer
+verifies the existing vocabulary before assigning it. No token is added.

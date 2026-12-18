@@ -10,12 +10,29 @@ class FakeTokenizer:
             ids += [100 + ord(c) for c in messages[1]["content"]] + [2]
         return ids
 
+def fixture():
+    return {"id":"one", "before":"\u00e9", "after":"abc", "instruction":"edit",
+            "split":"train", "family":"f", "lineage":"project-original-v2/f",
+            "rights":"project-demo-colab-v1"}
+
 class TestHarness(unittest.TestCase):
-    def test_utf8_offsets(self):
-        prompt, answer = h.request({"id":"one", "before":"é", "after":"abc", "instruction":"edit"}, "rev")
-        action = json.loads(answer)
+    def test_utf8_offsets_and_metadata(self):
+        row = fixture()
+        example = h.training_example(row, "rev")
+        action = json.loads(example["completion"])
         self.assertEqual(action["operations"][0]["end"], 2)
-        self.assertIn(action["base_sha256"], prompt)
+        self.assertIn(action["base_sha256"], example["prompt"])
+        self.assertEqual(example["metadata"]["family"], "f")
+        raw = row["before"].encode()
+        op = action["operations"][0]
+        self.assertEqual((raw[:op["start"]] + op["replacement"].encode() + raw[op["end"]:]).decode(), row["after"])
+        self.assertEqual(example["prompt"], h.eval_prompt({k:row[k] for k in ("id","before","instruction")}, "rev"))
+
+    def test_eval_ref_and_dev_training_rejected(self):
+        row = fixture()
+        with self.assertRaises(ValueError): h.eval_prompt(row, "rev")
+        row["split"] = "dev"
+        with self.assertRaises(ValueError): h.training_example(row, "rev")
 
     def test_mask_and_padding(self):
         tok = FakeTokenizer()
@@ -43,8 +60,8 @@ class TestHarness(unittest.TestCase):
         tok.apply_chat_template = bad
         with self.assertRaises(ValueError): h.encode(tok, "x", "a")
 
-    def test_repair_bound(self):
-        self.assertEqual(h.user_turn("a", "warning"), "a\nSanitized cargo check diagnostic:\nwarning")
-        with self.assertRaises(ValueError): h.user_turn("a", "x"*4097)
+    def test_repair_is_fixed_status_only(self):
+        self.assertEqual(h.repair_prompt("a", "cargo_check_failed"), "a\ncargo check failed")
+        with self.assertRaises(ValueError): h.repair_prompt("a", "hidden test failed")
 
 if __name__ == "__main__": unittest.main()
