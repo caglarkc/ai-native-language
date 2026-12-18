@@ -28,7 +28,7 @@
       "deps": ["DN-01"],
       "outputs": ["docs/spec/P-RUST-v0.2.md: PLAN §3–§6 bağlayıcı metin, bayt düzeyi kayıt tanımları", "Ek A: kind tablosu (prust_kind ↔ ad ↔ RA SyntaxKind)", "Ek B: altın vektör listesi (içerik DN-11'de)", "D14-K1 gereği v0.1 Ret kategorisinin opak taşımaya çevrilmesi", "§5.6 host hedefi ile T6 eşitlik gerilimi için analiz hedefi, seçenekleri ve paket sözleşmesi"],
       "acceptance": ["Spec, Rust koduna bakmadan bağımsız bir çözücü yazılabilecek kesinlikte (DN-11 ajanı soru listesiyle doğrular)", "Bağımsız reviewer onayı", "v0.1 dosyası değiştirilmedi; v0.2 ayrı dosya"],
-      "status": "planned", "evidence": []
+      "status": "in_review", "evidence": ["docs/spec/P-RUST-v0.2.md", "https://github.com/caglarkc/ai-native-language/issues/69", "https://github.com/caglarkc/ai-native-language/pull/71"]
     },
     {
       "id": "DN-10", "milestone": "M1", "role": "implementer",

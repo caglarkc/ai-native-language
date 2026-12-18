@@ -1,6 +1,6 @@
-# P-Rust v0.2 — dönüştürücü ikili biçimi (KISMİ TASLAK)
+# P-Rust v0.2 — dönüştürücü ikili biçimi (İNCELEME ADAYI)
 
-**Durum:** İncelenmemiş kısmi taslak. Bu taslak konteyner, dosya ağacı, geri üretim ve bölüm kayıtlarının bir kısmını tanımlar. Bağımsız altın vektörler ve son inceleme tamamlanmamıştır. Bu belge kapı veya uygulanabilir tam spec onayı değildir. D13, D14 ve v0.1 kilitli kalır. D14 uyarınca v0.1'in Ret sınıfı reddedilmeden opak taşınır.
+**Durum:** İnceleme adayı; konteyner, dosya ağacı, geri üretim ve bölüm kayıtları için önerilen düzen tanımlanmıştır. Bağımsız altın vektörler ve son inceleme tamamlanmamıştır. Bu belge kapı veya uygulanabilir tam spec onayı değildir. D13, D14 ve v0.1 kilitli kalır. D14 uyarınca v0.1'in Ret sınıfı reddedilmeden opak taşınır.
 
 ## 1. Kodlama ve sınırlar
 
@@ -42,7 +42,7 @@ L2 CST tokenları, L1 token dizisi veya L0 blob'u dosyanın özgün baytlarını
 
 Bunlar bölüm içi örneklerdir, tam paket veya bağımsız altın vektör değildir. `U(0)=00`, `U(127)=7f`, `U(128)=80 01`, `U(624485)=e5 8e 26`; `80 00` kanonik olmadığı için reddedilir. Boş STRING_POOL `00`; tek `a` içeren havuz `01 01 61`. Bir L1 chunk (file ID 0, IDENT kind 118, string ID 0): `01 00 01 76 00`. Bir L2 chunk (file ID 0, SOURCE_FILE kind 269 tek çocuk, IDENT kind 118 string ID 0): `01 00 02 00 8d 02 01 01 76 00`. Boş ağacın digest preimage'i ASCII `PRUST-TREE-02\0` ve `00`: `50 52 55 53 54 2d 54 52 45 45 2d 30 32 00 00`.
 
-## 7. Analiz bağlamı ve indeks bölümleri (taslak)
+## 7. Analiz bağlamı ve indeks bölümleri
 
 ### 7.1 Ortak kurallar ve analiz bağlamı
 
@@ -86,7 +86,7 @@ Yük `U(cache_version) || V(R)` biçimindedir; bu sürümde cache_version=1. Her
 
 ### 7.10 IMPORT_REPORT (14)
 
-`U(tag) || payload`; anahtar tag ardından payload alanlarının kodlanmamış mantıksal tuple'ıdır: sayılar sayısal, yollar ham bayt, opsiyonel alanlar kodlanmış 0/yok ve id+1/var sayısal sırasıyla karşılaştırılır. Sıralamada payload ULEB baytları karşılaştırılmaz. Tag 0 düşüş: `F || U(from_level) || U(to_level) || U(reason) || O(byte_offset)`; seviye 2→1, 2→0 veya 1→0. Neden 0 parse doğrulama farkı, 1 derinlik sınırı, 2 lexer hatası, 3 geçersiz UTF-8, 4 lexer doğrulama farkı, 5 kaynak sınırı. Tag 1 atlanan özel dosya: `bytes(path) || U(kind)`; kind 0 FIFO, 1 soket, 2 cihaz. Tag 4 platformdan bağımsız ASCII büyük/küçük harf çakışması: `F(first) || F(second)`; first < second, her ikisinin tam yolları ASCII A–Z harfleri a–z ile değiştirilince eşittir. Bu tanı diğer dosya sistemi çakışmalarının yokluğunu garanti etmez; export kendi hedefinde tüm adları denetler. Tag 5 L0 dosyasında token düzeyi analiz yok: `F || U(reason)`; reason §7.7 L1orL0File=7 olmalıdır, anahtar `(5,F,reason)`; semantik analiz etkinse her `.rs` uzantılı L0 normal dosyası için tam bir kayıt gerekir; analiz kapalıysa tag 5 bulunmaz. Tag 2 çözülemeyen neden sayısı: `U(reason) || U(count)` (§7.7 nedenleri); tag 3 sürüm: `S(tool) || S(version)`. Süre, iş parçacığı, host adı ve zaman damgası burada bulunmaz. Seviye dağılımı FILE_TABLE'dan sayılır. Örnek: birinci dosya 2→1, neden 1 ve fark bilinmiyor: `01 06 00 00 02 01 01 00`.
+`U(tag) || payload`; anahtar tag ardından payload alanlarının kodlanmamış mantıksal tuple'ıdır: sayılar sayısal, yollar ham bayt, opsiyonel alanlar kodlanmış 0/yok ve id+1/var sayısal sırasıyla karşılaştırılır. Sıralamada payload ULEB baytları karşılaştırılmaz. Tag 0 düşüş: `F || U(from_level) || U(to_level) || U(reason) || O(byte_offset)`; seviye 2→1, 2→0 veya 1→0. Neden 0 parse doğrulama farkı, 1 derinlik sınırı, 2 lexer hatası, 3 geçersiz UTF-8, 4 lexer doğrulama farkı, 5 kaynak sınırı. Tag 1 atlanan özel dosya: `bytes(path) || U(kind)`; kind 0 FIFO, 1 soket, 2 cihaz. Tag 4 platformdan bağımsız ASCII büyük/küçük harf çakışması: `F(first) || F(second)`; first < second, her ikisinin tam yolları ASCII A–Z harfleri a–z ile değiştirilince eşittir. Bu tanı diğer dosya sistemi çakışmalarının yokluğunu garanti etmez; export kendi hedefinde tüm adları denetler. Tag 5 L0 dosyasında token düzeyi analiz yok: `F || U(reason)`; reason §7.7 L1orL0File=7 olmalıdır, anahtar `(5,F,reason)`; semantik analiz etkinse her `.rs` uzantılı L0 normal dosyası için tam bir kayıt gerekir; analiz kapalıysa tag 5 bulunmaz. Tag 6 UNKNOWN_KIND: `F || U(level) || U(position_kind) || U(ordinal)`; level 2 için position_kind 0 CST preorder düğümü, 1 CST token ordinalidir; level 1 için yalnız 1 TOKENS token ordinalidir. İşaret edilen kayıt kind=334 olmalıdır. Her kind=334 kaydı için tam bir tag 6 gerekir; L0 için bu kayıt yoktur. Anahtar `(6,F,level,position_kind,ordinal)` sayısal tuple sırasındadır. Tag 2 çözülemeyen neden sayısı: `U(reason) || U(count)` (§7.7 nedenleri); tag 3 sürüm: `S(tool) || S(version)`. Süre, iş parçacığı, host adı ve zaman damgası burada bulunmaz. Seviye dağılımı FILE_TABLE'dan sayılır. Örnek: birinci dosya 2→1, neden 1 ve fark bilinmiyor: `01 06 00 00 02 01 01 00`.
 
 ### 7.11 İlave bölüm içi örnekler
 
@@ -111,6 +111,7 @@ Diğer tek kayıt örnekleri (geçerli başvurular varsayılır):
 - IMPORT_REPORT tag 3: araç ve sürüm S=0: `01 03 03 00 00`.
 
 - IMPORT_REPORT tag 5: L0 Rust F=0, neden=7: `01 03 05 00 07`.
+- IMPORT_REPORT tag 6: L2 F=0, preorder düğüm ordinali 1 UNKNOWN_KIND: `01 05 06 00 02 00 01`.
 - STRUCT_INDEX: F=0, class 2 preorder 0 span [0,5), ve onun class 13 alt düğümü preorder 1 span [2,3), her ikisi flags=0: `02 06 00 00 00 05 02 00 06 00 01 02 03 0d 00`.
 
 ### 7.12 Kimlik önimgeleri ve yeniden içe alma
@@ -133,7 +134,7 @@ Reimport eski ve yeni dosyaları içerik özetine göre karşılaştırır; ayn�
 
 ## 8. İnceleme ve bağımsız vektörler
 
-Bu belge kilitli değildir. Tüm kayıt türlerinin bağımsız hesaplanmış hex örnekleri ve T1 altın vektörleri daha sonraki dilimlerde gereklidir. Taslak henüz bağımsız çözücü için yeterli değildir. Yukarıdaki 7–14 kayıtları için gözden geçirme gereklidir; yalnız sıfır veya temsili kayıt örnekleri tamamlanmış vektör sayılmaz.
+Bu inceleme adayı kilitli değildir. Temiz oda çözücü incelemesi ve bağımsız reviewer kararı beklenir; gerçek T1 altın vektörleri DN-11 görevidir. Temsili kayıt örnekleri ürün testi veya tamamlanmış vektör sayılmaz.
 
 Ek kayıt örnekleri: tek boş blob `01 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 00 00` (count, SHA-256(boş), uzunluk ve parça sayısı). Boş blob ID 0’a işaret eden `a` adlı mode=0, edition=0 L0 dosyasının tek FILE_TABLE kaydı `01 01 61 00 00 00 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55`. Bir baytlık `00` yükü için dizin girdisi (kind=2, critical=1, offset=100, len=1) `02 01 64 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; bu tek başına tam paket değildir.
 
