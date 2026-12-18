@@ -70,7 +70,7 @@ Kayıt `U(tag) || payload`; anahtar `(tag, payload'daki ilk ID)`. Tag 0 paket: `
 
 ### 7.6 SYMBOL_TABLE (10)
 
-`U(symbol_id) || U(kind) || S(name) || S(canonical_path) || O(F(def_file)) || O(node_ordinal) || O(scope_id) || U(visibility) || U(cfg) || U(flags) || U(origin)`. Anahtar symbol_id; ID u64'dür ve çakışma reddedilir. Def dosyası ve düğümü birlikte mevcut veya birlikte yoktur. Visibility 0 private, 1 pub, 2 restricted; cfg 0 aktif, 1 pasif, 2 bilinmiyor; flags bitleri sırasıyla mut/ref/async/unsafe/const; origin 0 RA, 1 syntactic, 2 external. Kind sırasıyla 0–38: Crate, ExternCrate, Module, Fn, Method, AssocFn, Struct, Union, Enum, Variant, Field, TupleField, Trait, TraitAlias, Impl, TypeAlias, AssocType, AssocConst, Const, Static, Local, Param, SelfParam, ClosureParam, Label, Lifetime, TypeParam, ConstParam, MacroRules, ProcMacro, BuiltinMacro, MacroMetavar, BuiltinType, BuiltinAttr, ToolModule, DeriveHelper, ExternBlockItem, UseAlias, ExternalItem; liste 39 tür içerir (0–38). Dış öğelerin canonical_path metni crate adı, sürümü ve tam yolu içerir. ID türetiminin tam byte önimgesi bu taslakta açık konudur; §6.1 PLAN formülünün bağlayıcılığı sürer. Örnek boş tablo `00`.
+`U(symbol_id) || U(kind) || S(name) || S(canonical_path) || O(F(def_file)) || O(node_ordinal) || O(scope_id) || U(visibility) || U(cfg) || U(flags) || U(origin)`. Anahtar symbol_id; ID u64'dür ve çakışma reddedilir. Def dosyası ve düğümü birlikte mevcut veya birlikte yoktur. Visibility 0 private, 1 pub, 2 restricted; cfg 0 aktif, 1 pasif, 2 bilinmiyor; flags bitleri sırasıyla mut/ref/async/unsafe/const; origin 0 RA, 1 syntactic, 2 external. Kind sırasıyla 0–38: Crate, ExternCrate, Module, Fn, Method, AssocFn, Struct, Union, Enum, Variant, Field, TupleField, Trait, TraitAlias, Impl, TypeAlias, AssocType, AssocConst, Const, Static, Local, Param, SelfParam, ClosureParam, Label, Lifetime, TypeParam, ConstParam, MacroRules, ProcMacro, BuiltinMacro, MacroMetavar, BuiltinType, BuiltinAttr, ToolModule, DeriveHelper, ExternBlockItem, UseAlias, ExternalItem; liste 39 tür içerir (0–38). Dış öğelerin canonical_path metni crate adı, sürümü ve tam yolu içerir. ID önimgeleri §7.12'de tanımlanır. Örnek boş tablo `00`.
 
 ### 7.7 OCCURRENCES (11)
 
@@ -90,7 +90,7 @@ Yük `U(cache_version) || V(R)` biçimindedir; bu sürümde cache_version=1. Her
 
 ### 7.11 İlave bölüm içi örnekler
 
-Bunlar tam paket değildir; referans verilen dosya, token, string ve context kayıtlarının var olduğu varsayılır. Her örnekte ilk bayt kayıt sayısı, ikincisi payload uzunluğudur. Sayısal alanlar 128'den küçük olduğu için her biri tek bayttır.
+Bunlar tam paket değildir; referans verilen dosya, token, string ve context kayıtlarının var olduğu varsayılır. Sembol ID=0 yalnız alan kodlama örneğidir; §7.12 hash doğrulaması yapılmadan geçerli kimlik olarak kabul edilmez. Her örnekte ilk bayt kayıt sayısı, ikincisi payload uzunluğudur. Sayısal alanlar 128'den küçük olduğu için her biri tek bayttır.
 
 - MANIFEST: F=0, Cargo.toml, bir girdi S=0 span=[0,1), dependency: `01 07 00 00 01 00 00 01 01`.
 - SYMBOL_TABLE: context=0, id=0, Crate, ad=0, yol=0, tanım/kapsam yok, visibility/cfg/flags/origin=0: `01 0c 00 00 00 00 00 00 00 00 00 00 00 00`.
@@ -99,9 +99,38 @@ Bunlar tam paket değildir; referans verilen dosya, token, string ve context kay
 - SEMANTIC_CACHE: sürüm=1, context=0, tür, F=0, span=[0,1), S=0: `01 01 06 00 00 00 00 01 00`.
 - IMPORT_REPORT: ASCII çakışma, F=0 ve F=1: `01 03 04 00 01`.
 
+Diğer tek kayıt örnekleri (geçerli başvurular varsayılır):
+
+- PROJECT_MODEL hedef tag 1: id=0, paket=0, lib, ad=0, kök=0, edition=2015: `01 07 01 00 00 00 00 00 01`.
+- PROJECT_MODEL özellik tag 2: id=0, paket=0, ad=0, boş üyeler: `01 05 02 00 00 00 00`.
+- PROJECT_MODEL yol bağımlılığı tag 3: id=0, paket=0, ad=0, hedef yok, yol=0: `01 06 03 00 00 00 00 00`.
+- PROJECT_MODEL üyelik tag 4: id=0, F=0, hedef=0, modül yolu=0: `01 05 04 00 00 00 00`.
+- PROJECT_MODEL bağlantı tag 5: id=0, F=0, span=[0,1), mod, hedef yok, argüman=0: `01 08 05 00 00 00 01 00 00 00`.
+- IMPORT_REPORT tag 1: atlanan FIFO yolu a: `01 04 01 01 61 00`.
+- IMPORT_REPORT tag 2: OpaqueMacro sayısı 1: `01 03 02 00 01`.
+- IMPORT_REPORT tag 3: araç ve sürüm S=0: `01 03 03 00 00`.
+
+### 7.12 Kimlik önimgeleri ve yeniden içe alma
+
+Bu bölüm PLAN §6'nın paket v0.2 için kesin kodlamasıdır. `B(x)` §1 `bytes(x)`, `T(x)` §1 `text(x)`; BLAKE3 32 baytlık varsayılan çıktıdır. `id64(preimage)` çıktının ilk sekiz baytını **little-endian** işaretsiz u64 olarak yorumlar ve paket alanında kanonik ULEB128 yazar. Çarpışmada iki ayrı önimgeye aynı ID atanamaz: içe alma `ID_COLLISION` hatasıyla durur; yeniden tuzlama, sıralamaya bağlı değiştirme veya sessiz birleştirme yoktur. Aynı kimlik farklı context'lerde aynı önimgeye sahipse aynı sayıyı taşır; context sınırı §7.1 uyarınca korunur.
+
+Öğe önimgesi tam olarak ASCII `PRUST-ID-ITEM-02\0 || T(package_name) || U(target_kind) || path || U(namespace) || U(ordinal)`. `package_name` Cargo manifestindeki özgün UTF-8 paket adıdır, normalizasyon yoktur. target_kind §7.4 kodudur. `path = U(component_count) || component*`; bileşen `U(tag) || T(value)`; tag 0 modül/öğe adı, tag 1 impl imzası. İsimler RA'nın çözdüğü kaynak tanımlayıcı metnidir; ham `r#` öneki kaldırılır, Unicode normalizasyonu yapılmaz. Kök crate bu dizide boş yoldur. Bir impl bileşeni özgün `impl [Trait for] Type` başlığından `impl`, isteğe bağlı trait ve `for`, type tokenlarını kaynak sırasıyla alır; trivia, öznitelik ve gövde dışlanır; her token `T(token text)` olarak çerçevelenir ve `U(token_count)` ile öncelenir. Bu bayt dizisi lowercase hex ASCII olarak tag 1 `value` alanına yazılır. Örnek: `impl T` için token dizisi `02 04 69 6d 70 6c 01 54`, value `0204696d706c0154`. Generic parametreler, negatif impl işaretleri ve where koşulları varsa başlık token dizisinde korunur. Aynı imzalı impl bloklarının kaynak sırası ordinal ile ayrılır; `#n` görüntüde ordinaldir, hash'e ikinci kez metin olarak katılmaz.
+
+Namespace 0 type, 1 value, 2 macro, 3 lifetime, 4 label ve 5 impl'dir. Aynı crate key, path ve namespace için ordinal 0'dan başlar; tanımlar `(ham göreli dosya yolu baytları, başlangıç byte offset, bitiş byte offset)` sırasındadır. Aynı anahtar ve span yinelenirse hata verilir. Farklı target adları aynı paket adı ve target türüne sahipse ve aynı path/namespace üretiyorsa bu kural collision grubunu oluşturur; key'e sessizce hedef adı eklenmez. Harici öğe için paket adı, target türü ve tam yol analiz girdisinden aynı kuralla elde edilemiyorsa sembol üretilmez, çözülmeme nedeni raporlanır.
+
+Yerel sembol önimgesi `PRUST-ID-LOCAL-02\0 || U(owner_item_id) || T(name) || U(namespace) || U(ordinal)`; owner en yakın kapsayan öğe ID'si, ordinal aynı sahip/ad/namespace grubunda `(dosya yolu, başlangıç, bitiş)` sırasındaki sıfır tabanlı tanım sırasıdır. Lokal ve öğe ID alanı §7.6'daki ortak u64 alanıdır; çapraz domain çarpışması da hatadır. Önimgeler, context aynı nesneyi farklı bağlarla çözse dahi kaynak nesnesi için aynı seçilir.
+
+Düğüm kimliği paket içi `(F, item_id, node_path)` üçlüsüdür. `F` son FILE_TABLE ID'si; `node_path = U(depth) || U(child_index)*`, öğe kökünden preorder CST'de doğrudan çocukların sıfır tabanlı konumlarıdır ve tokenlar da çocuk sayılır. Kök yol `00`'dır. v0.1'in `body.stmt[2]` gibi adlandırılmış adresi önce ilgili CST konumuna çözülür; bu dizi onun sayısal karşılığıdır. Düğüm için bu üçlü kimliktir; dosya taşıma veya öğe içi konum değişimi kimliği değiştirebilir. Düğümün canonical hash'i `H(ASCII PRUST-NODE-02\0 || U(record_count) || subtree_records)`; kayıtlar §3 CST record baytlarıdır ve string ID'leri mevcut paketin havuzuna aittir. Eski revision veya expected_hash uyuşmazsa düzenleme reddedilir.
+
+Revision 32 bayt `H(ASCII PRUST-REV-02\0 || tree_digest || T(rustc) || T(ra_ap) || U(kind_table_version))` değeridir. Bu fingerprint §2 başlığındaki değerlerdir; revision analiz bağlamını kapsamaz, semantik sonuçları karşılaştırırken context ayrıca eşleştirilmelidir.
+
+Önımge örneği: paket `x`, hedef lib=0, yol `[fn f]` yani tek tag=0 bileşen `f`, namespace value=1, ordinal=0: `50 52 55 53 54 2d 49 44 2d 49 54 45 4d 2d 30 32 00 01 78 00 01 00 01 66 01 00`. Bu önimge örneğidir; BLAKE3 sonucu bağımsız DN-11 vektöründe hesaplanmalıdır. Yerel örnek owner=1, ad `x`, value namespace=1, ordinal=0 önimgesi: `50 52 55 53 54 2d 49 44 2d 4c 4f 43 41 4c 2d 30 32 00 01 01 78 01 00`.
+
+Reimport eski ve yeni dosyaları içerik özetine göre karşılaştırır; aynı özet birden fazla eski/yeni yola karşılık geliyorsa taşımayı kesinleştirmez, adayları yol sırasıyla yan rapora yazar. Değişen dosyalar yeniden ayrıştırılır, etkilenen crate semantiği güncellenir; sonuç sıfırdan import ile aynı girdiler ve context için bayt eşit olmalıdır. Eski→yeni eşleme, korunan/yeni/silinen ve olası yeniden adlandırmalar yalnız paket dışı rapordadır; tahmin kimlikleri değiştirmez. T7'nin dokunulmayan dosyalarda %100 ve değişen dosyalarda değişmeyen öğelerde ≥%99 hedefleri ölçülecek ampirik hedeflerdir; ordinal veya yol değişimi nedeniyle otomatik garanti edilmez. Artımlı sonuç sıfırdan import ile uyuşmazsa etkilenen crate sıfırdan analiz edilir ve fark raporlanır.
+
 ## 8. Tamamlanmamış konular
 
-Bu belge kilitli değildir. Tüm kayıt türlerinin bağımsız hesaplanmış hex örnekleri ve T1 altın vektörleri; kimlik önimgelerinin tam bayt tanımı daha sonraki dilimlerde gereklidir. Taslak henüz bağımsız çözücü için yeterli değildir. Yukarıdaki 7–14 kayıtları için gözden geçirme gereklidir; yalnız sıfır veya temsili kayıt örnekleri tamamlanmış vektör sayılmaz.
+Bu belge kilitli değildir. Tüm kayıt türlerinin bağımsız hesaplanmış hex örnekleri ve T1 altın vektörleri daha sonraki dilimlerde gereklidir. Taslak henüz bağımsız çözücü için yeterli değildir. Yukarıdaki 7–14 kayıtları için gözden geçirme gereklidir; yalnız sıfır veya temsili kayıt örnekleri tamamlanmış vektör sayılmaz.
 
 Ek kayıt örnekleri: tek boş blob `01 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 00 00` (count, SHA-256(boş), uzunluk ve parça sayısı). Boş blob ID 0’a işaret eden `a` adlı mode=0, edition=0 L0 dosyasının tek FILE_TABLE kaydı `01 01 61 00 00 00 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55`. Bir baytlık `00` yükü için dizin girdisi (kind=2, critical=1, offset=100, len=1) `02 01 64 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; bu tek başına tam paket değildir.
 
