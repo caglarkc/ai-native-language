@@ -20,9 +20,8 @@ jobs:
       - name: Resolve Linux CPython 3.12 dependencies with hashes
         run: |
           uv pip compile experiments/egitim/egt03/requirements.in --python-version 3.12.13 --python-platform x86_64-manylinux_2_28 --index-url https://pypi.org/simple --only-binary :all: --generate-hashes --no-header --no-annotate --exclude-newer 2026-12-18T00:00:00Z -o resolved.txt
-          if [ -f experiments/egitim/egt03/requirements.lock ]; then
-            diff -u experiments/egitim/egt03/requirements.lock resolved.txt
-          fi
+          test -f experiments/egitim/egt03/requirements.lock
+          diff -u experiments/egitim/egt03/requirements.lock resolved.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: egt03-linux-cp312-lock

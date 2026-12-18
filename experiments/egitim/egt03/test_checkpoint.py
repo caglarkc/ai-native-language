@@ -48,6 +48,13 @@ class CheckpointTests(unittest.TestCase):
         c.verify(old, self.ident)
         self.assertFalse((self.root / "cp2").exists())
 
+    def test_post_rename_verification_is_uncertain(self):
+        dest = self.root / "cp1"
+        with patch.object(c, "verify", side_effect=ValueError("post rename corruption")):
+            with self.assertRaises(c.PublicationUncertain):
+                c.publish(self.src, dest, self.ident)
+        self.assertTrue(dest.exists())
+
     def test_marker_and_staging_rejected(self):
         dest = self.root / "cp1"
         c.publish(self.src, dest, self.ident)

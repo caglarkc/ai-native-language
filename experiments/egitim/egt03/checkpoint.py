@@ -119,4 +119,7 @@ def publish(source, destination, identity):
     finally:
         if stage.exists():
             shutil.rmtree(stage)
-    return verify(destination, identity)
+    try:
+        return verify(destination, identity)
+    except (ValueError, OSError) as exc:
+        raise PublicationUncertain("published checkpoint failed final verification") from exc
