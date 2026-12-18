@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: '3.12.13'
       - run: |
-          python -m pip install --only-binary :all: transformers==4.57.6 tokenizers==0.22.1 huggingface-hub==0.36.0
+          python -m pip install --only-binary :all: transformers==4.57.6 tokenizers==0.22.1 huggingface-hub==0.36.0 jinja2==3.1.6
       - run: python experiments/egitim/egt04_05/fetch_tokenizer.py
         env:
           EGT04_TOKENIZER_DIR: ${{ runner.temp }}/egt04-tokenizer
