@@ -1,6 +1,6 @@
 # P-Rust v0.2 — dönüştürücü ikili biçimi (KISMİ TASLAK)
 
-**Durum:** İncelenmemiş kısmi taslak. Bu taslak konteyner, dosya ağacı, geri üretim ve bölüm kayıtlarının bir kısmını tanımlar. Kimliklerin tam türetilmesi, büyük blob parçalama, sabit kind tablosu ve bağımsız altın vektörler tamamlanmamıştır. Bu belge kapı veya uygulanabilir tam spec onayı değildir. D13, D14 ve v0.1 kilitli kalır. D14 uyarınca v0.1'in Ret sınıfı reddedilmeden opak taşınır.
+**Durum:** İncelenmemiş kısmi taslak. Bu taslak konteyner, dosya ağacı, geri üretim ve bölüm kayıtlarının bir kısmını tanımlar. Kimliklerin tam türetilmesi ve bağımsız altın vektörler tamamlanmamıştır. Bu belge kapı veya uygulanabilir tam spec onayı değildir. D13, D14 ve v0.1 kilitli kalır. D14 uyarınca v0.1'in Ret sınıfı reddedilmeden opak taşınır.
 
 ## 1. Kodlama ve sınırlar
 
@@ -20,7 +20,7 @@ Tür kodları: 1 HEADER (dizin girdisi değil, yukarıdaki önek); 2 STRING_POOL
 
 `STRING_POOL`: `U(count)` ardından `count` kez `text(value)`. Değerler UTF-8 baytlarına göre kesin artan ve tekrarsızdır; ID sıra indeksidir. Boş string geçerlidir. Tek bölümde bu sıralama normatiftir; shard kodlaması bu sürüm diliminde tanımlanmaz.
 
-`BLOB_STORE`: `U(count)` ardından `count` kez `H(data) || bytes(data)`. ID sıra indeksidir. Kayıtlar `(hash, data)` ikilisine göre sözlüksel bayt sırasındadır; aynı data yalnız bir kez bulunur, hash çakışması farklı veriyle olsa bile ikili sıra ve veri doğrulaması gerekir. Büyük veri bu sürümde tek kayıttır; parça kodlaması tanımlanmamıştır.
+`BLOB_STORE`: `U(count)` ardından her kayıt `H(data) || U(total_len) || U(chunk_count) || chunk*`; chunk `H(chunk_bytes) || bytes(chunk_bytes)` biçimindedir. Chunk boyutu 1.048.576 bayttır: boş veri sıfır chunk, diğerleri ardışık parçalara ayrılır; sonuncu dışındakiler tam boyutta, sonuncu 1–1.048.576 bayttır. Okuyucu sayıyı `ceil(total_len / 1048576)` ile taşmasız doğrular, her parça özetini ve birleşim uzunluğunu ve `H(data)` değerini doğrular. Blob ID kayıt sıra indeksidir. Kayıtlar `(H(data), data)` ikilisine göre sözlüksel bayt sırasındadır; aynı data yalnız bir kez bulunur, farklı veriyle hash çakışmasında ikili sıralama belirleyicidir. Parçalar blob içinde sıradadır; parça düzeyinde havuz veya tekrar giderme yoktur.
 
 `CST`: `U(chunk_count)` ardından dosya tablosu ID'sine göre kesin artan chunk'lar: `U(file_id) || U(record_count) || record*`. Bir record `U(tag) || U(prust_kind) || U(arg)`; tag 0 düğüm, arg doğrudan çocuk sayısı; tag 1 token, arg STRING_POOL ID'sidir. `prust_kind <= 65535` ve tanımlı kind olmalıdır. İlk kayıt tek kök düğümdür; pre-order kayıtların çocuk sayıları tam kapanır, kalan veya eksik kayıt reddedilir. Token metinlerini pre-order sırasıyla birleştirmek dosyanın baytlarını verir. Her L2 dosyası için tam bir chunk vardır, başkası yoktur. Okuyucu açık yığın kullanır.
 
@@ -40,7 +40,7 @@ L2 CST tokenları, L1 token dizisi veya L0 blob'u dosyanın özgün baytlarını
 
 ## 6. Elle hesaplanan kayıt örnekleri
 
-Bunlar bölüm içi örneklerdir, tam paket veya bağımsız altın vektör değildir. `U(0)=00`, `U(127)=7f`, `U(128)=80 01`, `U(624485)=e5 8e 26`; `80 00` kanonik olmadığı için reddedilir. Boş STRING_POOL `00`; tek `a` içeren havuz `01 01 61`. Bir L1 chunk (file ID 0, bir token, kind 2, string ID 0): `01 00 01 02 00`. Bir L2 chunk (file ID 0, iki kayıt, kök kind 1 tek çocuk, token kind 2 string ID 0): `01 00 02 00 01 01 01 02 00`. Boş ağacın digest preimage'i ASCII `PRUST-TREE-02\0` ve `00`: `50 52 55 53 54 2d 54 52 45 45 2d 30 32 00 00`.
+Bunlar bölüm içi örneklerdir, tam paket veya bağımsız altın vektör değildir. `U(0)=00`, `U(127)=7f`, `U(128)=80 01`, `U(624485)=e5 8e 26`; `80 00` kanonik olmadığı için reddedilir. Boş STRING_POOL `00`; tek `a` içeren havuz `01 01 61`. Bir L1 chunk (file ID 0, IDENT kind 118, string ID 0): `01 00 01 76 00`. Bir L2 chunk (file ID 0, SOURCE_FILE kind 269 tek çocuk, IDENT kind 118 string ID 0): `01 00 02 00 8d 02 01 01 76 00`. Boş ağacın digest preimage'i ASCII `PRUST-TREE-02\0` ve `00`: `50 52 55 53 54 2d 54 52 45 45 2d 30 32 00 00`.
 
 ## 7. Analiz bağlamı ve indeks bölümleri (taslak)
 
@@ -90,4 +90,354 @@ Kayıt `U(tag) || payload`; anahtar `(tag, payload'daki ilk ID)`. Tag 0 paket: `
 
 ## 8. Tamamlanmamış konular
 
-Bu belge kilitli değildir. Kind tablosu, tüm kayıt türlerinin bağımsız hesaplanmış hex örnekleri ve T1 altın vektörleri; büyük blob parçalama; kimlik önimgelerinin tam bayt tanımı; cfg matrisi ve sürümlenmiş semantik payload uyumluluğu daha sonraki dilimlerde gereklidir. Taslak henüz bağımsız çözücü için yeterli değildir. Yukarıdaki 7–14 kayıtları için gözden geçirme gereklidir; yalnız sıfır veya temsili kayıt örnekleri tamamlanmış vektör sayılmaz.
+Bu belge kilitli değildir. Tüm kayıt türlerinin bağımsız hesaplanmış hex örnekleri ve T1 altın vektörleri; kimlik önimgelerinin tam bayt tanımı; cfg matrisi ve sürümlenmiş semantik payload uyumluluğu daha sonraki dilimlerde gereklidir. Taslak henüz bağımsız çözücü için yeterli değildir. Yukarıdaki 7–14 kayıtları için gözden geçirme gereklidir; yalnız sıfır veya temsili kayıt örnekleri tamamlanmış vektör sayılmaz.
+
+Ek kayıt örnekleri: tek boş blob `01 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 00 00` (count, SHA-256(boş), uzunluk ve parça sayısı). Boş blob ID 0’a işaret eden `a` adlı mode=0, edition=0 L0 dosyasının tek FILE_TABLE kaydı `01 01 61 00 00 00 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55`. Bir baytlık `00` yükü için dizin girdisi (kind=2, critical=1, offset=100, len=1) `02 01 64 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; bu tek başına tam paket değildir.
+
+## Ek A. Sabit kind tablosu v1
+
+Kaynak: [ra_ap_parser 0.0.372 generated.rs](https://docs.rs/crate/ra_ap_parser/0.0.372/source/src/syntax_kind/generated.rs); `ra_ap_syntax` SyntaxKind tipini yeniden dışa açar. Kaynağın HTML ikinci pre içeriği UTF-8 SHA-256 `5d36e9f20dae59bdddfbfc39db6c40f03ebf66f58454afd187d77743465da326`; aşağıdaki ilk 333 adın ASCII sıralı, her ad sonrası LF içeren listesi SHA-256 `e818433fa17d1fd62035ff744023c91d06c7137cd2fd502902b2f158f798fc59`. Sıralama yalnız başlangıç atamasında kullanılmıştır; sonraki sürümler yalnız sona ekler. 0 ayrılmıştır. EOF, TOMBSTONE, __LAST sentinel adları numara ayırır fakat serileştirilemez. ERROR hata kind’ıdır; UNKNOWN_KIND ayrı, eşlenmemiş yapıyı belirtir ve raporlanır.
+
+RA sayısal discriminant değeri yazılmaz. Kaynak enum sırasındaki DOLLAR–WHITESPACE aralığı token, ABI–son düğüm öncesi aralık düğümdür; ERROR hem hata düğümü hem token olarak kullanılabilir. BOM yalnız token; UNKNOWN_KIND hem düğüm hem token taşıyabilir. Tag ile uyuşmayan kategori, sentinel, 0 veya bilinmeyen ID reddedilir. L1 lexer türleri sabit anlamına göre bu token adlarına eşlenir; karşılığı olmayan metin UNKNOWN_KIND olarak kayıpsız metin ve raporla taşınır. Lexer sayısal değerleri yazılmaz.
+
+| ID | Ad |
+|---:|---|
+| 1 | `ABI` |
+| 2 | `ABSTRACT_KW` |
+| 3 | `AMP` |
+| 4 | `AMP2` |
+| 5 | `AMPEQ` |
+| 6 | `ARG_LIST` |
+| 7 | `ARRAY_EXPR` |
+| 8 | `ARRAY_TYPE` |
+| 9 | `ASM_CLOBBER_ABI` |
+| 10 | `ASM_CONST` |
+| 11 | `ASM_DIR_SPEC` |
+| 12 | `ASM_EXPR` |
+| 13 | `ASM_KW` |
+| 14 | `ASM_LABEL` |
+| 15 | `ASM_OPERAND_EXPR` |
+| 16 | `ASM_OPERAND_NAMED` |
+| 17 | `ASM_OPTION` |
+| 18 | `ASM_OPTIONS` |
+| 19 | `ASM_REG_OPERAND` |
+| 20 | `ASM_REG_SPEC` |
+| 21 | `ASM_SYM` |
+| 22 | `ASSOC_ITEM_LIST` |
+| 23 | `ASSOC_TYPE_ARG` |
+| 24 | `ASYNC_KW` |
+| 25 | `AS_KW` |
+| 26 | `AT` |
+| 27 | `ATTR` |
+| 28 | `ATT_SYNTAX_KW` |
+| 29 | `AUTO_KW` |
+| 30 | `AWAIT_EXPR` |
+| 31 | `AWAIT_KW` |
+| 32 | `BANG` |
+| 33 | `BECOME_EXPR` |
+| 34 | `BECOME_KW` |
+| 35 | `BIKESHED_KW` |
+| 36 | `BIN_EXPR` |
+| 37 | `BLOCK_EXPR` |
+| 38 | `BOX_KW` |
+| 39 | `BOX_PAT` |
+| 40 | `BREAK_EXPR` |
+| 41 | `BREAK_KW` |
+| 42 | `BUILTIN_KW` |
+| 43 | `BYTE` |
+| 44 | `BYTE_STRING` |
+| 45 | `CALL_EXPR` |
+| 46 | `CARET` |
+| 47 | `CARETEQ` |
+| 48 | `CAST_EXPR` |
+| 49 | `CFG_ATOM` |
+| 50 | `CFG_ATTR_KW` |
+| 51 | `CFG_ATTR_META` |
+| 52 | `CFG_COMPOSITE` |
+| 53 | `CFG_KW` |
+| 54 | `CFG_META` |
+| 55 | `CFG_PRED_EXPR` |
+| 56 | `CFG_PRED_PAT` |
+| 57 | `CHAR` |
+| 58 | `CLOBBER_ABI_KW` |
+| 59 | `CLOSURE_EXPR` |
+| 60 | `COLON` |
+| 61 | `COLON2` |
+| 62 | `COMMA` |
+| 63 | `COMMENT` |
+| 64 | `CONST` |
+| 65 | `CONST_ARG` |
+| 66 | `CONST_BLOCK_PAT` |
+| 67 | `CONST_KW` |
+| 68 | `CONST_PARAM` |
+| 69 | `CONTINUE_EXPR` |
+| 70 | `CONTINUE_KW` |
+| 71 | `CRATE_KW` |
+| 72 | `C_STRING` |
+| 73 | `DEFAULT_KW` |
+| 74 | `DEREF_KW` |
+| 75 | `DEREF_PAT` |
+| 76 | `DOC_COMMENT` |
+| 77 | `DOLLAR` |
+| 78 | `DOT` |
+| 79 | `DOT2` |
+| 80 | `DOT2EQ` |
+| 81 | `DOT3` |
+| 82 | `DO_KW` |
+| 83 | `DYN_KW` |
+| 84 | `DYN_TRAIT_TYPE` |
+| 85 | `ELSE_KW` |
+| 86 | `ENUM` |
+| 87 | `ENUM_KW` |
+| 88 | `EOF` |
+| 89 | `EQ` |
+| 90 | `EQ2` |
+| 91 | `ERROR` |
+| 92 | `EXPR_STMT` |
+| 93 | `EXTERN_BLOCK` |
+| 94 | `EXTERN_CRATE` |
+| 95 | `EXTERN_ITEM_LIST` |
+| 96 | `EXTERN_KW` |
+| 97 | `FALSE_KW` |
+| 98 | `FAT_ARROW` |
+| 99 | `FIELD_EXPR` |
+| 100 | `FINAL_KW` |
+| 101 | `FLOAT_NUMBER` |
+| 102 | `FN` |
+| 103 | `FN_KW` |
+| 104 | `FN_PTR_TYPE` |
+| 105 | `FORMAT_ARGS_ARG` |
+| 106 | `FORMAT_ARGS_EXPR` |
+| 107 | `FORMAT_ARGS_KW` |
+| 108 | `FOR_BINDER` |
+| 109 | `FOR_EXPR` |
+| 110 | `FOR_KW` |
+| 111 | `FOR_TYPE` |
+| 112 | `FRONTMATTER` |
+| 113 | `GENERIC_ARG_LIST` |
+| 114 | `GENERIC_PARAM_LIST` |
+| 115 | `GEN_KW` |
+| 116 | `GLOBAL_ASM_KW` |
+| 117 | `GTEQ` |
+| 118 | `IDENT` |
+| 119 | `IDENT_PAT` |
+| 120 | `IF_EXPR` |
+| 121 | `IF_KW` |
+| 122 | `IMPL` |
+| 123 | `IMPL_KW` |
+| 124 | `IMPL_RESTRICTION` |
+| 125 | `IMPL_TRAIT_TYPE` |
+| 126 | `INCLUDE_BYTES_EXPR` |
+| 127 | `INCLUDE_BYTES_KW` |
+| 128 | `INDEX_EXPR` |
+| 129 | `INFER_TYPE` |
+| 130 | `INLATEOUT_KW` |
+| 131 | `INNER_DOC_COMMENT` |
+| 132 | `INOUT_KW` |
+| 133 | `INT_NUMBER` |
+| 134 | `IN_KW` |
+| 135 | `IS_KW` |
+| 136 | `ITEM_LIST` |
+| 137 | `KEY_VALUE_META` |
+| 138 | `LABEL` |
+| 139 | `LABEL_KW` |
+| 140 | `LATEOUT_KW` |
+| 141 | `LET_ELSE` |
+| 142 | `LET_EXPR` |
+| 143 | `LET_KW` |
+| 144 | `LET_STMT` |
+| 145 | `LIFETIME` |
+| 146 | `LIFETIME_ARG` |
+| 147 | `LIFETIME_IDENT` |
+| 148 | `LIFETIME_PARAM` |
+| 149 | `LITERAL` |
+| 150 | `LITERAL_PAT` |
+| 151 | `LOOP_EXPR` |
+| 152 | `LOOP_KW` |
+| 153 | `LTEQ` |
+| 154 | `L_ANGLE` |
+| 155 | `L_BRACK` |
+| 156 | `L_CURLY` |
+| 157 | `L_PAREN` |
+| 158 | `MACRO_CALL` |
+| 159 | `MACRO_DEF` |
+| 160 | `MACRO_EXPR` |
+| 161 | `MACRO_ITEMS` |
+| 162 | `MACRO_KW` |
+| 163 | `MACRO_PAT` |
+| 164 | `MACRO_RULES` |
+| 165 | `MACRO_RULES_KW` |
+| 166 | `MACRO_STMTS` |
+| 167 | `MACRO_TYPE` |
+| 168 | `MATCH_ARM` |
+| 169 | `MATCH_ARM_LIST` |
+| 170 | `MATCH_EXPR` |
+| 171 | `MATCH_GUARD` |
+| 172 | `MATCH_KW` |
+| 173 | `MAY_UNWIND_KW` |
+| 174 | `METHOD_CALL_EXPR` |
+| 175 | `MINUS` |
+| 176 | `MINUSEQ` |
+| 177 | `MODULE` |
+| 178 | `MOD_KW` |
+| 179 | `MOVE_KW` |
+| 180 | `MUT_KW` |
+| 181 | `MUT_RESTRICTION` |
+| 182 | `NAKED_ASM_KW` |
+| 183 | `NAME` |
+| 184 | `NAME_REF` |
+| 185 | `NEQ` |
+| 186 | `NEVER_TYPE` |
+| 187 | `NEWLINE` |
+| 188 | `NOMEM_KW` |
+| 189 | `NORETURN_KW` |
+| 190 | `NOSTACK_KW` |
+| 191 | `NOT_NULL` |
+| 192 | `NULL_KW` |
+| 193 | `OFFSET_OF_EXPR` |
+| 194 | `OFFSET_OF_KW` |
+| 195 | `OPTIONS_KW` |
+| 196 | `OR_PAT` |
+| 197 | `OUTER_DOC_COMMENT` |
+| 198 | `OUT_KW` |
+| 199 | `OVERRIDE_KW` |
+| 200 | `PARAM` |
+| 201 | `PARAM_LIST` |
+| 202 | `PARENTHESIZED_ARG_LIST` |
+| 203 | `PAREN_EXPR` |
+| 204 | `PAREN_PAT` |
+| 205 | `PAREN_TYPE` |
+| 206 | `PATH` |
+| 207 | `PATH_EXPR` |
+| 208 | `PATH_META` |
+| 209 | `PATH_PAT` |
+| 210 | `PATH_SEGMENT` |
+| 211 | `PATH_TYPE` |
+| 212 | `PATTERN_TYPE` |
+| 213 | `PATTERN_TYPE_KW` |
+| 214 | `PERCENT` |
+| 215 | `PERCENTEQ` |
+| 216 | `PIPE` |
+| 217 | `PIPE2` |
+| 218 | `PIPEEQ` |
+| 219 | `PLUS` |
+| 220 | `PLUSEQ` |
+| 221 | `POUND` |
+| 222 | `PREFIX_EXPR` |
+| 223 | `PRESERVES_FLAGS_KW` |
+| 224 | `PRIV_KW` |
+| 225 | `PTR_TYPE` |
+| 226 | `PUB_KW` |
+| 227 | `PURE_KW` |
+| 228 | `QUESTION` |
+| 229 | `RANGE_EXPR` |
+| 230 | `RANGE_PAT` |
+| 231 | `RAW_KW` |
+| 232 | `READONLY_KW` |
+| 233 | `RECORD_EXPR` |
+| 234 | `RECORD_EXPR_FIELD` |
+| 235 | `RECORD_EXPR_FIELD_LIST` |
+| 236 | `RECORD_FIELD` |
+| 237 | `RECORD_FIELD_LIST` |
+| 238 | `RECORD_PAT` |
+| 239 | `RECORD_PAT_FIELD` |
+| 240 | `RECORD_PAT_FIELD_LIST` |
+| 241 | `REF_EXPR` |
+| 242 | `REF_KW` |
+| 243 | `REF_PAT` |
+| 244 | `REF_TYPE` |
+| 245 | `RENAME` |
+| 246 | `REST_PAT` |
+| 247 | `RETURN_EXPR` |
+| 248 | `RETURN_KW` |
+| 249 | `RETURN_TYPE_SYNTAX` |
+| 250 | `RET_TYPE` |
+| 251 | `R_ANGLE` |
+| 252 | `R_BRACK` |
+| 253 | `R_CURLY` |
+| 254 | `R_PAREN` |
+| 255 | `SAFE_KW` |
+| 256 | `SELF_KW` |
+| 257 | `SELF_PARAM` |
+| 258 | `SELF_TYPE_KW` |
+| 259 | `SEMICOLON` |
+| 260 | `SHEBANG` |
+| 261 | `SHL` |
+| 262 | `SHLEQ` |
+| 263 | `SHR` |
+| 264 | `SHREQ` |
+| 265 | `SLASH` |
+| 266 | `SLASHEQ` |
+| 267 | `SLICE_PAT` |
+| 268 | `SLICE_TYPE` |
+| 269 | `SOURCE_FILE` |
+| 270 | `STAR` |
+| 271 | `STAREQ` |
+| 272 | `STATIC` |
+| 273 | `STATIC_KW` |
+| 274 | `STMT_LIST` |
+| 275 | `STRING` |
+| 276 | `STRUCT` |
+| 277 | `STRUCT_KW` |
+| 278 | `SUPER_KW` |
+| 279 | `SYM_KW` |
+| 280 | `THIN_ARROW` |
+| 281 | `TILDE` |
+| 282 | `TOKEN_TREE` |
+| 283 | `TOKEN_TREE_META` |
+| 284 | `TOMBSTONE` |
+| 285 | `TRAIT` |
+| 286 | `TRAIT_KW` |
+| 287 | `TRUE_KW` |
+| 288 | `TRY_BLOCK_MODIFIER` |
+| 289 | `TRY_EXPR` |
+| 290 | `TRY_KW` |
+| 291 | `TUPLE_EXPR` |
+| 292 | `TUPLE_FIELD` |
+| 293 | `TUPLE_FIELD_LIST` |
+| 294 | `TUPLE_PAT` |
+| 295 | `TUPLE_STRUCT_PAT` |
+| 296 | `TUPLE_TYPE` |
+| 297 | `TYPEOF_KW` |
+| 298 | `TYPE_ALIAS` |
+| 299 | `TYPE_ANCHOR` |
+| 300 | `TYPE_ARG` |
+| 301 | `TYPE_BOUND` |
+| 302 | `TYPE_BOUND_LIST` |
+| 303 | `TYPE_KW` |
+| 304 | `TYPE_PARAM` |
+| 305 | `UNDERSCORE` |
+| 306 | `UNDERSCORE_EXPR` |
+| 307 | `UNION` |
+| 308 | `UNION_KW` |
+| 309 | `UNSAFE_KW` |
+| 310 | `UNSAFE_META` |
+| 311 | `UNSIZED_KW` |
+| 312 | `USE` |
+| 313 | `USE_BOUND_GENERIC_ARGS` |
+| 314 | `USE_KW` |
+| 315 | `USE_TREE` |
+| 316 | `USE_TREE_LIST` |
+| 317 | `VARIANT` |
+| 318 | `VARIANT_LIST` |
+| 319 | `VIRTUAL_KW` |
+| 320 | `VISIBILITY` |
+| 321 | `VISIBILITY_INNER` |
+| 322 | `WHERE_CLAUSE` |
+| 323 | `WHERE_KW` |
+| 324 | `WHERE_PRED` |
+| 325 | `WHILE_EXPR` |
+| 326 | `WHILE_KW` |
+| 327 | `WHITESPACE` |
+| 328 | `WILDCARD_PAT` |
+| 329 | `YEET_EXPR` |
+| 330 | `YEET_KW` |
+| 331 | `YIELD_EXPR` |
+| 332 | `YIELD_KW` |
+| 333 | `__LAST` |
+| 334 | `UNKNOWN_KIND` |
+| 335 | `BOM` |
+
+## Ek B. DN-11 bağımsız vektör kataloğu (henüz üretilmedi)
+
+Her kayıt ve bölüm için elle hesaplı bayt açıklaması, tam paket hex ve bağımsız Python çözücü ile Rust kodlayıcı karşılaştırması gerekir. Asgari örnekler: boş proje; boş `.rs`; `fn main(){}`; yorum; CRLF; BOM; ham ikili dosya; symlink; boş dizin; UTF-8 olmayan yol; L1 ve L2; boş blob, 1 MiB, 1 MiB + 1 blob; geçersiz ULEB, bölüm özeti, offset, kind, sentinel, chunk ve ağaç özeti hataları. 7–14 türlerinin tüm kayıt varyantları ve çapraz referansları için de ayrı pozitif/negatif vektör gerekir. Bu katalog hazırlanmış vektör veya geçilmiş T1 testi değildir.
