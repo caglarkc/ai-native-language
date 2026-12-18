@@ -2,7 +2,7 @@
 
 ## GÜNCEL — Dönüştürücü ve eğitim hazırlığı
 
-Dönüştürücü ve model eğitimi henüz uygulanmış veya doğrulanmış değil. [D14](../decisions/D14-donusturucu-kapsami.md), okunabilir proje dosyalarının doğrulanmış CST → token → ham bayt yoluyla korunmasını ve semantik çözümleme nedenlerini kapsayan 2026-12-08 tarihli sonraki kapsam kararıdır. Özel dosya, varsayılan hariç tutma ve hedef dosya sistemi sınırları [plan §3.3–3.4](../plan/donusturucu/PLAN.md) içindedir. D13 ve v0.1 korunur; D14 genişletmelerinin bağlayıcı v0.2 spec'i DN-02'de yazılacaktır. Kaynak karar dalları [#52](https://github.com/caglarkc/ai-native-language/pull/52) ve [#53](https://github.com/caglarkc/ai-native-language/pull/53) bu kayıtta birleştirilmiştir.
+Dönüştürücü ve model eğitimi henüz uygulanmış veya doğrulanmış değil. [D14](../decisions/D14-donusturucu-kapsami.md), okunabilir proje dosyalarının doğrulanmış CST → token → ham bayt yoluyla korunmasını ve semantik çözümleme nedenlerini kapsayan 2026-12-08 tarihli sonraki kapsam kararıdır. Özel dosya, varsayılan hariç tutma ve hedef dosya sistemi sınırları [plan §3.3–3.4](../plan/donusturucu/PLAN.md) içindedir. D13 korunur ve v0.1 dosyası değiştirilmez; D14'ün dönüştürücüye özgü kapsamı v0.1 ile çeliştiği yerlerde DN-02 ile v0.2 spec'i yazılana kadar geçerlidir. Kaynak karar dalları [#52](https://github.com/caglarkc/ai-native-language/pull/52) ve [#53](https://github.com/caglarkc/ai-native-language/pull/53) bu kayıtta birleştirilmiştir.
 
 [Dönüştürücü planındaki](../plan/donusturucu/PLAN.md) [31 görevin](../plan/donusturucu/gorevler.json) tamamı `planned` ve kanıtsızdır. İlk işler DN-00 → DN-01 → DN-02 sırasındadır. Eski CI yeni ürünün kanıtı değildir. D13 tek hedef Rust, rowan CST + LEB128 ve alternatif A yapısal düzenleme aksiyonlarını korur. [D15](../decisions/D15-yapisal-sozcuk-2-8-6.md), 2026-12-04 tarihli 2+8+6 ilkelerinin eski D14 etiketini çakışmayı gidermek için değiştirir. Eğitim yöntemi LoRA SFT → GRPO + RLVR ve Colab olarak kararlaştırılmıştır.
 
@@ -12,7 +12,7 @@ Dönüştürücü ve model eğitimi henüz uygulanmış veya doğrulanmış değ
 |---|---|
 | A1 — Model | Taban model, aile, boyut ve lisans açık; ilgili uygulayıcı seçimi ve haklarını doğrulamalı. |
 | A2 — Veri | Kaynaklar, lisanslar ve eğitim/değerlendirme ayrımları açık; haklar ve sızıntı denetimi doğrulanmalı. |
-| A3 — Pilot | Aynı 30–50 görevde, en fazla üç `cargo check` onarım turuyla ≥%80 geçiş spec hedefidir, ölçüm değildir. Görev listesi ve karşılaştırma protokolü açık. |
+| A3 — Pilot | Gramer ve kapsam maskeleri kullanan eğitimsiz model için aynı 30–50 görevde, en fazla üç `cargo check` onarım turuyla ≥%80 geçiş spec hedefidir, ölçüm değildir. Görev listesi ve karşılaştırma protokolü açık. |
 | A4 — Plan | Dönüştürücü planı ve takibi hazır; editör, runtime ve eğitim için fazlar ve kabul ayrıntıları açık. Eski çok hedefli plan [tarihseldir](../LEGACY.md). |
 | A5 — CI | Rust CI DN-00 kapsamındadır ve henüz uygulanmadı. Eski CI ürün kanıtı değildir. |
 | A6 — Sürümler | `ra_ap_*` ve `toml_edit` kesin sürümleri ve `Cargo.lock` DN-01 keşfiyle belirlenecek. |
