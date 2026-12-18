@@ -88,6 +88,8 @@ Kaynak: [archive/gemini-2026-12-02-teknik-arastirma.txt](archive/gemini-2026-12-
 
 ## 6. Açık kalan konular
 
+Bu bölüm 2026-12-02 tarihli anlık kayıttır. Sonraki kararlar ve güncel açık noktalar için [güncel durum](../operations/STATUS.md) ve [karar indeksi](../decisions/README.md) geçerlidir.
+
 | # | Konu | Durum / öneri |
 |---|---|---|
 | A1 | **Taban model seçimi** (boyut, aile, lisans) | Konuşulmadı. Colab 40–48 GB'a sığan, Rust'ta güçlü, açık ağırlıklı bir kod modeli; aday listesi güncel kaynaklarla ayrıca doğrulanmalı. |

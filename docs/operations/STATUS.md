@@ -1,13 +1,23 @@
 # Proje durumu ve devam kaydı
 
-## GÜNCEL — 2026-12-04: Alternatif B sözcük düzeni (2+8+6) kabul edildi
+## GÜNCEL — Dönüştürücü ve eğitim hazırlığı
 
-- **Karar:** [D14](../decisions/D14-yapisal-sozcuk-2-8-6.md). D13-K4 alternatif B'nin (16-bit sözlük) biçimi 2 + 8 + 6 olarak belirlendi: sınıf(2) + global tür(8) + türe özgü değiştirici(6). Yapı bitlerle değil serileştirme kurallarıyla taşınır. Spec: [P-Rust Alternatif B](../spec/P-RUST-B-sozcuk-2-8-6.md). Tartışma: [değerlendirme raporu](../research/2026-12-04-bit-duzeni-degerlendirmesi.md).
+Dönüştürücü henüz uygulanmış veya doğrulanmış değil. [D14](../decisions/D14-donusturucu-kapsami.md), okunabilir proje dosyalarının doğrulanmış CST → token → ham bayt yoluyla korunmasını ve semantik çözümleme nedenlerinin kaydını kapsar. Özel dosyalar, varsayılan hariç tutulanlar ve hedef dosya sistemi sınırları [plan §3.3–3.4](../plan/donusturucu/PLAN.md) ile belirtilir. D14 daha sonraki kapsam kararıdır; v0.1 değişmeden kalır, genişletmelerin bağlayıcı v0.2 spec’i DN-02'de yazılacaktır. [Plan](../plan/donusturucu/PLAN.md) ve [görevler](../plan/donusturucu/gorevler.json) uygulama kanıtı değildir: 31 görevin tamamı planned, kanıtları boştur. İlk işler DN-00 → DN-01 → DN-02. Eski CI yeni ürünün kanıtı değildir.
+
+D13 tek hedef Rust, rowan CST + LEB128 ve alternatif A yapısal düzenleme aksiyonlarını korur. [D15](../decisions/D15-yapisal-sozcuk-2-8-6.md), eski etiketi D14 olan 2026-12-04 kararının 2+8+6 ilkelerini kaydeder; alternatif B daha sonraki ölçüme bağlıdır ve verim kazancı doğrulanmamıştır. Araştırma önerileri karar sayılmaz.
+
+Eğitim yöntemi LoRA SFT → GRPO + RLVR ve Colab olarak kararlaştırıldı; eğitim süreci uygulanmış veya hazır olarak doğrulanmış değildir. Taban model ve lisansı, veri kaynakları/lisansları ve ayrımları, pilot görevler ve karşılaştırma, GPU/oturum/bütçe ve eğitim uygulaması açıktır. Sahip kullanıcı ve ilgili uygulayıcıdır; model ve verinin hakları ve pilot protokolü doğrulanmalı, bütçe kullanıcı tarafından belirlenmelidir. DN-60 dönüştürücü Rust test ortamıdır, model eğitimi değildir. Yeni eğitim faz/kapı planı ve kanıtları da açık kalır.
+
+DN-02 spec sahibi, §5.6'nın ana makine analiz hedefi ile DN-65 platformlar arası bayt eşitliğini uzlaştıran test sözleşmesini tanımlamalıdır; DN-65 aynı hedef ve seçenekleri kaydederek sözleşmeyi sınar. Kesin `ra_ap_*` sürümleri DN-01 kanıtına bağlıdır; Rust CI DN-00 kapsamındadır. Eski çok hedefli plan [tarihseldir](../LEGACY.md).
+
+## TARİHSEL — 2026-12-04: Alternatif B sözcük düzeni (2+8+6) kabul edildi
+
+- **Karar:** [D15](../decisions/D15-yapisal-sozcuk-2-8-6.md). D13-K4 alternatif B'nin (16-bit sözlük) biçimi 2 + 8 + 6 olarak belirlendi: sınıf(2) + global tür(8) + türe özgü değiştirici(6). Yapı bitlerle değil serileştirme kurallarıyla taşınır. Spec: [P-Rust Alternatif B](../spec/P-RUST-B-sozcuk-2-8-6.md). Tartışma: [değerlendirme raporu](../research/2026-12-04-bit-duzeni-degerlendirmesi.md).
 - **Reddedilen:** Gemini'nin 4+6+6 önerisi (akış bitleri eksik parantez kodlaması; bayraklar sıra/tekrar taşımıyor; aile alanı fazlalık).
 - **Değişmeyen:** v0.1 model birimi alternatif A; depolama rowan CST + LEB128.
 - **Kanıt durumu:** yalnız gramer analizi ve elle sayım. Token/hız kazancı **DOĞRULANMADI**; ölçüm (spec §8) taban tokenizer seçimine (A1) bağlı. Uygulama başlamadı.
 
-## GÜNCEL — 2026-12-02: Rust'a geçiş (kilitli)
+## TARİHSEL — 2026-12-02: Rust'a geçiş (kilitli)
 
 - **Yön:** tek dil, tek hedef Rust (P-Rust). Kararlar: [D13](../decisions/D13-rust-tek-hedef.md). Kapsam: [P-Rust v0.1](../spec/P-RUST-v0.1.md). Tartışma ve açık konular: [geçiş raporu](../research/2026-12-02-rust-gecis-raporu.md).
 - **Kilitlenenler:** Rust 1.100.1 / edition 2024; makrolar varsayılan opak, yaygın std makroları yarı opak; depolama LEB128 ve kayıpsız sözdizim ağacı; model mevcut tokenizer + yapısal aksiyonlar (16-bit sözlük alternatif B); araç zinciri Rust crate'i (`ra_ap_syntax`, rust-analyzer, LLGuidance 1.9.1); eğitim Colab 40–48 GB, LoRA SFT → GRPO + RLVR; kapı varsayımı: P-Rust düz Rust'ı geçer (ölçüm bloke etmez).

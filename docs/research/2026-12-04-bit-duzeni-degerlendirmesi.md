@@ -1,6 +1,6 @@
 # 16-bit yapısal sözcük düzeni değerlendirmesi — 2026-12-04
 
-Bu rapor, D13 alternatif B için 16-bit düzen tartışmasını kaydeder. Bağlayıcı sonuç: [D14](../decisions/D14-yapisal-sozcuk-2-8-6.md) ve [P-Rust Alternatif B spec'i](../spec/P-RUST-B-sozcuk-2-8-6.md).
+Bu rapor, D13 alternatif B için 16-bit düzen tartışmasını kaydeder. Bağlayıcı sonuç: [D15](../decisions/D15-yapisal-sozcuk-2-8-6.md) ve [P-Rust Alternatif B spec'i](../spec/P-RUST-B-sozcuk-2-8-6.md).
 
 Katılımcılar: kullanıcı (karar), Gemini (4+6+6 önerisi ve 2+8+6 değerlendirmesi), Claude (değerlendirme ve 2+8+6 önerisi). Ham metinler: [Gemini 4+6+6 önerisi](archive/gemini-2026-12-04-4-6-6-onerisi.txt) · [Gemini'nin 2+8+6 değerlendirmesi](archive/gemini-2026-12-04-2-8-6-degerlendirmesi.txt).
 
@@ -71,4 +71,4 @@ Net +5 birimin hemen hepsi 4+6+6'nın düşürdüğü veya yanlış varsaydığ�
 
 ## 7. Karar
 
-Kullanıcı 2+8+6'yı kabul etti (2026-12-04). Kayıt: [D14](../decisions/D14-yapisal-sozcuk-2-8-6.md). Sonraki adım: taban tokenizer seçildiğinde spec §8 ölçümü.
+Kullanıcı 2+8+6'yı kabul etti (2026-12-04). Kayıt: [D15](../decisions/D15-yapisal-sozcuk-2-8-6.md). Sonraki adım: taban tokenizer seçildiğinde spec §8 ölçümü.

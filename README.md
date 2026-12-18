@@ -42,7 +42,7 @@ The proposed sequence is to build and validate the representation and edit pipel
 
 - [P-Rust v0.1 specification](docs/spec/P-RUST-v0.1.md) — intended scope, representation, edit actions, and acceptance criteria.
 - [D13 decision record](docs/decisions/D13-rust-tek-hedef.md) — the move to a single Rust target and its design decisions.
-- [D14 decision record](docs/decisions/D14-yapisal-sozcuk-2-8-6.md) and [structural word layout (2 + 8 + 6)](docs/spec/P-RUST-B-sozcuk-2-8-6.md) — the accepted 16-bit token layout for a later model-vocabulary stage. It does not change v0.1, and its gains are unmeasured.
+- [D15 decision record](docs/decisions/D15-yapisal-sozcuk-2-8-6.md) and [structural word layout (2 + 8 + 6)](docs/spec/P-RUST-B-sozcuk-2-8-6.md) — the accepted 16-bit token layout for a later model-vocabulary stage. It does not change v0.1, and its gains are unmeasured.
 - [Transition report](docs/research/2026-12-02-rust-gecis-raporu.md) — background and unresolved work.
 - [Status and evidence log](docs/operations/STATUS.md) — project history and current status.
 - [Legacy inventory](docs/LEGACY.md) — the earlier multilingual prototype, experiments, plans, and CI.
@@ -58,3 +58,5 @@ For the existing plan integrity check, run `python3 scripts/validate_plan.py`. T
 ## License
 
 A project license has not yet been selected. No open-source license grant is currently provided for this repository. Third-party materials retain their own applicable terms.
+
+The converter and model-training pipeline are planned, not verified as implemented. See the [current status and open decisions](docs/operations/STATUS.md) and [converter plan](docs/plan/donusturucu/PLAN.md).

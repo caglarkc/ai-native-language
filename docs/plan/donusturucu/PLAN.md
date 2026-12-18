@@ -356,7 +356,7 @@ Alfa-yeniden adlandırma testi, dış kodu derlemeyi gerektirir. Bu nedenle bağ
 - İş hacmi (sözdizimsel içe alma, MB/s, çekirdek başına) ve semantik içe alma süresi; K-c'nin her projesi için tepe RSS.
 - Paket boyutu / kaynak boyutu oranı (sıkıştırmalı ve sıkıştırmasız).
 - Hedefler DN-64 başında ilk ölçümle **ön kayda alınır**. Aşılamazsa §11 yedekleri devreye girer.
-- Determinizm: K-c projeleri macOS (yerel) ve Linux'ta (Colab), 1 ve N iş parçacığıyla içe alınır. Paket baytları özdeş olmalıdır.
+- Determinizm: K-c projeleri macOS (yerel) ve Linux'ta (Colab), 1 ve N iş parçacığıyla içe alınır. Paket baytları özdeş olmalıdır. §5.6 ana makine hedefi varsayımı ile bu koşulun ilişkisi açık bir DN-02 spec sorusudur. DN-65 aynı analiz hedefi ve seçeneklerini kaydeder, karşılaştırılan paket sözleşmesini açıkça belirtir; çözüm DN-02 incelemesinde tanımlanır.
 
 ### 9.8 T7 — Yeniden içe alma ve kimlik kararlılığı
 - **Git geçmişi tekrarı:** K-c'den 5 proje ve K-b'den git deposu olan 200 crate. Son 500 commit sırayla `reimport` edilir (küçük projelerde tüm geçmiş). Her adımda:
@@ -451,7 +451,7 @@ Ayrıntılı görev listesi, bağımlılıklar ve kabul ölçütleri: [gorevler.
 | **M6 Ölçek** | DN-60 Colab kurulumu + aktarım · DN-61 külliyat edinme · DN-62 roundtrip kampanyası · DN-63 semantik kampanya · DN-64 performans · DN-65 platformlar arası determinizm · DN-66 uzun fuzz | §9'daki tüm ön kayıtlı hedefler veya sınıflandırılmış istisna raporları |
 | **M7 Kapanış** | DN-70 bağımsız denetim + sürüm 1.0 | Denetçi her kampanyanın bir parçasını yeniden çalıştırıp aynı sonucu aldı |
 
-**Paralellik (D14-K4):** M1, DN-23 ve DN-01 aynı anda başlar. M2 ve M3 kısmen paralel yürür: DN-30 yalnız `prust-format`'a bağlıdır. M4, M2'nin adaptörüne bağlıdır. DN-60 ve DN-61, M1 biter bitmez başlar, böylece kampanya altyapısı erken hazır olur.
+**Paralellik (D14-K4):** Önce DN-00 → DN-01 → DN-02 yürütülür. M1 ve DN-23, kendi JSON bağımlılıkları karşılandığında başlar. M2 ve M3 kısmen paralel yürür: DN-30 yalnız `prust-format`'a bağlıdır. M4, M2'nin adaptörüne bağlıdır. DN-60 ve DN-61, M1 biter bitmez başlar, böylece kampanya altyapısı erken hazır olur.
 
 **Düzeltme döngüsü (her kampanyada):** başarısızlık → imzaya göre gruplama (`failures.jsonl` → kova) → kova başına minimal örnek (lisans uyumlu ya da elle yeniden yazılmış) → T2'ye fixture olarak eklenir → düzeltme PR'ı → kampanyanın ilgili parçaları yeniden çalıştırılır → kova kapanır. Kova durumu `docs/evidence/donusturucu/triage.md`'de tutulur.
 

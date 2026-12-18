@@ -1,4 +1,6 @@
-# D14 — Alternatif B yapısal sözcük düzeni: 2 + 8 + 6
+# D15 — Alternatif B yapısal sözcük düzeni: 2 + 8 + 6
+
+Eski kayıt etiketi D14 idi (2026-12-04); 2026-12-08 dönüştürücü kapsamı D14 olarak korunduğundan çakışmayı gidermek için editoryal olarak D15 yapıldı. Karar tarihi ve içeriği değişmedi.
 
 Tarih: 2026-12-04. Durum: **KABUL EDİLDİ** (bit düzeni ve serileştirme ilkeleri; kullanıcı kararı). Kazanç: **DOĞRULANMADI**. Ayrıntılı kurallar: [P-Rust Alternatif B — 2+8+6](../spec/P-RUST-B-sozcuk-2-8-6.md). Tartışma: [2026-12-04 bit düzeni değerlendirmesi](../research/2026-12-04-bit-duzeni-degerlendirmesi.md).
 

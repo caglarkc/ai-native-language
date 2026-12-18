@@ -1,6 +1,6 @@
 # P-Rust Alternatif B — 16-bit yapısal sözcük düzeni (2 + 8 + 6)
 
-Tarih: 2026-12-04. Durum: **KABUL EDİLDİ — bit düzeni ve serileştirme ilkeleri** (kullanıcı kararı). Tür numaraları, şema ayrıntıları ve her türlü token/hız kazancı **DOĞRULANMADI**; §8'deki ölçümle kesinleşir. Karar kaydı: [D14](../decisions/D14-yapisal-sozcuk-2-8-6.md). Tartışma: [2026-12-04 bit düzeni değerlendirmesi](../research/2026-12-04-bit-duzeni-degerlendirmesi.md).
+Tarih: 2026-12-04. Durum: **KABUL EDİLDİ — bit düzeni ve serileştirme ilkeleri** (kullanıcı kararı). Tür numaraları, şema ayrıntıları ve her türlü token/hız kazancı **DOĞRULANMADI**; §8'deki ölçümle kesinleşir. Karar kaydı: [D15](../decisions/D15-yapisal-sozcuk-2-8-6.md). Tartışma: [2026-12-04 bit düzeni değerlendirmesi](../research/2026-12-04-bit-duzeni-degerlendirmesi.md).
 
 Bu belge [D13-K4](../decisions/D13-rust-tek-hedef.md) alternatif B'nin ("atomik 16-bit sözlük tokenları") biçimini tanımlar. Şunları **değiştirmez**:
 
@@ -190,7 +190,7 @@ END
 - **Tokenizer:** seçilecek taban modelin gerçek tokenizer'ı (D13 açık konu A1). Tahmini BPE sayısı kanıt sayılmaz.
 - **Metrikler:** öğe başına dizi uzunluğu (metin BPE'ye karşı B, O1–O3 ayrı ayrı); kullanılan sözcük sayısı; sözcük frekans dağılımı ve nadir sözcük payı; kaçış oranı (§5); metin dizisi payı.
 - **Kabul (biçim doğruluğu):** desteklenen her öğe için kaynak → B → kaynak dönüşümü yorum/trivia dışında sözdizimsel olarak özdeş (%100). Başarısızlıklar raporlanır, ölçümden çıkarılmaz.
-- **Kazanç:** raporlanır, D13-K7 gibi bloke etmez. B'nin metin BPE'ye göre anlamlı kısalma göstermemesi D14'teki yeniden değerlendirme tetikleyicisidir.
+- **Kazanç:** raporlanır, D13-K7 gibi bloke etmez. B'nin metin BPE'ye göre anlamlı kısalma göstermemesi D15'teki yeniden değerlendirme tetikleyicisidir.
 
 ---
 
