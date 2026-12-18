@@ -24,7 +24,8 @@ def build_trainer(model_directory, tokenizer, encoded_rows, output_dir, gates):
     from transformers import AutoModelForCausalLM
     from peft import LoraConfig, TaskType
     from trl import SFTConfig, SFTTrainer
-    from harness import collate
+    from harness import collate, validate_tokenizer
+    validate_tokenizer(tokenizer)
 
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(including_emulation=False):
         raise ValueError("native GPU BF16 required")

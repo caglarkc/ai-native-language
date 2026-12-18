@@ -26,3 +26,7 @@ restore parity require EGT-07 real GPU tests.
 Tokenizer load uses fix_mistral_regex=False in both branches. The published
 tokenizer includes <pad> at 10 but leaves pad_token unset; configure_tokenizer
 verifies the existing vocabulary before assigning it. No token is added. False preserves the serialized regex; native Tekken parity is unproven.
+
+The shared tokenizer loader pins regex=False and checks public empty, Latin,
+Turkish, and Japanese token-ID vectors recorded from the 1dd71e0 CI run.
+These vectors establish reproducibility only, not native Tekken parity.

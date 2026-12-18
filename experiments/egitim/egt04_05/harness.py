@@ -64,6 +64,28 @@ def configure_tokenizer(tokenizer):
         raise ValueError("pad assignment failed")
     return tokenizer
 
+VECTORS = (
+    ("", []),
+    ("Rust", [1082, 1616]),
+    ("Turkish: \u0130stanbul", [52019, 1107, 2140, 1058, 61514]),
+    ("Japanese: \u65e5\u672c\u8a9e", [56229, 1058, 30367, 15199]),
+)
+
+def validate_tokenizer(tokenizer):
+    if tokenizer.pad_token_id != 10 or tokenizer.eos_token_id != 2:
+        raise ValueError("tokenizer special ID mismatch")
+    for text, expected in VECTORS:
+        if tokenizer.encode(text, add_special_tokens=False) != expected:
+            raise ValueError("tokenizer vector mismatch")
+
+def load_tokenizer(directory):
+    from transformers import AutoTokenizer
+    tokenizer = AutoTokenizer.from_pretrained(directory, local_files_only=True,
+        trust_remote_code=False, fix_mistral_regex=False)
+    configure_tokenizer(tokenizer)
+    validate_tokenizer(tokenizer)
+    return tokenizer
+
 def encode(tokenizer, prompt, completion):
     if tokenizer.pad_token_id != 10 or tokenizer.eos_token_id is None or tokenizer.pad_token_id == tokenizer.eos_token_id:
         raise ValueError("pad/eos mismatch")

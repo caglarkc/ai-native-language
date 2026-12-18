@@ -10,12 +10,7 @@ import fixtures
 @unittest.skipUnless(os.getenv("EGT04_TOKENIZER_DIR"), "official tokenizer files not configured")
 class RealTokenizerTest(unittest.TestCase):
     def test_all_train_rows_and_repair(self):
-        from transformers import AutoTokenizer
-        tok = AutoTokenizer.from_pretrained(os.environ["EGT04_TOKENIZER_DIR"],
-                                             local_files_only=True, trust_remote_code=False, fix_mistral_regex=False)
-        h.configure_tokenizer(tok)
-        for value in ("", "Rust", "Turkish: \u0130stanbul", "Japanese: \u65e5\u672c\u8a9e"):
-            print("TOKEN_VECTOR", repr(value), tok.encode(value, add_special_tokens=False))
+        tok = h.load_tokenizer(os.environ["EGT04_TOKENIZER_DIR"])
         with self.assertRaises(ValueError):
             h.encode(tok, "task", "")
         rows = [row for row in fixtures.records() if row["split"] == "train"]
