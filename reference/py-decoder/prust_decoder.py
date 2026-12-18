@@ -255,3 +255,92 @@ def file_table_digest(entries):
     return tree_digest([(e["path"], e["kind"], e["mode"],
                          e["content_hash"] if e["kind"] == 0 else
                          e["target"] if e["kind"] == 2 else b"") for e in entries])
+
+
+def _token_kinds():
+    ranges = "2-5,13,24-26,28-29,31-32,34-35,38,41-44,46-47,50,53,57-58,60-63,67,70-74,77-83,85,87,89-90,96-98,100-101,103,107,110,112,115-118,121,123,127,130-135,139-140,143,147,152-157,162,165,172-173,175-176,178-180,182,185,187-190,192,194-195,197-199,213-221,223-224,226-228,231-232,242,248,251-256,258-266,270-271,273,275,277-281,286-287,290,297,303,305,308-309,311,314,319,323,326-327,330,332,335"
+    out = set()
+    for item in ranges.split(","):
+        a, *b = item.split("-")
+        out.update(range(int(a), int(b[0]) + 1 if b else int(a) + 1))
+    return frozenset(out)
+
+_TOKEN_KINDS = _token_kinds()
+_BOTH_KINDS = frozenset((91, 334))
+_FORBIDDEN_KINDS = frozenset((88, 284, 333))
+
+def _kind_ok(kind, token):
+    if not 1 <= kind <= 335 or kind in _FORBIDDEN_KINDS:
+        return False
+    return kind in _BOTH_KINDS or ((kind in _TOKEN_KINDS) == token)
+
+def _read_chunks(data, pool, entries, level, max_records=10000000):
+    import hashlib
+    r = Reader(data)
+    count = bounded_count(r)
+    expected = [i for i, entry in enumerate(entries) if entry["kind"] == 0 and entry["level"] == level]
+    if count != len(expected):
+        raise FormatError("chunk count does not match file levels")
+    result = {}
+    for file_id in expected:
+        if r.u() != file_id:
+            raise FormatError("chunk file id or order")
+        n = bounded_count(r)
+        if n > max_records:
+            raise FormatError("record limit")
+        pieces = []
+        stack = []
+        if level == 2 and n == 0:
+            raise FormatError("missing CST root")
+        for index in range(n):
+            if level == 2:
+                tag, kind, arg = r.u(), r.u(), r.u()
+                if tag not in (0, 1) or not _kind_ok(kind, tag == 1):
+                    raise FormatError("CST tag or kind")
+                if index == 0:
+                    if tag != 0:
+                        raise FormatError("CST root must be node")
+                else:
+                    while stack and stack[-1] == 0:
+                        stack.pop()
+                    if not stack:
+                        raise FormatError("multiple CST roots")
+                    stack[-1] -= 1
+                if tag == 0:
+                    if arg > n - index - 1:
+                        raise FormatError("CST child count")
+                    stack.append(arg)
+                    continue
+            else:
+                kind, arg = r.u(), r.u()
+                if not _kind_ok(kind, True):
+                    raise FormatError("token kind")
+            if arg >= len(pool):
+                raise FormatError("string reference")
+            pieces.append(pool[arg])
+        if level == 2 and any(stack):
+            raise FormatError("incomplete CST")
+        content = b"".join(pieces)
+        if hashlib.sha256(content).digest() != entries[file_id]["content_hash"]:
+            raise FormatError("file content hash")
+        result[file_id] = content
+    r.finish()
+    return result
+
+def decode_package(data, max_sections=4096, max_records=10000000):
+    """Decode core tree sections; semantic/index section validation is pending."""
+    container = read_container(data, max_sections=max_sections)
+    if container["kinds"] != 1:
+        raise FormatError("unsupported kind table version")
+    sections = container["sections"]
+    pool = read_string_pool(sections[2])
+    blobs = read_blob_store(sections[3])
+    entries = read_file_table(sections[4], blobs)
+    l2 = _read_chunks(sections[5], pool, entries, 2, max_records)
+    l1 = _read_chunks(sections[6], pool, entries, 1, max_records)
+    for file_id, content in list(l1.items()) + list(l2.items()):
+        entries[file_id]["content"] = content
+    if file_table_digest(entries) != container["tree_digest"]:
+        raise FormatError("tree digest")
+    return {"entries": entries, "tree_digest": container["tree_digest"],
+            "container": container}

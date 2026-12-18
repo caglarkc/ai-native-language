@@ -1,5 +1,5 @@
 import unittest
-from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest)
+from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest, _read_chunks)
 
 class ReaderTests(unittest.TestCase):
     def test_values(self):
@@ -69,6 +69,21 @@ class SectionTests(unittest.TestCase):
         self.assertEqual(read_blob_store(blob), [b"\x00"])
         with self.assertRaises(FormatError):
             read_blob_store(blob[:-1] + b"\x01")
+
+class ChunkTests(unittest.TestCase):
+    def test_l1_and_l2(self):
+        import hashlib
+        e1 = [{"kind": 0, "level": 1, "content_hash": hashlib.sha256(b"a").digest()}]
+        e2 = [{"kind": 0, "level": 2, "content_hash": hashlib.sha256(b"a").digest()}]
+        self.assertEqual(_read_chunks(bytes.fromhex("01 00 01 76 00"), [b"a"], e1, 1), {0: b"a"})
+        self.assertEqual(_read_chunks(bytes.fromhex("01 00 02 00 8d 02 01 01 76 00"), [b"a"], e2, 2), {0: b"a"})
+        for bad in ("01 00 01 01 76 00", "01 00 02 00 8d 02 00 01 76 00", "01 00 01 00 8d 02 01", "01 00 02 00 8d 02 01 01 76 01"):
+            with self.subTest(bad=bad), self.assertRaises(FormatError):
+                _read_chunks(bytes.fromhex(bad), [b"a"], e2, 2)
+        with self.assertRaises(FormatError):
+            _read_chunks(bytes.fromhex("01 00 01 76 00"), [b"b"], e1, 1)
+        with self.assertRaises(FormatError):
+            _read_chunks(bytes.fromhex("00"), [b"a"], e1, 1)
 
 if __name__ == "__main__":
     unittest.main()
