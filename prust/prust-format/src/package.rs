@@ -1,4 +1,4 @@
-//! Core validation. Non-empty known non-core records are currently rejected as unsupported.
+//! Core validation and partial non-core wire validation; unsupported variants are rejected.
 use crate::{ReadError, Reader, blob, container, files, read_string_pool, syntax};
 
 #[derive(Clone, Copy, Debug)]
@@ -71,27 +71,109 @@ fn section<'a>(c: &container::Container<'a>, kind: u64) -> Result<&'a [u8], Erro
         .map(|s| s.data)
         .ok_or(Error::Missing)
 }
-fn noncore(data: &[u8], cache: bool, limits: Limits) -> Result<usize, Error> {
+fn noncore(
+    data: &[u8],
+    kind: u64,
+    limits: Limits,
+    files: &[files::Entry],
+    contents: &[(usize, Vec<u8>)],
+    strings: &[&str],
+) -> Result<usize, Error> {
     let mut r = Reader::new(data);
-    if cache && r.integer()? != 1 {
+    if kind == 13 && r.integer()? != 1 {
         return Ok(0);
     }
     let n = usize::try_from(r.integer()?).map_err(|_| Error::NonCoreLimit)?;
     if n > limits.noncore_records {
         return Err(Error::NonCoreLimit);
     }
-    if n != 0 {
+    let mut previous: Option<Vec<u64>> = None;
+    for _ in 0..n {
         let record = r.bytes(limits.noncore_record_bytes)?;
-        if record.is_empty() {
-            return Err(Error::Read(ReadError::Truncated));
+        let mut record = Reader::new(record);
+        let key = match kind {
+            9 => {
+                let file = record.integer()?;
+                let manifest_kind = record.integer()?;
+                if manifest_kind > 3 {
+                    return Err(Error::UnsupportedNonCoreRecord);
+                }
+                let index = usize::try_from(file).map_err(|_| Error::ContentReference)?;
+                let f = files.get(index).ok_or(Error::ContentReference)?;
+                if !matches!(f.payload, files::Payload::File { .. }) {
+                    return Err(Error::ContentReference);
+                }
+                let length = contents
+                    .iter()
+                    .find(|(id, _)| *id == index)
+                    .map(|(_, v)| v.len())
+                    .ok_or(Error::ContentReference)?;
+                let entries =
+                    usize::try_from(record.integer()?).map_err(|_| Error::NonCoreLimit)?;
+                if entries > limits.noncore_records {
+                    return Err(Error::NonCoreLimit);
+                }
+                let mut previous_entry: Option<(&str, u64, u64)> = None;
+                for _ in 0..entries {
+                    let string =
+                        usize::try_from(record.integer()?).map_err(|_| Error::ContentReference)?;
+                    let name = *strings.get(string).ok_or(Error::ContentReference)?;
+                    let start = record.integer()?;
+                    let end = record.integer()?;
+                    let value = record.integer()?;
+                    if start > end || end > length as u64 || value > 4 {
+                        return Err(Error::UnsupportedNonCoreRecord);
+                    }
+                    let key = (name, start, end);
+                    if previous_entry.is_some_and(|p| p >= key) {
+                        return Err(Error::UnsupportedNonCoreRecord);
+                    }
+                    previous_entry = Some(key);
+                }
+                vec![file]
+            }
+            14 => {
+                let tag = record.integer()?;
+                match tag {
+                    2 => {
+                        let reason = record.integer()?;
+                        let count = record.integer()?;
+                        if reason > 9 {
+                            return Err(Error::UnsupportedNonCoreRecord);
+                        }
+                        vec![tag, reason, count]
+                    }
+                    3 => {
+                        let tool = record.integer()?;
+                        let version = record.integer()?;
+                        if usize::try_from(tool)
+                            .ok()
+                            .and_then(|i| strings.get(i))
+                            .is_none()
+                            || usize::try_from(version)
+                                .ok()
+                                .and_then(|i| strings.get(i))
+                                .is_none()
+                        {
+                            return Err(Error::ContentReference);
+                        }
+                        vec![tag, tool, version]
+                    }
+                    _ => return Err(Error::UnsupportedNonCoreRecord),
+                }
+            }
+            _ => return Err(Error::UnsupportedNonCoreRecord),
+        };
+        record.finish()?;
+        if previous.as_ref().is_some_and(|p| p >= &key) {
+            return Err(Error::UnsupportedNonCoreRecord);
         }
-        // Non-empty records need section-specific semantic validation, not yet implemented.
-        return Err(Error::UnsupportedNonCoreRecord);
+        previous = Some(key);
     }
     r.finish()?;
     Ok(n)
 }
-/// Validates core data; non-empty known non-core records are rejected until supported.
+/// Validates core data and supported non-core wire shapes; this is not full semantic validation.
 pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
     let container = container::read(input, limits.container)?;
     let strings = read_string_pool(section(&container, 2)?, limits.strings, limits.string_bytes)?;
@@ -176,7 +258,7 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
         .is_some_and(|c| c.flags & 2 != 0);
     for s in &container.sections {
         if (7..=12).contains(&s.kind) || s.kind == 14 {
-            let count = noncore(s.data, false, limits)?;
+            let count = noncore(s.data, s.kind, limits, &files, &contents, &strings)?;
             if !sema && (10..=12).contains(&s.kind) && count != 0 {
                 return Err(Error::NoSema);
             }
@@ -184,7 +266,7 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
             if !sema {
                 return Err(Error::NoSema);
             }
-            noncore(s.data, true, limits)?;
+            noncore(s.data, s.kind, limits, &files, &contents, &strings)?;
         }
     }
     Ok(Decoded {
@@ -202,7 +284,7 @@ pub fn encode(container: &container::Container<'_>, limits: Limits) -> Result<Ve
 
 #[cfg(test)]
 mod tests {
-    use super::{Limits, decode, encode};
+    use super::{Limits, decode, encode, noncore};
     use crate::{
         blob,
         container::{self, Container, Context, Header, Section},
@@ -243,6 +325,26 @@ mod tests {
         fn arbitrary_input_never_panics(input in proptest::collection::vec(proptest::num::u8::ANY, 0..4096)) {
             let _ = decode(&input, limits());
         }
+    }
+    #[test]
+    fn manifest_and_report_records_validate_wire_fields() {
+        let entry = Entry {
+            path: b"Cargo.toml".to_vec(),
+            mode: 0,
+            payload: Payload::File {
+                level: 0,
+                edition: 0,
+                content_ref: 0,
+                content_hash: [0; 32],
+            },
+        };
+        let files = vec![entry];
+        let contents = vec![(0, b"abc".to_vec())];
+        assert!(noncore(&[1, 3, 0, 0, 0], 9, limits(), &files, &contents, &[]).is_ok());
+        assert!(noncore(&[1, 3, 0, 4, 0], 9, limits(), &files, &contents, &[]).is_err());
+        assert!(noncore(&[1, 0], 9, limits(), &files, &contents, &[]).is_err());
+        assert!(noncore(&[1, 3, 2, 1, 4], 14, limits(), &files, &contents, &[]).is_ok());
+        assert!(noncore(&[1, 3, 2, 10, 4], 14, limits(), &files, &contents, &[]).is_err());
     }
     #[test]
     fn complete_package_all_levels_roundtrips() {
