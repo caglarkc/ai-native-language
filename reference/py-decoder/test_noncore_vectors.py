@@ -33,6 +33,12 @@ class NoncoreRecords(unittest.TestCase):
         with self.assertRaisesRegex(FormatError, "without owner"):
             validate_macro_arguments(orphan, self.cst_data, self.cst)
 
+    def test_overlapping_macro_arguments(self):
+        cst = hx("01 00 04 00 8d 02 01 00 66 01 00 66 01 01 76 00")
+        index = hx("03 06 00 00 00 01 02 00 06 00 01 00 01 0d 00 06 00 02 00 01 0d 00")
+        with self.assertRaisesRegex(FormatError, "overlapping"):
+            validate_macro_arguments(index, cst, _cst_spans(cst, self.pool))
+
     def test_invalid_manifest_coverage(self):
         for wrong in (hx("00"),hx("01 03 00 01 00")):
             with self.subTest(wrong=wrong), self.assertRaises(FormatError):
