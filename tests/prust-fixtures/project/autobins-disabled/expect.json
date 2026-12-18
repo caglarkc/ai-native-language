@@ -1,0 +1,40 @@
+{
+  "source": "independent manual source-tree expectation: P-Rust v0.2 §4–5, PLAN §9.3 project",
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d2022617070220a76657273696f6e203d2022302e312e30220a6175746f62696e73203d2066616c73650a"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7372632f62696e",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7372632f62696e2f69676e6f7265642e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "666e206d61696e2829207b7d0a"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f206c6962726172790a"
+    }
+  ],
+  "files": "byte-identical on export",
+  "level": "non-Rust files L0; Rust files deepest verified L2, L1 or L0 with reported fallback",
+  "opacity": "as reported for source constructs; macro contents remain opaque",
+  "symbols_and_occurrences": "not asserted by this source-tree case",
+  "error_class": null,
+  "coverage": "autobins disabled but file retained",
+  "runtime_evidence": "not run"
+}

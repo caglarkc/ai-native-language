@@ -1,0 +1,51 @@
+{
+  "source": "independent manual source-tree expectation: P-Rust v0.2 §4–5, PLAN §9.3 project",
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d2022617070220a76657273696f6e203d2022302e312e30220a5b646570656e64656e636965735d0a68656c706572203d207b2070617468203d202268656c70657222207d0a"
+    },
+    {
+      "path_hex": "68656c706572",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "68656c7065722f436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d202268656c706572220a76657273696f6e203d2022302e312e30220a"
+    },
+    {
+      "path_hex": "68656c7065722f737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "68656c7065722f7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f2068656c7065720a"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f20726f6f740a"
+    }
+  ],
+  "files": "byte-identical on export",
+  "level": "non-Rust files L0; Rust files deepest verified L2, L1 or L0 with reported fallback",
+  "opacity": "as reported for source constructs; macro contents remain opaque",
+  "symbols_and_occurrences": "not asserted by this source-tree case",
+  "error_class": null,
+  "coverage": "local path dependency",
+  "runtime_evidence": "not run"
+}

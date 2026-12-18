@@ -1,0 +1,33 @@
+{
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d2022617070220a76657273696f6e203d2022302e312e30220a"
+    },
+    {
+      "path_hex": "6578616d706c6573",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6578616d706c65732f64656d6f2e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "666e206d61696e2829207b7d0a"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f206c6962726172790a"
+    }
+  ],
+  "materialization": "isolated test root; no build or proc-macro execution"
+}
