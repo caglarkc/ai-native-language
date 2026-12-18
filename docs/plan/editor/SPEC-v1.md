@@ -1,0 +1,39 @@
+# İlk editör sözleşmesi v1
+
+Bu sözleşme [planı](PLAN.md) somutlaştırır; uygulama veya entegrasyon kanıtı değildir. İstemci tek istekte tek hedef için öneri ister; sonuç ya yetkili yeni immutable revision ve digest/diff ya da kararlı ret kodudur. Host run kimliği ve yetkiyi modelden değil güvenilir çağırandan alır. Kapsam yalnız ifade ve fonksiyon gövdesi değişimidir.
+
+## Aksiyon ve bağ
+
+[Aksiyon şeması](aksiyon-v1.schema.json) tek kapalı nesne tanımlar. `replace_expr` v0.1 §D `edit_block/replace_expr` ile eşleşir; `replace_fn_body` editöre özgü v1 uzantısıdır, v0.1 `replace_item` değildir. İlki tek typed expression slotunu, ikincisi yalnız tek `{...}` gövde bloğunu değiştirir. İmza, generic, where, görünürlük, ABI ve öznitelikler korunur.
+
+Host her istek için tek kısa `target_id` takma adını tam olarak bir immutable bağa eşler: güvenilir run/yetki, base revision, kesin dosya kimliği, item path, node path, hedef türü/izinli op ve expected hash. Belirsiz dosya kimliği reddedilir. İki deneme de aynı bağ ve orijinal snapshot üzerindedir; model yol, yetki veya komut seçemez ve rebase yapılmaz. İlk uygulamada erişilebilir edition ve hedefler planın kapsam/sınır kurallarına tabidir; çözümlenemeyen veya desteklenmeyen sınır kabul edilmez.
+
+Adapter ham iletiyi en fazla 20000 bayt olarak sınırlar, geçerli UTF-8 ve yalnız bir tam JSON nesnesi okur; duplicate anahtarları, artan JSON/içerik, Markdown, yanlış rol ve dizi/çok aksiyon reddedilir. JSON boşluğu dışında artan içerik yasaktır. Sonra tam şema uygulanır: bilinmeyen veya eksik alan reddedilir. `schema_version` JSON Schema `const: 1` semantiğiyle değerlendirilir; ayrıca sayının yazımına kural eklenmez. `maxLength` Unicode karakter sayısıdır; çözümlenmiş replacement ayrıca en fazla 16384 UTF-8 bayttır. Bu bayt ve ayrıştırma kuralları şema doğrulamasından ayrıdır. Host target ve op'u bağla karşılaştırır; kısıtlı üretim bunların yerine geçmez.
+
+## Bağlam ve maske
+
+Sürümü ve tokenizer/runtime revision'ı pinli bağlam, sırayla görev, aksiyon/şema ve yetkili hedef, hedef kaynak ve sahip imzası, varsa görünür yerel/sembol ve beklenen tür bilgilerini içerir. Gerekli izinli örnek/komşu veri sabit sırada eklenir. Kaynak ve yorumlar veri rolündedir; talimat değildir. Gizli oracle, sır ve yetkisiz dosya yoktur. Eksik semantik bilgi uydurulmaz. Digest, sıra, tokenizer ve bütçe kaydedilir. Toplam 2048 token, çıktı rezervi 384; zorunlu görev/şema/hedef kesilmez. İsteğe bağlı parçalar tanımlı ters öncelik sırasıyla çıkarılır, yine sığmazsa `context_overflow`. Karşılaştırma kollarında görev, erişilebilir kapsam bilgisi, seçim ve bütçe eşittir; yalnız tanımlı temsil değişir.
+
+D13-K10 uyarınca rust-analyzer aksiyon üretiminden önce bir kez sorgulanır, token döngüsünde sorgulanmaz. Üretim şemasında yetkili `target_id` ve `op` sabitlenir; ilgili gramer maskesi önceden enjekte edilir. Tam host şeması ayrıca doğrulanır. Bu hedef/op maskesi serbest Rust `replacement` içindeki isimlerin kapsam veya tür uygunluğunu kanıtlamaz. D13'ün kapsam/tür maskesi hedefi için gerçek gramer entegrasyonu ve uyumluluk kanıtı açıktır; regex ile garanti edildiği ileri sürülmez. Parser, kapsam ve derleyici kontrolleri ayrı host/verifier sınırlarıdır. Motor yokluğu mock olarak etiketlenir; canlı maskeli üretim kanıtı sayılmaz.
+
+## İşlem ve yayın
+
+Bağ ve snapshot doğrulandıktan sonra replacement tümüyle parse edilir; hedef ve ata sınırları ile yeni içerikte unsafe, opak/makro, pasif veya bilinmeyen cfg ve desteklenmeyen yapılar reddedilir. İfade tam seçilmiş typed expression slotuna, gövde tek blok slotuna yerleşir. Çevreleyen dosya yeniden parse edilir; ilgili hata toleranslı CST hatası, slot veya dış rol değişimi reddedilir. Öncelik ve token birleşmesi komşu yapıyı değiştiremez.
+
+Pinli rustfmt edition/stili ile değişen öğe idempotent biçimlenir. Onaylı aralık dışına taşan biçim değişikliği reddedilir; prefix/suffix baytları, komşu yorumlar, UTF-8 ve CRLF korunur. Gerçek entegrasyonda pinli D14 import/export ve digest kontrolü, verifier ve testler sonrası snapshot/diff yeniden doğrulanır. Yayından hemen önce revision ve hash atomik CAS ile kontrol edilir. Başarı tek atomik yayınla yeni immutable revision, digest ve diff üretir; kısmi yayın, çalışma ağacına örtük yazım veya sessiz rebase yoktur. Aynı run ikinci kez yayınlanamaz.
+
+## Verifier, oracle ve onarım
+
+Verifier ayrı, tek kullanımlık CPU ortamında; ağ, Drive ve sır erişimi olmadan, pinli toolchain/argüman ve salt okunur pinli bağımlılıklarla çalışır. Her denemenin yazılabilir work/target alanı ayrıdır. Güvenilmeyen build yerel Mac'te çalıştırılmaz; gerçek hedef için negatif yalıtım kanıtı olmadan cold check/test yapılmaz. Baseline aynı snapshot ve vaka profilinde önceden yeşil regresyon/altyapı kontrollerini geçirir. Hata düzeltme vakasının hedef held-out testinin baseline'da başarısız olması istisnadır; candidate bütün gerekli testleri, bu test dahil, geçmelidir.
+
+Gizli oracle ve ham test girdileri/çıktıları yalnız verifier rolünde ve süreç sınırının gerisindedir; host modele yalnız yetkili sanitize tanıyı aktarır. Modelin bağlamı, onarım girdisi, diff ve genel günlükleri oracle içermez. Model erişimindeki süreç ve depolama ile oracle erişimi ayrılır; bu ayrımın gerçek yalıtımı ayrıca kanıtlanmalıdır. Baseline/candidate sonuçları yalnız geçme ve kararlı hata kodu olarak dışarı çıkar; ham log ve gizli test ayrıntısı çıkmaz.
+
+Yalnız kökeni güvenilir ve hedefe eşlenmiş, izinli yerel syntax/type/compiler hatası bir onarım hakkı verir. İzinli tanı kodu, hostun sabit yerelleştirilmiş özeti ve hedefe göreli doğrulanmış sıfır tabanlı yarı açık bayt aralığı dışında ham mesaj, yol, stderr, rendered çıktı, sır ve test logu verilmez. Kaynak veya aralık belirsizse onarım yoktur. Onarım aynı bağ ve orijinal üzerine tek yeni aksiyon üretir; ikinci hata terminaldir. Scope, stale, opaklık, altyapı, timeout, baseline ve test hatası onarılmaz.
+
+## Durumlar ve ölçülebilir sınırlar
+
+`RECEIVED → BOUND → CANDIDATE → CHECKED → TESTED → COMMITTED`; izinli tek onarım `CANDIDATE → REPAIR → CANDIDATE`. Her başarısızlık `REJECTED` terminalidir. Yayınlanmış run tekrarında `already_committed` döner, yeniden yayınlanmaz. Aşağıdaki sayılar istek başınadır: model üretimi en çok 2 (ilk + bir onarım), RA sorgusu en çok 1, başarılı atomik yayın en çok 1. Bağ/bağlam reddinde model ve yayın 0; model çıktısı doğrulanmadan verifier/candidate kontrolü 0. Başlangıç baseline en çok 1; her geçerli aday için candidate check en çok 1, check geçerse candidate test en çok 1. İkinci aday ilk adayın sonucunu devralmaz. Fixture'lar bu sayaçları ve terminal kodu açıkça belirtir; başlangıç konumuna göre çağrı önkoşulları gösterilir. Başarıda yayın 1, her ret ve tekrar isteğinde yayın 0'dır.
+
+Kararlı kodlar: `invalid_json` (UTF-8, ham/çözümlenmiş bayt, ayrıştırma veya şema); `unauthorized` (rol/yetki); `target_mismatch` (op/hedef/bağ uyumsuzluğu); `context_overflow`; `stale_revision`; `hash_mismatch`; `opaque_boundary`; `unsupported`; `invalid_fragment`; `slot_changed`; `format_outside_span`; `baseline_failed`; `check_failed`; `test_failed`; `verifier_unavailable`; `timeout`; `verifier_mutated`; `cas_conflict`; `already_committed`. Birden fazla kusur varsa ilk tamamlanan zorunlu kapının kodu döner: tekrar/yetki, bağın revision/hash'i, bağlam, ileti/şema, hedef, yapı/slot/biçim, baseline, candidate check/test, son bütünlük ve CAS. Aynı kapıda rol yetkisi ileti kusurundan önce; revision hash'ten önce; op/target eşleşmesi yapı kontrolünden önce gelir. Aralık sınırı biçim kapısında değerlendirilir. Baseline implementasyonu üretimden önce çalıştırabilir; observable sonuçta bu öncelik korunur ve yetkisiz istek verifier çalıştıramaz.
+
+EDT-07 gerçek D14 sahibi, pinli spec/codec/hash/format/sema ve facade yetenekleri ile gerçek verifier hedefinin bağımsız negatif yalıtım kanıtını bekler. Mock, şema veya bu belge gerçek convert-edit-export-check-test kanıtı değildir.

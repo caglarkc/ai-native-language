@@ -2,6 +2,8 @@
 
 Durum taslak. Kullanıcı kapsamı ifade ve fonksiyon gövdesi değişimidir. Bu plan ayrı yönetici, görev grafiği ve [durum kaydı](../../operations/EDITOR-STATUS.md) tanımlar. D13, D14 ve [v0.1](../../spec/P-RUST-v0.1.md) korunur. Dönüştürücü veya eğitim planını değiştirmez. Henüz editör uygulanmadı, aşağıdaki teknik tercihler spec ve bağımsız inceleme ile dondurulacak önerilerdir.
 
+[Sözleşme v1](SPEC-v1.md), bu planın editör arayüzü ve sınırları için normatif ayrıntısıdır.
+
 ## Kapsam ve kaynak düğüm
 
 İlk demo, istek başına bir onaylı hedef ve bir dosya seçer. `replace_expr`, v0.1 §D `edit_block/replace_expr` ile eşlenir. `replace_fn_body` editöre özgü sürümlü dar bir aksiyondur. v0.1'de zaten varmış gibi veya `replace_item` sessizce genişletilerek sunulmaz. Yalnız tek `{...}` gövde bloğu değiştirilir. İmza, generic, where, görünürlük, ABI ve öznitelikler korunur.
