@@ -30,7 +30,8 @@ class RealTokenizerTest(unittest.TestCase):
                     rejected.append((row["id"], repair, str(error)))
                     continue
                 self.assertEqual(result["labels"][-1], tok.eos_token_id)
-                self.assertEqual(result["metadata"], example["metadata"])
+                self.assertEqual(result["metadata"]["fixture_id"], example["metadata"]["fixture_id"])
+                self.assertEqual(result["metadata"]["turn"], "repair" if repair else "initial")
                 accepted += 1
         print("EGT01 train and dev rows:", len(rows), "encoded turns:", accepted, "rejected:", rejected)
         self.assertEqual(len(rows), 144)

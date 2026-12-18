@@ -36,7 +36,7 @@ class TestHarness(unittest.TestCase):
         with self.assertRaises(ValueError): h.training_example(row, "rev")
         unicode_prompt = h.eval_prompt({"id":"unicode", "before":"\\u00e9", "instruction":"edit"}, "rev")
         self.assertTrue(unicode_prompt)
-        self.assertEqual(h._training_target("u", "rev", "\\u00e9", "x")["operations"][0]["end"], 2)
+        self.assertEqual(h._training_target("u", "rev", chr(0xE9), "x")["operations"][0]["end"], 2)
 
     def test_mask_and_padding(self):
         tok = FakeTokenizer()
@@ -65,7 +65,9 @@ class TestHarness(unittest.TestCase):
         with self.assertRaises(ValueError): h.encode(tok, "x", "a")
 
     def test_repair_is_fixed_status_only(self):
-        self.assertEqual(h.repair_prompt("a", "cargo_check_failed"), "a\ncargo check failed")
-        with self.assertRaises(ValueError): h.repair_prompt("a", "hidden test failed")
+        session = h.PromptSession("a")
+        with self.assertRaises(ValueError): session.repair("hidden test failed")
+        self.assertEqual(session.repair("cargo_check_failed"), "a\ncargo check failed")
+        with self.assertRaises(ValueError): session.repair("cargo_check_failed")
 
 if __name__ == "__main__": unittest.main()

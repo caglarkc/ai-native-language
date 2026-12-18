@@ -15,10 +15,35 @@ def validate_gate_fingerprints(gates):
     if any(not isinstance(v, str) or not HASH.fullmatch(v) for v in gates.values()):
         raise ValueError("invalid evidence fingerprint")
 
+def validate_dataset(train_rows, dev_rows, tokenizer):
+    from harness import _approved_rows, training_example, dev_example, encode_training
+    if not train_rows or len(train_rows) > 512 or (dev_rows is not None and (not dev_rows or len(dev_rows) > 64)):
+        raise ValueError("invalid data size")
+    seen, families = set(), {"train": set(), "dev": set()}
+    for split, rows in (("train", train_rows), ("dev", dev_rows or [])):
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("metadata"), dict):
+                raise ValueError("missing data provenance")
+            meta = row["metadata"]
+            ident = meta.get("fixture_id")
+            if meta.get("split") != split or ident in seen or meta.get("turn") not in ("initial", "repair"):
+                raise ValueError("split, duplicate or turn")
+            approved = _approved_rows().get(ident)
+            if approved is None or approved["split"] != split:
+                raise ValueError("unknown or wrong split fixture")
+            example = (training_example(approved, meta.get("revision")) if split == "train"
+                       else dev_example(approved, meta.get("revision")))
+            expected = encode_training(tokenizer, example, repair=meta["turn"] == "repair")
+            if row != expected:
+                raise ValueError("encoded data or provenance mismatch")
+            seen.add(ident)
+            families[split].add((meta["family"], meta["lineage"]))
+    if families["train"] & families["dev"]:
+        raise ValueError("family/lineage overlap")
+
 def build_trainer(model_directory, tokenizer, encoded_rows, output_dir, gates, encoded_dev_rows=None):
     validate_gate_fingerprints(gates)
-    if not encoded_rows or len(encoded_rows) > 512:
-        raise ValueError("invalid dataset size")
+    validate_dataset(encoded_rows, encoded_dev_rows, tokenizer)
     from datasets import Dataset
     import torch
     from transformers import AutoModelForCausalLM

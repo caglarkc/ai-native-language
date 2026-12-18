@@ -69,15 +69,23 @@ def training_example(row, revision):
 def dev_example(row, revision):
     return data_example(row, revision, "dev")
 
-def repair_prompt(prompt, status):
-    if status != "cargo_check_failed":
-        raise ValueError("unrecognized verifier status")
-    return prompt + "\ncargo check failed"
+class PromptSession:
+    def __init__(self, prompt):
+        if not isinstance(prompt, str) or not prompt:
+            raise ValueError("empty prompt")
+        self.initial = prompt
+        self._repaired = False
+
+    def repair(self, status):
+        if self._repaired or status != "cargo_check_failed":
+            raise ValueError("unrecognized status or repair limit")
+        self._repaired = True
+        return self.initial + "\ncargo check failed"
 
 def encode_training(tokenizer, example, repair=False):
-    prompt = repair_prompt(example["prompt"], "cargo_check_failed") if repair else example["prompt"]
+    prompt = PromptSession(example["prompt"]).repair("cargo_check_failed") if repair else example["prompt"]
     result = encode(tokenizer, prompt, example["completion"])
-    result["metadata"] = example["metadata"].copy()
+    result["metadata"] = {**example["metadata"], "turn": "repair" if repair else "initial"}
     return result
 
 def configure_tokenizer(tokenizer):

@@ -7,7 +7,7 @@ training_example and dev_example accept exact EGT-01 manifest-matching rows of t
 ID, split, family, lineage, source hash and revision as metadata separate from
 model input. eval_prompt accepts only id, instruction and before: unknown fields
 including expected output, test or oracle are rejected. The verifier contract
-will pass only fixed status cargo_check_failed to repair_prompt; no arbitrary
+will pass only fixed status cargo_check_failed to PromptSession.repair; no arbitrary
 diagnostic text or behavioral result is accepted by the repair API. The future
 bridge must enforce this separation independently.
 
@@ -16,6 +16,10 @@ truncation, and reserves 384 output tokens for each prompt including repair.
 collate masks prompt/padding. Both branches require identical prompt/decode.
 Bridge action validation, byte atomicity, final observed behavior comparison and
 custodian controls remain EGT-02/18 work.
+
+The builder re-renders EGT-01 rows and rejects split mismatch, duplicates, and
+train/dev family or lineage overlap. PromptSession permits one repair per
+instance; the future orchestrator must maintain one session per task.
 
 sft.build_trainer builds the planned BF16 LoRA trainer, with optional loss-only dev monitoring and no best-checkpoint selection, without calling train or
 managing checkpoints. Gate hashes acknowledge previously verified evidence but
