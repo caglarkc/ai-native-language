@@ -1,12 +1,14 @@
 # Çalışma talimatları
 
 > **Yön değişikliği (2026-12-02):** Proje tek dil, tek hedef Rust (P-Rust) yönüne geçti; bağlayıcı belgeler [D13](docs/decisions/D13-rust-tek-hedef.md) ve [P-Rust v0.1](docs/spec/P-RUST-v0.1.md). Aşağıdaki Git/PR/güvenilirlik kuralları geçerlidir; eski plana (faz, kapı, 17 hedef) yapılan atıflar ESKİ'dir — bkz. [LEGACY.md](docs/LEGACY.md).
+>
+> **Dönüştürücü kolu (2026-12-08):** Kapsam [D14](docs/decisions/D14-donusturucu-kapsami.md); plan [docs/plan/donusturucu/PLAN.md](docs/plan/donusturucu/PLAN.md); yürütücü promptu [prompts/donusturucu/YURUTUCU_BASLANGIC.md](prompts/donusturucu/YURUTUCU_BASLANGIC.md). Kullanıcı bu plan için worktree kullanımına açıkça izin verdi (D14-K4).
 
 Bu depo için kullanıcı talebi, planın bir yönetici AI tarafından alt ajanlara yaptırılması ve kanıtla denetlenmesidir. Yönetici rolü prompts/MANAGER_START.md ile başlar; görev ajanları yalnız kendilerine atanmış sözleşme kapsamında çalışır.
 
 ## Kaynak ve kapsam
 
-- Ana plan docs/plan/ortak-dil-tam-proje-plani.md; görev durumu docs/plan/ortak-dil-gorev-takibi.json; devam kaydı docs/operations/STATUS.md.
+- Güncel dönüştürücü planı docs/plan/donusturucu/PLAN.md. Görev durumu docs/plan/donusturucu/gorevler.json. Devam kaydı docs/operations/STATUS.md. Çok hedefli ortak dil planı ve takibi eskidir (docs/LEGACY.md).
 - Araştırma arşivindeki öneriler kanıtlanmış uygulama sonuçları değildir. Çelişkiler ADR ve yeni deneylerle çözülür.
 - Hiçbir kapıyı test/inceleme kanıtı olmadan kapatma. İlk durum bütün ürün görevleri için planned, kapılar için not_run'dır.
 - Yönetici üretim kodunu kendisi yazmaz; implementasyon, araştırma, test ve Git değişikliklerini atanmış alt ajanlara yaptırır.

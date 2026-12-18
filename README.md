@@ -6,7 +6,7 @@ AI coding tools need to make precise changes while respecting the language, the 
 
 The current direction is **P-Rust**, a proposed lossless, structural representation of Rust source. A model would work with targeted edit actions and symbol references. The resulting source would then be checked with Rust's own tools. The research question is whether this approach improves correctness and efficiency on real tasks compared with a plain Rust baseline using structural edits.
 
-> **Project stage** — The direction and v0.1 scope are specified. The P-Rust implementation and model training have not started. Its benefits remain hypotheses, and no token, speed, or accuracy gains have been demonstrated for P-Rust.
+> **Project stage** — The direction and v0.1 scope are specified. The P-Rust implementation and model training have not started. Its benefits remain hypotheses, and no token, speed, or accuracy gains have been demonstrated for P-Rust. See the [current status and open decisions](docs/operations/STATUS.md) and [converter plan](docs/plan/donusturucu/PLAN.md).
 
 ## How the proposed system works
 
@@ -42,6 +42,7 @@ The proposed sequence is to build and validate the representation and edit pipel
 
 - [P-Rust v0.1 specification](docs/spec/P-RUST-v0.1.md) — intended scope, representation, edit actions, and acceptance criteria.
 - [D13 decision record](docs/decisions/D13-rust-tek-hedef.md) — the move to a single Rust target and its design decisions.
+- [D15 decision record](docs/decisions/D15-yapisal-sozcuk-2-8-6.md) and [structural word layout (2 + 8 + 6)](docs/spec/P-RUST-B-sozcuk-2-8-6.md) — the accepted 16-bit token layout for a later model-vocabulary stage. It does not change v0.1, and its gains are unmeasured.
 - [Transition report](docs/research/2026-12-02-rust-gecis-raporu.md) — background and unresolved work.
 - [Status and evidence log](docs/operations/STATUS.md) — project history and current status.
 - [Legacy inventory](docs/LEGACY.md) — the earlier multilingual prototype, experiments, plans, and CI.
