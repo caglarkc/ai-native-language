@@ -123,10 +123,10 @@
         "docs/operations/2026-12-18-colab-donanim-gozlemi.md"
       ],
       "outputs": [
-        "G4 veya yetkili profil, ortam ve F00 koşulları kaydedildi"
+        "A100 veya G4 gerçek profili, ortam ve F00 koşulları kaydedildi"
       ],
       "acceptance": [
-        "G4 veya yetkili profil, ortam ve F00 koşulları kaydedildi"
+        "A100 veya G4 gerçek profili ölçüldü, fit ve kaynak koşulları doğrulandı. Hiçbir profil otomatik yeterli sayılmadı"
       ]
     },
     {
@@ -259,7 +259,7 @@
         "Pinli Qwen revision, yeni adapter, template/mask ve bellek/restore kanıtlandı"
       ],
       "acceptance": [
-        "Pinli Qwen revision, yeni adapter, template/mask ve bellek/restore kanıtlandı"
+        "Pinli Qwen revision, yeni adapter, template/mask ve bellek/restore yalnız ayrık atılacak sentetik örneklerle kanıtlandı. Gerçek veri EGT-19 ve EGT-14 kapılarını bekler"
       ]
     },
     {
@@ -340,10 +340,10 @@
       "status": "planned",
       "evidence": [],
       "outputs": [
-        "Gerçek yetkili hedefte bağımsız negatif ağ, Drive, sır, trial izolasyonu ve köprü hatası testleri kanıtlandı"
+        "Yetkili verifier hedefi, köprü ve setup/self-smoke kaydı"
       ],
       "acceptance": [
-        "Gerçek yetkili hedefte bağımsız negatif ağ, Drive, sır, trial izolasyonu ve köprü hatası testleri kanıtlandı"
+        "Yetkili verifier hedefi ve köprü kuruldu, uygulayıcı setup/self-smoke sonuçları kaydedildi. Bağımsız hedef negatif testleri EGT-02 kapısındadır"
       ]
     },
     {
