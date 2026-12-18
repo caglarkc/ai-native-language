@@ -19,6 +19,9 @@ pub enum Op {
     ReplaceFnBody,
 }
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum TargetKind { Expression, FunctionBody }
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Binding<'a> {
     pub authorized: bool,
@@ -30,6 +33,7 @@ pub struct Binding<'a> {
     pub expected_hash: &'a str,
     pub target_id: &'a str,
     pub op: Op,
+    pub kind: TargetKind,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,6 +63,7 @@ pub fn bind<'a>(binding: &'a Binding<'a>, revision: &str, hash: &str) -> Result<
     if binding.expected_hash != hash {
         return Err(Reject::HashMismatch);
     }
+    if !matches!((binding.op, binding.kind), (Op::ReplaceExpr, TargetKind::Expression) | (Op::ReplaceFnBody, TargetKind::FunctionBody)) { return Err(Reject::TargetMismatch); }
     Ok(Bound { binding })
 }
 
@@ -168,6 +173,7 @@ mod tests {
             expected_hash: "h1",
             target_id: "T1",
             op: Op::ReplaceExpr,
+            kind: TargetKind::Expression,
         }
     }
     fn run(s: &[u8]) -> Result<(), Reject> {
@@ -254,6 +260,13 @@ mod tests {
         );
     }
     #[test]
+    fn all_duplicate_fields_fail() {
+        for suffix in [r#", "schema_version":1"#, r#", "op":"replace_expr""#, r#", "target_id":"T1""#, r#", "replacement":"x""#] {
+            let value = msg("1").replace('}', &format!("{suffix}}}"));
+            assert_eq!(run(value.as_bytes()), Err(Reject::InvalidJson));
+        }
+    }
+    #[test]
     fn limits_duplicates_and_body() {
         let base = msg("1");
         let exact = format!("{}{}", base, " ".repeat(20_000 - base.len()));
@@ -275,6 +288,7 @@ mod tests {
         assert_eq!(run(exact_plus_one.as_bytes()), Err(Reject::InvalidJson));
         let mut b = binding();
         b.op = Op::ReplaceFnBody;
+        b.kind = TargetKind::FunctionBody;
         let body = msg("1").replace("replace_expr", "replace_fn_body").replace("\"x\"", "\"{ x }\"");
         if let Ok(bound) = bind(&b, "r1", "h1") {
             assert!(accept_model_action(&bound, "assistant", body.as_bytes()).is_ok());
