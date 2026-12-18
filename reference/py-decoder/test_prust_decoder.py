@@ -1,5 +1,5 @@
 import unittest
-from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest, _read_chunks, framed_records, validate_manifests, validate_struct_index, validate_symbols, validate_project, validate_occurrences, validate_scopes, validate_cache)
+from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest, _read_chunks, framed_records, validate_manifests, validate_struct_index, validate_symbols, validate_project, validate_occurrences, validate_scopes, validate_cache, validate_report)
 
 class ReaderTests(unittest.TestCase):
     def test_values(self):
@@ -128,6 +128,19 @@ class SemanticTests(unittest.TestCase):
             validate_scopes(bytes.fromhex("01 09 00 00 01 00 00 01 00 00 00"), entries, contexts, {})
         with self.assertRaises(FormatError):
             validate_cache(bytes.fromhex("01 01 06 00 00 00 00 02 00"), entries, [b"a"], contexts)
+
+class ReportTests(unittest.TestCase):
+    def test_l0_and_unknown_report(self):
+        entries = [{"kind":0, "level":0, "path":b"x.rs", "content":b""}]
+        validate_report(bytes.fromhex("01 03 05 00 07"), entries, [], True, set())
+        with self.assertRaises(FormatError):
+            validate_report(bytes.fromhex("00"), entries, [], True, set())
+        with self.assertRaises(FormatError):
+            validate_report(bytes.fromhex("01 03 05 00 07"), entries, [], False, set())
+        unknown = {(0,2,0,1)}
+        validate_report(bytes.fromhex("01 05 06 00 02 00 01"), [], [], False, unknown)
+        with self.assertRaises(FormatError):
+            validate_report(bytes.fromhex("00"), [], [], False, unknown)
 
 if __name__ == "__main__":
     unittest.main()

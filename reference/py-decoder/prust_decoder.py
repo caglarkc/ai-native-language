@@ -543,8 +543,18 @@ def validate_sections_7_10(sections, entries, pool, contexts):
     validate_project(sections[8], entries, pool)
     validate_manifests(sections[9], entries, pool)
     validate_symbols(sections[10], entries, pool, contexts, cst, token_counts)
-    if not (contexts[0][1] & 2) and framed_records(sections[10]):
-        raise FormatError("symbols present without semantics")
+    sema = bool(contexts[0][1] & 2)
+    if not sema and (framed_records(sections[10]) or framed_records(sections[11]) or framed_records(sections[12]) or 13 in sections):
+        raise FormatError("semantic sections present without semantics")
+    tokens = _token_spans(sections[5], pool, True)
+    tokens.update(_token_spans(sections[6], pool, False))
+    symbols = _symbols_by_context(sections[10])
+    validate_occurrences(sections[11], entries, contexts, tokens, symbols)
+    validate_scopes(sections[12], entries, contexts, symbols)
+    if 13 in sections:
+        validate_cache(sections[13], entries, pool, contexts)
+    unknown = _unknown_positions(sections[5], 2) | _unknown_positions(sections[6], 1)
+    validate_report(sections[14], entries, pool, sema, unknown)
 
 
 def _token_spans(data, pool, cst_mode):
@@ -645,3 +655,69 @@ def validate_cache(data, entries, pool, contexts):
         value = _reference(item.u(), pool, "string")
         item.finish()
         _ordered(keys, (ctx, tag, fid, span[0], span[1], value))
+
+
+def _unknown_positions(data, level):
+    r = Reader(data)
+    result = set()
+    for _ in range(bounded_count(r)):
+        fid, n = r.u(), bounded_count(r)
+        token_ordinal = 0
+        for ordinal in range(n):
+            tag = r.u() if level == 2 else 1
+            kind, arg = r.u(), r.u()
+            if kind == 334:
+                result.add((fid, level, 0 if tag == 0 else 1, ordinal if tag == 0 else token_ordinal))
+            if tag == 1: token_ordinal += 1
+    r.finish()
+    return result
+
+def validate_report(data, entries, pool, sema, unknown):
+    keys, reported_l0, reported_unknown = [], set(), set()
+    for r in framed_records(data):
+        tag = r.u()
+        if tag == 0:
+            fid, old, new, reason, offset = r.u(), r.u(), r.u(), r.u(), r.u()
+            entry = _file(fid, entries)
+            if (old, new) not in ((2,1),(2,0),(1,0)) or reason > 5 or (offset and offset-1 > len(entry["content"])):
+                raise FormatError("downgrade report")
+            key = (tag, fid, old, new, reason, offset)
+        elif tag == 1:
+            path, kind = r.bytes(), r.u()
+            if not path or b"\0" in path or any(c in (b"",b".",b"..") for c in path.split(b"/")) or kind > 2:
+                raise FormatError("special file report")
+            key = (tag, path, kind)
+        elif tag == 2:
+            reason, count = r.u(), r.u()
+            if reason > 9: raise FormatError("report reason")
+            key = (tag, reason, count)
+        elif tag == 3:
+            tool, version = r.u(), r.u()
+            _reference(tool, pool, "string"); _reference(version, pool, "string")
+            key = (tag, tool, version)
+        elif tag == 4:
+            a, b = r.u(), r.u()
+            x, y = _reference(a, entries, "file"), _reference(b, entries, "file")
+            if a >= b or x["path"].lower() != y["path"].lower():
+                raise FormatError("case collision report")
+            key = (tag, a, b)
+        elif tag == 5:
+            fid, reason = r.u(), r.u()
+            entry = _file(fid, entries)
+            if not sema or reason != 7 or entry["level"] != 0 or not entry["path"].endswith(b".rs"):
+                raise FormatError("L0 report")
+            reported_l0.add(fid)
+            key = (tag, fid, reason)
+        elif tag == 6:
+            fid, level, position_kind, ordinal = r.u(), r.u(), r.u(), r.u()
+            value = (fid, level, position_kind, ordinal)
+            if value not in unknown: raise FormatError("unknown kind report")
+            reported_unknown.add(value)
+            key = (tag,) + value
+        else:
+            raise FormatError("report tag")
+        r.finish()
+        _ordered(keys, key)
+    expected_l0 = {i for i,e in enumerate(entries) if e["kind"] == 0 and e["level"] == 0 and e["path"].endswith(b".rs")} if sema else set()
+    if reported_l0 != expected_l0 or reported_unknown != unknown:
+        raise FormatError("missing import report")
