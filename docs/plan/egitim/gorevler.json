@@ -64,14 +64,14 @@
     {
       "id": "EGT-04",
       "role": "manager",
-      "title": "Model, GPU sınırı ve kaynak kullanıcı kararı",
+      "title": "Seçilen modelin kaynak zinciri ve kaynak koşullarını doğrula",
       "deps": [
         "EGT-05"
       ],
       "status": "planned",
       "evidence": [],
       "acceptance": [
-        "Gerçek G4 ölçümü sonrası kullanıcı model ve tahsis kararını verdi, F00 ve kaynak yetkisi doğrulandı"
+        "Kullanıcının seçtiği Qwen/Qwen4-35B-A3B hedefi, checkpoint revision, kaynak zinciri, quant/yükleyici ön koşulları, F00 ve kaynak yetkisi kayıtlı"
       ]
     },
     {
