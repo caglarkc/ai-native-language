@@ -1,0 +1,58 @@
+#!/bin/bash
+# Trusted upstream assets only; no downloaded installer is executed on the host.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+python3 -c 'import os; s=os.statvfs("."); assert s.f_bavail*s.f_frsize >= 6442450944, "insufficient free disk"'
+dest="$PWD/.agent-local/egt18-assets"
+mkdir -p .agent-local
+mkdir "$dest"  # Refuse to overwrite an existing asset directory.
+mkdir -m 700 "$dest/gnupg"
+fetch() { curl -fsSL --max-time 300 --max-filesize 134217728 -o "$dest/$1" "$2"; }
+check() { test "$(shasum -a 256 "$dest/$1" | cut -d' ' -f1)" = "$2"; }
+alpine=https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64
+fetch iso "$alpine/alpine-virt-3.25.1-aarch64.iso"
+fetch iso.asc "$alpine/alpine-virt-3.25.1-aarch64.iso.asc"
+fetch root.tar.gz "$alpine/alpine-minirootfs-3.25.1-aarch64.tar.gz"
+fetch root.asc "$alpine/alpine-minirootfs-3.25.1-aarch64.tar.gz.asc"
+fetch key.asc https://alpinelinux.org/keys/ncopa.asc
+gpg --homedir "$dest/gnupg" --import "$dest/key.asc"
+gpg --homedir "$dest/gnupg" --with-colons --fingerprint | grep -q '^fpr:::::::::0482D84022F52DF1C4E7CD43293ACD0907D9495A:'
+gpg --homedir "$dest/gnupg" --verify "$dest/iso.asc" "$dest/iso"
+gpg --homedir "$dest/gnupg" --verify "$dest/root.asc" "$dest/root.tar.gz"
+check iso cf1d3e11b10a910f56c09f5c72209f895ad568cc1bf05518958c3d1675bd4ebd
+check root.tar.gz ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964
+rust=https://static.rust-lang.org/dist/2026-11-27
+for part in rustc cargo rust-std; do
+  fetch "$part.tar.xz" "$rust/$part-1.100.1-aarch64-unknown-linux-musl.tar.xz"
+done
+check rustc.tar.xz eeda24a5c2077d3e9377ee223ac93810d1fe27e5b8e6b6e3475a4158dfa709d4
+check cargo.tar.xz cbafeb3969e4a2de9ed81bcbca267f5a4a52b104410cf4fff074abcc2e471a44
+check rust-std.tar.xz af15016b12ee0e63c54c6142c4dd141a6cdbd98cba2ccecbc1e1ab22eadc7353
+fetch libgcc.apk https://dl-cdn.alpinelinux.org/alpine/v3.25/main/aarch64/libgcc-15.2.0-r9.apk
+check libgcc.apk d6f0e4e381dc6b91d80d5d9b4754737d31b91397e708a02709eb4bec4fc0c30d
+test "$(du -sk "$dest" | cut -f1)" -lt 4194304
+mkdir -p "$dest/root/usr"
+tar -xzf "$dest/root.tar.gz" -C "$dest/root"
+for part in rustc cargo rust-std; do
+  component="$part"; test "$part" != rust-std || component=rust-std-aarch64-unknown-linux-musl
+  tar -xf "$dest/$part.tar.xz" --strip-components 2 -C "$dest/root/usr" "$part-1.100.1-aarch64-unknown-linux-musl/$component"
+done
+cp "$dest/libgcc.apk" "$dest/root/libgcc.apk"
+cp scripts/egt18/trusted-smoke-init.sh "$dest/root/init"
+chmod 755 "$dest/root/init"
+tar -xf "$dest/iso" -C "$dest" boot/vmlinuz-virt
+python3 scripts/egt18/unpack-kernel.py "$dest/boot/vmlinuz-virt" "$dest/Image"
+test "$(du -sk "$dest" | cut -f1)" -lt 4194304
+(cd "$dest/root" && find . -print0 | cpio --null -o --format newc 2>/dev/null | gzip -1 > "$dest/base.gz")
+test "$(du -sk "$dest" | cut -f1)" -lt 4194304
+gpgconf --homedir "$dest/gnupg" --kill gpg-agent
+python3 - "$dest" <<'PY'
+import pathlib, shutil, sys
+p = pathlib.Path(sys.argv[1])
+shutil.rmtree(p / 'root')
+shutil.rmtree(p / 'gnupg')
+shutil.rmtree(p / 'boot')
+for name in ('iso', 'iso.asc', 'root.tar.gz', 'root.asc', 'key.asc', 'rustc.tar.xz', 'cargo.tar.xz', 'rust-std.tar.xz', 'libgcc.apk'):
+    (p / name).unlink()
+PY
+echo "Trusted base prepared: $dest/Image and $dest/base.gz"

@@ -341,9 +341,10 @@
       "deps": [
         "EGT-01"
       ],
-      "status": "blocked",
+      "status": "done",
       "evidence": [
-        "docs/evidence/EGT-18-vz-probe.md"
+        "docs/evidence/EGT-18-vz-probe.md",
+        "docs/evidence/EGT-18-trusted-cargo-smoke.md"
       ],
       "outputs": [
         "Yetkili verifier hedefi, köprü ve setup/self-smoke kaydı"
