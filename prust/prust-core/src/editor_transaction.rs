@@ -49,18 +49,19 @@ pub trait AtomicStore {
         candidate: &str,
     ) -> Result<Self::Revision, Reject>;
 }
-/// The caller invokes this only after baseline/check/test succeeded. No verifier is implemented here.
-pub fn publish_checked<S: AtomicStore, G: SlotGate>(
+/// This boundary is a placeholder for a separately isolated verifier, not a verifier implementation.
+pub trait CandidateChecks {
+    fn check_and_test(&self, candidate: &str) -> Result<(), Reject>;
+}
+/// Construct a private candidate; only verified candidates reach the atomic store.
+pub fn publish_checked<S: AtomicStore, G: SlotGate, C: CandidateChecks>(
     snapshot: &Snapshot<'_>,
     run: &str,
     replacement: &str,
-    checks_passed: bool,
+    checks: &C,
     gate: &G,
     store: &mut S,
 ) -> Result<S::Revision, Reject> {
-    if !checks_passed {
-        return Err(Reject::CheckFailed);
-    }
     let Some(prefix) = snapshot.source.get(..snapshot.start) else {
         return Err(Reject::InvalidRange);
     };
@@ -73,12 +74,23 @@ pub fn publish_checked<S: AtomicStore, G: SlotGate>(
     }
     let formatted = gate.validate_and_format(snapshot, replacement)?;
     let candidate = [prefix, formatted.as_str(), suffix].concat();
+    checks.check_and_test(&candidate)?;
     store.compare_and_publish(run, snapshot.revision, snapshot.target_hash, &candidate)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct Checks(bool);
+    impl CandidateChecks for Checks {
+        fn check_and_test(&self, _: &str) -> Result<(), Reject> {
+            if self.0 {
+                Ok(())
+            } else {
+                Err(Reject::CheckFailed)
+            }
+        }
+    }
     struct Gate;
     impl SlotGate for Gate {
         fn validate_and_format(
@@ -141,16 +153,16 @@ mod tests {
             run: None,
         };
         assert_eq!(
-            publish_checked(&snapshot, "run1", "new", true, &Gate, &mut store),
+            publish_checked(&snapshot, "run1", "new", &Checks(true), &Gate, &mut store),
             Ok("r2")
         );
         assert_eq!(store.published.as_deref(), Some("// ü\r\nlet x = new;\r\n"));
         assert_eq!(
-            publish_checked(&snapshot, "run1", "x", true, &Gate, &mut store),
+            publish_checked(&snapshot, "run1", "x", &Checks(true), &Gate, &mut store),
             Err(Reject::AlreadyCommitted)
         );
         assert_eq!(
-            publish_checked(&snapshot, "run2", "x", true, &Gate, &mut store),
+            publish_checked(&snapshot, "run2", "x", &Checks(true), &Gate, &mut store),
             Err(Reject::CasConflict)
         );
         assert_eq!(store.published.as_deref(), Some("// ü\r\nlet x = new;\r\n"));
@@ -172,7 +184,7 @@ mod tests {
             run: None,
         };
         assert_eq!(
-            publish_checked(&snapshot, "r", "x", true, &Gate, &mut store),
+            publish_checked(&snapshot, "r", "x", &Checks(true), &Gate, &mut store),
             Err(Reject::InvalidRange)
         );
         let valid = Snapshot {
@@ -181,11 +193,11 @@ mod tests {
             ..snapshot
         };
         assert_eq!(
-            publish_checked(&valid, "r", "reject", true, &Gate, &mut store),
+            publish_checked(&valid, "r", "reject", &Checks(true), &Gate, &mut store),
             Err(Reject::SlotChanged)
         );
         assert_eq!(
-            publish_checked(&valid, "r", "x", false, &Gate, &mut store),
+            publish_checked(&valid, "r", "x", &Checks(false), &Gate, &mut store),
             Err(Reject::CheckFailed)
         );
         assert!(store.published.is_none());
