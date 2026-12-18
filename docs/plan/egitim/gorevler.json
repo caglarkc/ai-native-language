@@ -93,7 +93,8 @@
       "title": "Yükleme, bellek ve modül smoke",
       "deps": [
         "EGT-04",
-        "EGT-05"
+        "EGT-05",
+        "EGT-15"
       ],
       "status": "planned",
       "evidence": [],
@@ -106,7 +107,8 @@
       "role": "manager",
       "title": "Checkpoint kesinti ve resume doğrulaması",
       "deps": [
-        "EGT-06"
+        "EGT-06",
+        "EGT-15"
       ],
       "status": "planned",
       "evidence": [],
@@ -122,7 +124,8 @@
         "EGT-00",
         "EGT-02",
         "EGT-03",
-        "EGT-06"
+        "EGT-06",
+        "EGT-16"
       ],
       "status": "planned",
       "evidence": [],
@@ -135,9 +138,12 @@
       "role": "manager",
       "title": "Sınırlı SFT pilotu",
       "deps": [
+        "EGT-00",
         "EGT-01",
         "EGT-06",
-        "EGT-07"
+        "EGT-07",
+        "EGT-16",
+        "EGT-17"
       ],
       "status": "planned",
       "evidence": [],
@@ -156,7 +162,7 @@
       "status": "planned",
       "evidence": [],
       "acceptance": [
-        "Gerçek dönüştürücü spec ve git SHA, değişmez aksiyon/roundtrip arayüzü, fixture, bağımsız kâhin ve rapor sözleşmesi doğrulandı"
+        "Gerçek dönüştürücü spec/git SHA ve roundtrip ile ayrı downstream deterministik aksiyon yürütücüsü, adapter/şema, fixture, bağımsız kâhin ve rapor sözleşmeleri pinlenip doğrulandı"
       ]
     },
     {
@@ -179,8 +185,12 @@
       "role": "manager",
       "title": "GRPO fizibilite ve ayrı kapı",
       "deps": [
+        "EGT-00",
+        "EGT-01",
+        "EGT-07",
         "EGT-09",
-        "EGT-07"
+        "EGT-16",
+        "EGT-17"
       ],
       "status": "planned",
       "evidence": [],
@@ -205,15 +215,87 @@
     {
       "id": "EGT-14",
       "role": "reviewer",
-      "title": "Bağımsız tekrar ve sonraki aşama kararı",
+      "title": "SFT ara kararı ve GRPO engel kaydı",
       "deps": [
         "EGT-11"
       ],
       "status": "planned",
       "evidence": [],
       "acceptance": [
-        "Sabit SHA üzerinde bağımsız tekrar, SFT sonucu ve GRPO sonucu veya gerekçeli uygulanamazlık ile açık başarısızlıklar raporlandı"
+        "SFT sonucu bağımsız incelendi. GRPO henüz denenmemişse açık, engelliyse kanıtlı blocked olarak raporlandı. Başarısız GRPO done sayılmadı"
+      ],
+      "outputs": [
+        "SFT ara kararı, GRPO durumu ve kanıtlı engeller"
       ]
+    },
+    {
+      "id": "EGT-15",
+      "role": "implementer",
+      "title": "Sabit Colab ortamı ve güvenli checkpoint/restore araçları",
+      "deps": [
+        "EGT-00"
+      ],
+      "outputs": [
+        "Sürümleri pinlenmiş notebook/ortam ve hash manifesti",
+        "Atomik staging, doğrulama, commit marker ve tam durum restore araçları"
+      ],
+      "acceptance": [
+        "CPU sahte checkpoint ile kesinti, eksik marker, hash bozulması ve restore negatif testleri bağımsız incelendi"
+      ],
+      "status": "planned",
+      "evidence": []
+    },
+    {
+      "id": "EGT-16",
+      "role": "implementer",
+      "title": "Veri dönüşümü, aksiyon şeması ve değerlendirme harness",
+      "deps": [
+        "EGT-02",
+        "EGT-03"
+      ],
+      "outputs": [
+        "Lisans/provenance ve split bağlı veri dönüşümü",
+        "Sürümlü mock aksiyon şeması ve görev/test sonuç harness"
+      ],
+      "acceptance": [
+        "Sızıntı, bozuk aksiyon, görev ayrımı ve sonuç paydaları için bağımsız negatif testler geçti"
+      ],
+      "status": "planned",
+      "evidence": []
+    },
+    {
+      "id": "EGT-17",
+      "role": "implementer",
+      "title": "SFT/GRPO eğitici ve yalıtılmış ödül bağlantıları",
+      "deps": [
+        "EGT-00",
+        "EGT-03"
+      ],
+      "outputs": [
+        "Sabit eğitim yapılandırması, tek learner rollout ve adapter bağlantıları",
+        "Ağsız izole ödül arayüzü ve trial başına Cargo sınırları"
+      ],
+      "acceptance": [
+        "Bağımsız sahte pozitif/negatif, reward kaçışı ve çevrimdışı izolasyon testleri geçti"
+      ],
+      "status": "planned",
+      "evidence": []
+    },
+    {
+      "id": "EGT-18",
+      "role": "reviewer",
+      "title": "GRPO gerçekleşirse nihai karşılaştırma incelemesi",
+      "deps": [
+        "EGT-13"
+      ],
+      "outputs": [
+        "Bağımsız tekrar ve eşleştirilmiş SFT/GRPO raporu"
+      ],
+      "acceptance": [
+        "Sabit SHA, sonuçlar ve tüm başarısız denemeler bağımsız incelendi"
+      ],
+      "status": "planned",
+      "evidence": []
     }
   ]
 }
