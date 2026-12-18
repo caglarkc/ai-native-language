@@ -11,6 +11,7 @@ pub trait Tokenizer {
 }
 pub trait ConstraintEngine {
     type Mask;
+    fn revision(&self) -> &str;
     fn mask(&self, target: &str, op: Op) -> Self::Mask;
 }
 #[derive(Serialize)]
@@ -178,6 +179,9 @@ mod tests {
     struct Mask;
     impl ConstraintEngine for Mask {
         type Mask = (String, Op);
+        fn revision(&self) -> &str {
+            "mask-v1"
+        }
         fn mask(&self, target: &str, op: Op) -> Self::Mask {
             (target.into(), op)
         }
@@ -225,7 +229,11 @@ mod tests {
         assert_eq!(a.serialized, c.serialized);
         assert_eq!(a.digest, c.digest);
         assert!(a.serialized.contains("\\\"evil\\\""));
-        assert_eq!(prepared.mask(&Mask), ("T".into(), Op::ReplaceExpr));
+        assert_eq!(Mask.revision(), "mask-v1");
+        let mask = prepared.mask(&Mask);
+        assert_eq!(mask, ("T".into(), Op::ReplaceExpr));
+        assert_ne!(mask, ("other".into(), Op::ReplaceExpr));
+        assert_ne!(mask, ("T".into(), Op::ReplaceFnBody));
         assert_eq!(scope.0, 1);
     }
     #[test]
