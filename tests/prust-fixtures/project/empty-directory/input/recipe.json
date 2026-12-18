@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "path_hex": "656d707479",
+      "kind": "directory",
+      "mode": "0755"
+    }
+  ],
+  "materialization": "isolated test root; no symlink traversal"
+}

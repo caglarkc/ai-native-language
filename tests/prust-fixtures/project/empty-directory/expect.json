@@ -1,0 +1,16 @@
+{
+  "source": "hand-authored from P-Rust v0.2 §4–5",
+  "entries": [
+    {
+      "path_hex": "656d707479",
+      "kind": "directory",
+      "mode": "0755"
+    }
+  ],
+  "level": "L0 for normal non-Rust files; not applicable to directories and links",
+  "opacity": "not applicable",
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "note": "Boş dizin korunur."
+}

@@ -1,0 +1,21 @@
+{
+  "source": "hand-authored from P-Rust v0.2 §4–5",
+  "entries": [
+    {
+      "path_hex": "646972",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6c696e6b",
+      "kind": "symlink",
+      "target_hex": "646972"
+    }
+  ],
+  "level": "L0 for normal non-Rust files; not applicable to directories and links",
+  "opacity": "not applicable",
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "note": "Dizin bağı takip edilmez."
+}
