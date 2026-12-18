@@ -10,6 +10,7 @@ pub enum Reject { Unauthorized, StaleRevision, HashMismatch, InvalidJson, Target
 #[serde(rename_all = "snake_case")]
 pub enum Op { ReplaceExpr, ReplaceFnBody }
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct Binding<'a> {
     pub authorized: bool,
     pub run_id: &'a str,
@@ -22,6 +23,7 @@ pub struct Binding<'a> {
     pub op: Op,
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct Bound<'a> { binding: &'a Binding<'a> }
 
 pub fn bind<'a>(binding: &'a Binding<'a>, revision: &str, hash: &str) -> Result<Bound<'a>, Reject> {
@@ -33,7 +35,12 @@ pub fn bind<'a>(binding: &'a Binding<'a>, revision: &str, hash: &str) -> Result<
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Action { pub op: Op, pub target_id: String, pub replacement: String }
+pub struct Action<'a> {
+    bound: &'a Bound<'a>, pub op: Op, pub target_id: String, pub replacement: String }
+
+impl<'a> Action<'a> {
+    pub fn binding(&self) -> &Binding<'a> { self.bound.binding }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,7 +67,7 @@ fn is_one(raw: &str) -> bool {
         .is_some_and(|(f, t)| exponent == f - t)
 }
 
-pub fn accept_model_action(bound: &Bound<'_>, role: &str, message: &[u8]) -> Result<Action, Reject> {
+pub fn accept_model_action(bound: &Bound<'_>, role: &str, message: &[u8]) -> Result<Action<'a>, Reject> {
     if role != "assistant" { return Err(Reject::Unauthorized); }
     if message.len() > 20_000 { return Err(Reject::InvalidJson); }
     let text = std::str::from_utf8(message).map_err(|_| Reject::InvalidJson)?;
@@ -85,9 +92,9 @@ pub fn accept_model_action(bound: &Bound<'_>, role: &str, message: &[u8]) -> Res
 mod tests {
     use super::*;
     fn binding() -> Binding<'static> { Binding { authorized: true, revision: "r1", expected_hash: "h1", target_id: "T1", op: Op::ReplaceExpr } }
-    fn run(s: &[u8]) -> Result<Action, Reject> {
+    fn run(s: &[u8]) -> Result<(), Reject> {
         let b = binding();
-        match bind(&b, "r1", "h1") { Ok(bound) => accept_model_action(&bound, "assistant", s), Err(e) => Err(e) }
+        match bind(&b, "r1", "h1") { Ok(bound) => accept_model_action(&bound, "assistant", s).map(|_| ()), Err(e) => Err(e) }
     }
     fn msg(version: &str) -> String { format!(r#"{{"schema_version":{version},"op":"replace_expr","target_id":"T1","replacement":"x"}}"#) }
     #[test]
@@ -110,10 +117,30 @@ mod tests {
         b.authorized = false;
         assert!(matches!(bind(&b, "old", "wrong"), Err(Reject::Unauthorized)));
         b.authorized = true;
-        if let Ok(bound) = bind(&b, "r1", "h1") { assert_eq!(accept_model_action(&bound, "user", b"bad"), Err(Reject::Unauthorized)); } else { panic!("bind failed"); }
+        if let Ok(bound) = bind(&b, "r1", "h1") { assert_eq!(accept_model_action(&bound, "user", b"bad").map(|_| ()), Err(Reject::Unauthorized)); } else { panic!("bind failed"); }
         assert_eq!(run(msg("1").replace("T1", "T2").as_bytes()), Err(Reject::TargetMismatch));
         assert_eq!(run(msg("1").replace("replace_expr", "replace_fn_body").as_bytes()), Err(Reject::TargetMismatch));
         assert_eq!(run(msg("1").replace("T1", "../bad").as_bytes()), Err(Reject::InvalidJson));
         assert_eq!(run(msg("1").replace("replace_expr", "bad").as_bytes()), Err(Reject::InvalidJson));
     }
+    #[test]
+    fn limits_duplicates_and_body() {
+        let base = msg("1");
+        let exact = format!("{}{}", base, " ".repeat(20_000 - base.len()));
+        assert!(run(exact.as_bytes()).is_ok());
+        assert_eq!(run(format!("{exact} ").as_bytes()), Err(Reject::InvalidJson));
+        for (n, ok) in [(8192, true), (8193, false)] {
+            let value = msg("1").replace("\"x\"", &format!("\"{}\"", "é".repeat(n)));
+            assert_eq!(run(value.as_bytes()).is_ok(), ok);
+        }
+        assert_eq!(run(br#"{"schema_version":1,"op":"replace_expr","target_id":"T1","replacement":"x","replace\u006dent":"y"}"#), Err(Reject::InvalidJson));
+        assert_eq!(run(br#"{"schema_version":1,"op":"replace_expr","target_id":"T1"}"#), Err(Reject::InvalidJson));
+        let mut b = binding();
+        b.op = Op::ReplaceFnBody;
+        let body = msg("1").replace("replace_expr", "replace_fn_body");
+        if let Ok(bound) = bind(&b, "r1", "h1") {
+            assert!(accept_model_action(&bound, "assistant", body.as_bytes()).is_ok());
+        } else { panic!("bind failed"); }
+    }
+
 }
