@@ -23,6 +23,6 @@ do not authenticate it. Caller must verify environment, all gate evidence,
 disk and hardware. Full optimizer/sampler checkpoint bridge and fresh-process
 restore parity require EGT-07 real GPU tests.
 
-Tokenizer load uses fix_mistral_regex=True in both branches. The published
+Tokenizer load uses fix_mistral_regex=False in both branches. The published
 tokenizer includes <pad> at 10 but leaves pad_token unset; configure_tokenizer
-verifies the existing vocabulary before assigning it. No token is added.
+verifies the existing vocabulary before assigning it. No token is added. False preserves the serialized regex; native Tekken parity is unproven.
