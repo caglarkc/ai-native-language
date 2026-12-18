@@ -67,7 +67,7 @@ fn is_one(raw: &str) -> bool {
         .is_some_and(|(f, t)| exponent == f - t)
 }
 
-pub fn accept_model_action(bound: &Bound<'_>, role: &str, message: &[u8]) -> Result<Action<'a>, Reject> {
+pub fn accept_model_action<'a>(bound: &'a Bound<'a>, role: &str, message: &[u8]) -> Result<Action<'a>, Reject> {
     if role != "assistant" { return Err(Reject::Unauthorized); }
     if message.len() > 20_000 { return Err(Reject::InvalidJson); }
     let text = std::str::from_utf8(message).map_err(|_| Reject::InvalidJson)?;
@@ -85,13 +85,13 @@ pub fn accept_model_action(bound: &Bound<'_>, role: &str, message: &[u8]) -> Res
     if wire.op != bound.binding.op || wire.target_id != bound.binding.target_id {
         return Err(Reject::TargetMismatch);
     }
-    Ok(Action { op: wire.op, target_id: wire.target_id, replacement: wire.replacement })
+    Ok(Action { bound, op: wire.op, target_id: wire.target_id, replacement: wire.replacement })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn binding() -> Binding<'static> { Binding { authorized: true, revision: "r1", expected_hash: "h1", target_id: "T1", op: Op::ReplaceExpr } }
+    fn binding() -> Binding<'static> { Binding { authorized: true, run_id: "run", file_id: "file", item_path: "item", node_path: "node", revision: "r1", expected_hash: "h1", target_id: "T1", op: Op::ReplaceExpr } }
     fn run(s: &[u8]) -> Result<(), Reject> {
         let b = binding();
         match bind(&b, "r1", "h1") { Ok(bound) => accept_model_action(&bound, "assistant", s).map(|_| ()), Err(e) => Err(e) }
