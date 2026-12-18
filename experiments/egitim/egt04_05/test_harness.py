@@ -11,18 +11,16 @@ class FakeTokenizer:
         return ids
 
 def fixture():
-    return {"id":"one", "before":"\u00e9", "after":"abc", "instruction":"edit",
-            "split":"train", "family":"f", "lineage":"project-original-v2/f",
-            "rights":"project-demo-colab-v1"}
+    return dict(next(row for row in h._approved_rows().values() if row["split"] == "train"))
 
 class TestHarness(unittest.TestCase):
     def test_utf8_offsets_and_metadata(self):
         row = fixture()
         example = h.training_example(row, "rev")
         action = json.loads(example["completion"])
-        self.assertEqual(action["operations"][0]["end"], 2)
+        self.assertEqual(action["operations"][0]["end"], len(row["before"].encode("utf-8")))
         self.assertIn(action["base_sha256"], example["prompt"])
-        self.assertEqual(example["metadata"]["family"], "f")
+        self.assertEqual(example["metadata"]["family"], row["family"])
         raw = row["before"].encode()
         op = action["operations"][0]
         self.assertEqual((raw[:op["start"]] + op["replacement"].encode() + raw[op["end"]:]).decode(), row["after"])
@@ -31,8 +29,14 @@ class TestHarness(unittest.TestCase):
     def test_eval_ref_and_dev_training_rejected(self):
         row = fixture()
         with self.assertRaises(ValueError): h.eval_prompt(row, "rev")
-        row["split"] = "dev"
+        dev = dict(next(r for r in h._approved_rows().values() if r["split"] == "dev"))
+        with self.assertRaises(ValueError): h.training_example(dev, "rev")
+        self.assertEqual(h.dev_example(dev, "rev")["metadata"]["split"], "dev")
+        row["before"] += "x"
         with self.assertRaises(ValueError): h.training_example(row, "rev")
+        unicode_prompt = h.eval_prompt({"id":"unicode", "before":"\\u00e9", "instruction":"edit"}, "rev")
+        self.assertTrue(unicode_prompt)
+        self.assertEqual(h._training_target("u", "rev", "\\u00e9", "x")["operations"][0]["end"], 2)
 
     def test_mask_and_padding(self):
         tok = FakeTokenizer()

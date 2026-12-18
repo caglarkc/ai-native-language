@@ -3,7 +3,7 @@
 Issue #85. CPU preparation only. EGT-02/18 independent verifier and sealed
 panel acceptance are open. No generated code is executed by these modules.
 
-training_example accepts complete EGT-01 train rows and stores immutable fixture
+training_example and dev_example accept exact EGT-01 manifest-matching rows of their respective split and stores immutable fixture
 ID, split, family, lineage, source hash and revision as metadata separate from
 model input. eval_prompt accepts only id, instruction and before: unknown fields
 including expected output, test or oracle are rejected. The verifier contract
@@ -17,7 +17,7 @@ collate masks prompt/padding. Both branches require identical prompt/decode.
 Bridge action validation, byte atomicity, final observed behavior comparison and
 custodian controls remain EGT-02/18 work.
 
-sft.build_trainer builds the planned BF16 LoRA trainer, without calling train or
+sft.build_trainer builds the planned BF16 LoRA trainer, with optional loss-only dev monitoring and no best-checkpoint selection, without calling train or
 managing checkpoints. Gate hashes acknowledge previously verified evidence but
 do not authenticate it. Caller must verify environment, all gate evidence,
 disk and hardware. Full optimizer/sampler checkpoint bridge and fresh-process

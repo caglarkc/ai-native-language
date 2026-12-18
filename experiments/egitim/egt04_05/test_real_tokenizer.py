@@ -13,10 +13,11 @@ class RealTokenizerTest(unittest.TestCase):
         tok = h.load_tokenizer(os.environ["EGT04_TOKENIZER_DIR"])
         with self.assertRaises(ValueError):
             h.encode(tok, "task", "")
-        rows = [row for row in fixtures.records() if row["split"] == "train"]
+        rows = list(fixtures.records())
         accepted, rejected = 0, []
         for row in rows:
-            example = h.training_example(row, "fixture-v1")
+            example = (h.training_example(row, "fixture-v1") if row["split"] == "train"
+                       else h.dev_example(row, "fixture-v1"))
             action = json.loads(example["completion"])
             op = action["operations"][0]
             before = row["before"].encode("utf-8")
@@ -31,9 +32,9 @@ class RealTokenizerTest(unittest.TestCase):
                 self.assertEqual(result["labels"][-1], tok.eos_token_id)
                 self.assertEqual(result["metadata"], example["metadata"])
                 accepted += 1
-        print("EGT01 train rows:", len(rows), "encoded turns:", accepted, "rejected:", rejected)
-        self.assertEqual(len(rows), 128)
+        print("EGT01 train and dev rows:", len(rows), "encoded turns:", accepted, "rejected:", rejected)
+        self.assertEqual(len(rows), 144)
         self.assertEqual(rejected, [])
-        self.assertEqual(accepted, 256)
+        self.assertEqual(accepted, 288)
 
 if __name__ == "__main__": unittest.main()

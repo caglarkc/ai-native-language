@@ -1,6 +1,9 @@
 """Deterministic version-one editing protocol and completion-only encoding."""
 import hashlib
 import json
+import functools
+import importlib.util
+from pathlib import Path
 
 MAX_CONTEXT = 2048
 GENERATION_BUDGET = 384
@@ -26,21 +29,45 @@ def eval_prompt(fixture, revision):
                        "base_sha256": base, "instruction": fixture["instruction"],
                        "path": "src/lib.rs", "source": fixture["before"]}))
 
-def training_example(row, revision):
+@functools.lru_cache(maxsize=1)
+def _approved_rows():
+    path = Path(__file__).resolve().parent.parent / "fixtures.py"
+    spec = importlib.util.spec_from_file_location("egt01_original_fixtures", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rows = list(module.records())
+    if module.validate(rows) != "40f83c2f9dfb647e0cb3da2e2702bd4abfaf52108af18b36e6793e7a69abdc42":
+        raise ValueError("EGT-01 manifest mismatch")
+    return {r["id"]: r for r in rows}
+
+def _training_target(fixture_id, revision, before, after):
+    raw = before.encode("utf-8")
+    return {"schema_version": 1, "fixture_id": fixture_id, "revision": revision,
+            "base_sha256": hashlib.sha256(raw).hexdigest(),
+            "operations": [{"path": "src/lib.rs", "start": 0,
+                            "end": len(raw), "replacement": after}]}
+
+def data_example(row, revision, split):
     required = {"id", "before", "after", "instruction", "split", "family", "lineage", "rights"}
-    if not isinstance(row, dict) or set(row) != required or row["split"] != "train":
-        raise ValueError("only complete train fixture accepted")
+    if split not in ("train", "dev") or not isinstance(row, dict) or set(row) != required or row["split"] != split:
+        raise ValueError("split or fixture schema")
+    if _approved_rows().get(row["id"]) != row:
+        raise ValueError("fixture does not match EGT-01 manifest")
     if any(not isinstance(row[k], str) or not row[k] for k in required):
         raise ValueError("invalid training fixture")
     prompt = eval_prompt({k: row[k] for k in ("id", "before", "instruction")}, revision)
     source = row["before"].encode("utf-8")
     digest = hashlib.sha256(source).hexdigest()
-    action = {"schema_version": 1, "fixture_id": row["id"], "revision": revision,
-              "base_sha256": digest, "operations": [{"path": "src/lib.rs", "start": 0,
-              "end": len(source), "replacement": row["after"]}]}
+    action = _training_target(row["id"], revision, row["before"], row["after"])
     metadata = {"fixture_id": row["id"], "revision": revision, "source_sha256": digest,
                 "family": row["family"], "lineage": row["lineage"], "split": row["split"]}
     return {"prompt": prompt, "completion": canonical(action), "metadata": metadata}
+
+def training_example(row, revision):
+    return data_example(row, revision, "train")
+
+def dev_example(row, revision):
+    return data_example(row, revision, "dev")
 
 def repair_prompt(prompt, status):
     if status != "cargo_check_failed":

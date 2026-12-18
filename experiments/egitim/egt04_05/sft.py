@@ -15,7 +15,7 @@ def validate_gate_fingerprints(gates):
     if any(not isinstance(v, str) or not HASH.fullmatch(v) for v in gates.values()):
         raise ValueError("invalid evidence fingerprint")
 
-def build_trainer(model_directory, tokenizer, encoded_rows, output_dir, gates):
+def build_trainer(model_directory, tokenizer, encoded_rows, output_dir, gates, encoded_dev_rows=None):
     validate_gate_fingerprints(gates)
     if not encoded_rows or len(encoded_rows) > 512:
         raise ValueError("invalid dataset size")
@@ -29,7 +29,9 @@ def build_trainer(model_directory, tokenizer, encoded_rows, output_dir, gates):
 
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(including_emulation=False):
         raise ValueError("native GPU BF16 required")
-    for row in encoded_rows:
+    if encoded_dev_rows is not None and (not encoded_dev_rows or len(encoded_dev_rows) > 64):
+        raise ValueError("invalid dev size")
+    for row in list(encoded_rows) + list(encoded_dev_rows or []):
         ids, mask, labels = row["input_ids"], row["attention_mask"], row["labels"]
         if not ids or len(ids) > 2048 or len(mask) != len(ids) or len(labels) != len(ids):
             raise ValueError("invalid encoded row")
@@ -66,11 +68,14 @@ def build_trainer(model_directory, tokenizer, encoded_rows, output_dir, gates):
         dataset_kwargs={"skip_prepare_dataset":True}, remove_unused_columns=False,
         save_strategy="steps", save_steps=16, save_only_model=False,
         ignore_data_skip=False, dataloader_drop_last=False, report_to="none",
-        push_to_hub=False, load_best_model_at_end=False)
+        push_to_hub=False, load_best_model_at_end=False,
+        eval_strategy="epoch" if encoded_dev_rows else "no", prediction_loss_only=True)
     lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05,
                       target_modules=targets, bias="none", task_type=TaskType.CAUSAL_LM)
     trainer = SFTTrainer(model=model, args=cfg, peft_config=lora,
-        train_dataset=Dataset.from_list(encoded_rows), processing_class=tokenizer,
+        train_dataset=Dataset.from_list(encoded_rows),
+        eval_dataset=Dataset.from_list(encoded_dev_rows) if encoded_dev_rows else None,
+        processing_class=tokenizer,
         data_collator=lambda rows: collate(rows, torch.tensor))
     for name, p in trainer.model.named_parameters():
         if p.requires_grad and "lora_" not in name:
