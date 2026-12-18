@@ -13,6 +13,8 @@ Bu depo için kullanıcı talebi, planın bir yönetici AI tarafından alt ajanl
 - Hiçbir kapıyı test/inceleme kanıtı olmadan kapatma. İlk durum bütün ürün görevleri için planned, kapılar için not_run'dır.
 - Yönetici üretim kodunu kendisi yazmaz; implementasyon, araştırma, test ve Git değişikliklerini atanmış alt ajanlara yaptırır.
 
+Eğitim kolunun istenen yöneticisi GPT-6.2 Sol'dur ve yalnız kullanıcı tarafından yetkilendirilmiş Colab eğitim ve model testlerini doğrudan yürütür. Kodlama uygulaması alt ajanlara verilir. [Eğitim planı](docs/plan/egitim/PLAN.md) ve [yürütücü promptu](prompts/egitim/YURUTUCU_BASLANGIC.md) bu kola özgüdür. F00 ve diğer Git/güvenilirlik kuralları geçerlidir.
+
 ## Model politikası
 
 - Tüm alt ajanlar gpt-6.1-terra, reasoning high kullanır; Fast destekleniyorsa etkinleştirilir.

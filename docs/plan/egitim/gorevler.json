@@ -1,0 +1,368 @@
+{
+  "schema_version": "1.0",
+  "plan": "docs/plan/egitim/PLAN.md",
+  "roles": [
+    "manager",
+    "implementer",
+    "tester",
+    "data",
+    "protocol",
+    "reviewer"
+  ],
+  "status_values": [
+    "planned",
+    "in_progress",
+    "in_review",
+    "blocked",
+    "done"
+  ],
+  "tasks": [
+    {
+      "id": "EGT-00",
+      "role": "protocol",
+      "title": "Ön kayıt ve tek tarif",
+      "deps": [],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Tarif, 40 görev hedefi, eşik, süre ve karşılaştırma ön kaydı"
+      ],
+      "acceptance": [
+        "Tarif, 40 görev hedefi, eşik, süre ve karşılaştırma ön kaydı"
+      ]
+    },
+    {
+      "id": "EGT-01",
+      "role": "data",
+      "title": "Hak, veri splitleri ve leakage",
+      "deps": [],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Kaynak ve split manifesti, hak ve near-duplicate denetimi"
+      ],
+      "acceptance": [
+        "Kaynak ve split manifesti, hak ve near-duplicate denetimi"
+      ]
+    },
+    {
+      "id": "EGT-02",
+      "role": "tester",
+      "title": "Bağımsız fixture ve sandbox testleri",
+      "deps": [
+        "EGT-01",
+        "EGT-18"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Aksiyon hash/revision/atomiklik, dokunulmayan bayt, cargo ve yalıtım negatif testleri"
+      ],
+      "acceptance": [
+        "Split sonrası bağımsız mühürlü fixture ve kâhinler, gerçek verifier hedefinde negatif yalıtım ve köprü testleri kanıtlandı"
+      ]
+    },
+    {
+      "id": "EGT-03",
+      "role": "implementer",
+      "title": "Sabit ortam ve checkpoint araçları",
+      "deps": [
+        "EGT-00"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Pinli ortam ve allowlist, atomik checkpoint, sahte kesinti ve restore testleri"
+      ],
+      "acceptance": [
+        "Pinli ortam ve allowlist, atomik checkpoint, sahte kesinti ve restore testleri"
+      ]
+    },
+    {
+      "id": "EGT-04",
+      "role": "implementer",
+      "title": "Veri, aksiyon ve değerlendirme harness",
+      "deps": [
+        "EGT-00",
+        "EGT-01",
+        "EGT-02"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Completion mask ve eksik truncation red testleri, sabit payda ve bağımsız fixture"
+      ],
+      "acceptance": [
+        "Pinli Nemo template ve completion mask, tek BOS, pad/EOS loss, taşma ve truncation negatif testleri, mühürlü veriye erişimsiz harness doğrulandı"
+      ]
+    },
+    {
+      "id": "EGT-05",
+      "role": "implementer",
+      "title": "BF16 LoRA SFT ve doğrulama entegrasyonu",
+      "deps": [
+        "EGT-00",
+        "EGT-02"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Tek tarif ve sentetik gradyan/optimizer testleri, gizli test ve sandbox ayrımı"
+      ],
+      "acceptance": [
+        "Tek tarif ve sentetik gradyan/optimizer testleri, gizli test ve sandbox ayrımı"
+      ]
+    },
+    {
+      "id": "EGT-06",
+      "role": "manager",
+      "title": "Donanım ve yetki kontrolü",
+      "deps": [],
+      "status": "in_progress",
+      "evidence": [
+        "docs/operations/2026-12-18-colab-donanim-gozlemi.md"
+      ],
+      "outputs": [
+        "A100 veya G4 gerçek profili, ortam ve F00 koşulları kaydedildi"
+      ],
+      "acceptance": [
+        "A100 veya G4 gerçek profilinde boş/toplam bellek, native BF16, donanım ve yetki ölçülüp ilk kapasite olasılığı kaydedildi. Modelin gerçek fit kanıtı EGT-07 ve uzun koşu uygunluğu EGT-17 kapsamındadır"
+      ]
+    },
+    {
+      "id": "EGT-07",
+      "role": "manager",
+      "title": "Kısa preflight ve resume",
+      "deps": [
+        "EGT-03",
+        "EGT-04",
+        "EGT-05",
+        "EGT-06",
+        "EGT-18"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Kısa profilde sonlu gradyan, gerçek update, tam restore ve parite doğrulandı"
+      ],
+      "acceptance": [
+        "Yalnız ayrık atılacak sentetik örneklerle gradyan, gerçek update, template mask ve tam restore kanıtlandı. Bu adapter ve optimizer eğitime taşınmadı"
+      ]
+    },
+    {
+      "id": "EGT-08",
+      "role": "manager",
+      "title": "Tek Mistral SFT koşusu",
+      "deps": [
+        "EGT-01",
+        "EGT-04",
+        "EGT-05",
+        "EGT-07",
+        "EGT-17",
+        "EGT-18"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Tek run, kaynak sınırı, split, token ve checkpoint kanıtlandı"
+      ],
+      "acceptance": [
+        "Tek run, kaynak sınırı, split, token ve checkpoint kanıtlandı"
+      ]
+    },
+    {
+      "id": "EGT-09",
+      "role": "manager",
+      "title": "Eşleştirilmiş Rust demo değerlendirmesi",
+      "deps": [
+        "EGT-02",
+        "EGT-04",
+        "EGT-08",
+        "EGT-18"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Aynı model adapter kapalı/açık mühürlü görevlerde tüm hata ve paydalar raporlandı"
+      ],
+      "acceptance": [
+        "Aynı model adapter kapalı/açık mühürlü görevlerde tüm hata ve paydalar raporlandı"
+      ]
+    },
+    {
+      "id": "EGT-10",
+      "role": "reviewer",
+      "title": "Bağımsız demo incelemesi",
+      "deps": [
+        "EGT-09"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Sabit SHA ve sonuçlar tekrarlandı, eşik ve sınırlamalarla ara karar kaydedildi"
+      ],
+      "acceptance": [
+        "Sabit SHA ve 40 eşlenik sonuç bağımsız incelendi. outcome pass, fail veya inconclusive olarak kanıtla raporlandı"
+      ],
+      "outcome": "pending"
+    },
+    {
+      "id": "EGT-11",
+      "role": "reviewer",
+      "title": "Gerçek dönüştürücü ve editör arayüz kapısı",
+      "deps": [
+        "EGT-02"
+      ],
+      "status": "blocked",
+      "evidence": [],
+      "outputs": [
+        "D14 ve downstream deterministik yürütücü, git/spec SHA, fixture ve entegrasyon doğrulandı"
+      ],
+      "acceptance": [
+        "D14 ve downstream deterministik yürütücü, git/spec SHA, fixture ve entegrasyon doğrulandı"
+      ],
+      "blocker": "Harici D14 dönüştürücü artefaktları ve kapsam dışı deterministik editör henüz kanıtlanmadı. Entegrasyon sahibi atanacak."
+    },
+    {
+      "id": "EGT-12",
+      "role": "manager",
+      "title": "Qwen geçişi için kullanıcı go",
+      "deps": [
+        "EGT-10",
+        "EGT-11"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Demo incelemesi ve gerçek arayüz sonrası kullanıcı devam kararı ile yetki kaydedildi"
+      ],
+      "acceptance": [
+        "EGT-10 pass, EGT-11 gerçek entegrasyon kanıtı ve kullanıcı go doğrulandı"
+      ],
+      "requires_outcomes": {
+        "EGT-10": "pass"
+      }
+    },
+    {
+      "id": "EGT-13",
+      "role": "manager",
+      "title": "Qwen yeni kısa preflight",
+      "deps": [
+        "EGT-12",
+        "EGT-03",
+        "EGT-05",
+        "EGT-16"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Pinli Qwen revision, yeni adapter, template/mask ve bellek/restore kanıtlandı"
+      ],
+      "acceptance": [
+        "Pinli Qwen revision, yeni adapter, template/mask ve bellek/restore yalnız ayrık atılacak sentetik örneklerle kanıtlandı. Gerçek veri EGT-19 ve EGT-14 kapılarını bekler"
+      ]
+    },
+    {
+      "id": "EGT-14",
+      "role": "manager",
+      "title": "Qwen tek SFT ve eşleştirilmiş değerlendirme",
+      "deps": [
+        "EGT-13",
+        "EGT-01",
+        "EGT-04",
+        "EGT-19"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Aynı görev/split/kâhin ile model içi baseline/SFT ve hata sonuçları raporlandı"
+      ],
+      "acceptance": [
+        "Aynı görev/split/kâhin ile model içi baseline/SFT ve hata sonuçları raporlandı"
+      ]
+    },
+    {
+      "id": "EGT-15",
+      "role": "reviewer",
+      "title": "Qwen bağımsız son inceleme",
+      "deps": [
+        "EGT-14"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Sabit SHA, karşılaştırma ve kanıtlar bağımsız incelendi"
+      ],
+      "acceptance": [
+        "Sabit SHA, karşılaştırma ve kanıtlar bağımsız incelendi"
+      ]
+    },
+    {
+      "id": "EGT-16",
+      "role": "implementer",
+      "title": "Qwen yükleyici ve template entegrasyonu",
+      "deps": [
+        "EGT-12",
+        "EGT-05"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Qwen için sabit yükleyici, quant ve yeni adapter entegrasyonu"
+      ],
+      "acceptance": [
+        "Ayrı pinli Qwen ortamı, tokenizer/template ve mask, text-only MoE/GDN modül/dtype, reasoning_effort=off ve adapter kapalı parite testleri bağımsız incelendi"
+      ]
+    },
+    {
+      "id": "EGT-17",
+      "role": "manager",
+      "title": "Uzun demo profil yetkisi ve ölçülmüş fizibilite",
+      "deps": [
+        "EGT-07"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Yetkili uzun koşu profili, F00 ve kaynak koşulları, profil değişiminde restore ve ölçülmüş indirme/eğitim/değerlendirme ETA geçerlendi"
+      ],
+      "acceptance": [
+        "Yetkili uzun koşu profili, F00 ve kaynak koşulları, profil değişiminde restore ve ölçülmüş indirme/eğitim/değerlendirme ETA geçerlendi"
+      ]
+    },
+    {
+      "id": "EGT-18",
+      "role": "implementer",
+      "title": "Ayrı çevrimdışı verifier ve kontrollü köprü",
+      "deps": [
+        "EGT-01"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Yetkili verifier hedefi, köprü ve setup/self-smoke kaydı"
+      ],
+      "acceptance": [
+        "Yetkili verifier hedefi ve köprü kuruldu, uygulayıcı setup/self-smoke sonuçları kaydedildi. Bağımsız hedef negatif testleri EGT-02 kapısındadır"
+      ]
+    },
+    {
+      "id": "EGT-19",
+      "role": "implementer",
+      "title": "Gerçek A verisi ve değerlendirme sözleşmesine geçiş",
+      "deps": [
+        "EGT-01",
+        "EGT-04",
+        "EGT-11"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Pinli adapter/şema/fixture ve dönüşüm manifesti, haklar, leakage ve mühürlü panel koruması bağımsız doğrulandı"
+      ],
+      "acceptance": [
+        "Pinli adapter/şema/fixture ve dönüşüm manifesti, haklar, leakage ve mühürlü panel koruması bağımsız doğrulandı"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # Proje durumu ve devam kaydı
 
+Eğitim planlaması ve açık kullanıcı kararları [ayrı durum kaydında](EGITIM-STATUS.md) tutulur.
+
 ## GÜNCEL — Dönüştürücü ve eğitim hazırlığı
 
 Dönüştürücü ve model eğitimi henüz uygulanmış veya doğrulanmış değil. [D14](../decisions/D14-donusturucu-kapsami.md), okunabilir proje dosyalarının doğrulanmış CST → token → ham bayt yoluyla korunmasını ve semantik çözümleme nedenlerini kapsayan 2026-12-08 tarihli sonraki kapsam kararıdır. Özel dosya, varsayılan hariç tutma ve hedef dosya sistemi sınırları [plan §3.3–3.4](../plan/donusturucu/PLAN.md) içindedir. D13 korunur ve v0.1 dosyası değiştirilmez. D14'ün dönüştürücüye özgü kapsamı v0.1 ile çeliştiği yerlerde DN-02 ile v0.2 spec'i yazılana kadar geçerlidir. Kaynak karar dalları [#52](https://github.com/caglarkc/ai-native-language/pull/52) ve [#53](https://github.com/caglarkc/ai-native-language/pull/53) bu kayıtta birleştirilmiştir.
@@ -10,13 +12,13 @@ Dönüştürücü ve model eğitimi henüz uygulanmış veya doğrulanmış değ
 
 | Konu | Güncel durum ve sonraki adım |
 |---|---|
-| A1 — Model | Taban model, aile, boyut ve lisans açık. İlgili uygulayıcı seçimi ve haklarını doğrulamalı. |
+| A1 — Model | İlk aşama [Mistral-Nemo 12B demosu](../decisions/D16-egitim-adayi-ve-colab.md), ikinci aşama kullanıcı seçimi Qwen4-35B-A3B hedefidir. Qwen revision ve yükleyici doğrulaması açık. |
 | A2 — Veri | Kaynaklar, lisanslar ve eğitim/değerlendirme ayrımları açık. Haklar ve sızıntı denetimi doğrulanmalı. |
 | A3 — Pilot | Gramer ve kapsam maskeleri kullanan eğitimsiz model için aynı 30–50 görevde, en fazla üç `cargo check` onarım turuyla ≥%80 geçiş spec hedefidir, ölçüm değildir. Görev listesi ve karşılaştırma protokolü açık. |
 | A4 — Plan | Dönüştürücü planı ve takibi hazır. Editör, runtime ve eğitim için fazlar ve kabul ayrıntıları açık. Eski çok hedefli plan [tarihseldir](../LEGACY.md). |
 | A5 — CI | Rust CI DN-00 kapsamındadır ve henüz uygulanmadı. Eski CI ürün kanıtı değildir. |
 | A6 — Sürümler | `ra_ap_*` ve `toml_edit` kesin sürümleri ve `Cargo.lock` DN-01 keşfiyle belirlenecek. |
-| A7 — Hesaplama | Eğitim için Colab kapasitesi, GPU, oturum koşulları ve bütçe açık. DN-60 dönüştürücü Rust test ortamıdır. D13-K6 uyarınca eğitim süresi ve harcamasını kullanıcı belirler. F00 bütçe kararı olmadan ücretli geniş eğitim veya yeni bulut harcaması başlatılmaz. Tarihsel F00 kayıtları kaynak tahsis etmez. |
+| A7 — Hesaplama | A100 veya G4 birincil kullanım için kullanıcıca kabul edildi. Gerçek profilin fit ve restore kanıtı bekleniyor. T4 veya L4 daha sonra sınırlı taşınabilirlik smoke'u içindir. Yaklaşık 20 saat önerisi ayrı harcama yetkisi değildir. Eğitim Colab kapasitesi ve oturum koşulları açık. DN-60 dönüştürücü Rust test ortamıdır. D13-K6 uyarınca eğitim süresi ve harcamasını kullanıcı belirler. F00 bütçe kararı olmadan ücretli geniş eğitim veya yeni bulut harcaması başlatılmaz. Tarihsel F00 kayıtları kaynak tahsis etmez. |
 | A8 — Alternatifler | D15 ile B'nin 2+8+6 ilkeleri kabul edildi. A çalıştıktan sonra gerçek tokenizer ile karşılaştırma gerekir. O1–O4 ve C deney adaylarıdır. Kazanç doğrulanmadı. |
 | A9 — Arşiv | Eski kodun fiziksel arşivlenmesi Rust planı ve CI hazır olana kadar ertelidir. |
 | A10 — İstemler | Dönüştürücü yürütücü ve alt ajan istemleri hazır. Eski genel yönetici istemleri tarihsel bağlamdadır. Projeler arası ve eğitim iş akışı açık. |
