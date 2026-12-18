@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "path_hex": "6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "efbbbf666e20662829207b7d0a"
+    }
+  ],
+  "materialization": "isolated test root"
+}

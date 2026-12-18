@@ -1,0 +1,10 @@
+{
+  "source": "hand-authored from P-Rust v0.2 §4–5 and PLAN §9.3",
+  "expected_content_hex": "fffe",
+  "level": "L0",
+  "opacity": "raw",
+  "symbols": [],
+  "occurrences": [],
+  "error_class": null,
+  "note": "invalid UTF-8 source"
+}
