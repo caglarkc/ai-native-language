@@ -11,7 +11,7 @@
       "deps": [],
       "outputs": ["rust-toolchain.toml (1.100.1)", "prust/Cargo.toml workspace + boş crate'ler (PLAN §2.1)", ".github/workflows/rust.yml: fmt, clippy -D warnings, nextest; ubuntu + macos"],
       "acceptance": ["CI iki platformda yeşil", "clippy deny(unwrap_used, expect_used, indexing_slicing) kütüphane crate'lerinde açık", "Eski CI işleri bozulmadı"],
-      "status": "planned", "evidence": []
+      "status": "done", "evidence": ["https://github.com/caglarkc/ai-native-language/pull/63", "https://github.com/caglarkc/ai-native-language/pull/63#pullrequestreview-6419181055", "https://github.com/caglarkc/ai-native-language/actions/runs/50403326422", "https://github.com/caglarkc/ai-native-language/actions/runs/50403326427", "https://github.com/caglarkc/ai-native-language/actions/runs/50403326600"]
     },
     {
       "id": "DN-01", "milestone": "M0", "role": "implementer",

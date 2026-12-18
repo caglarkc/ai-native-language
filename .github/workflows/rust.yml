@@ -1,0 +1,29 @@
+name: Rust
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  rust:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: prust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain and targets
+        run: rustup show active-toolchain && rustup component list --installed && rustup target list --installed
+      - uses: taiki-e/install-action@f56d1fe4d892cc1ffce5150285602bff6b1e9cf4 # nextest action
+        with:
+          tool: nextest@0.9.154
+          fallback: none
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo nextest run --locked --no-tests=pass
