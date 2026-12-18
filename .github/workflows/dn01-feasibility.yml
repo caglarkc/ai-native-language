@@ -2,7 +2,8 @@ name: DN-01 feasibility
 on:
   pull_request:
     paths:
-      - 'prust/**'
+      - 'prust/prust-ra-adapter/Cargo.toml'
+      - 'prust/prust-ra-adapter/examples/feasibility.rs'
       - 'scripts/donusturucu/dn01_sample.py'
       - '.github/workflows/dn01-feasibility.yml'
   workflow_dispatch:

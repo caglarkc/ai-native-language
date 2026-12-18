@@ -94,7 +94,8 @@ with tempfile.TemporaryDirectory() as tmp:
         ['target/debug/examples/feasibility'], input=''.join(p + '\n' for p in probe_paths),
         text=True, capture_output=True, check=False, env=child_env,
     )
-    probe_results = dict(zip(probes, probe_run.stdout.splitlines()))
+    probe_lines = probe_run.stdout.splitlines()
+    probe_results = dict(zip(probes, probe_lines))
     kinds = sorted({row['result'] for row in rows})
     counts = {
         group: {kind: sum(row['result'] == kind and
@@ -102,15 +103,28 @@ with tempfile.TemporaryDirectory() as tmp:
                 for kind in kinds}
         for group in ['all', 'tests/ui/', 'compiler/']
     }
+    genuine_results = {'equal', 'different', 'invalid_utf8', 'panic'}
+    genuine_probes = {'equal', 'different', 'panic'}
+    incomplete = [row for row in rows if row['result'] not in genuine_results]
+    probe_broken = (len(probe_lines) != len(probes) or
+                    any(result not in genuine_probes for result in probe_lines))
+    equal_count = counts['all'].get('equal', 0)
+    ratio = equal_count / len(paths)
+    fallback_required = equal_count * 100 < 99 * len(paths)
+    complete = (not process.returncode and not probe_run.returncode and not incomplete
+                and not probe_broken and len(output_lines) == len(available))
     report = {
         'source_sha': SHA, 'selection': '500 each tests/ui and compiler; ascending SHA-256 of UTF-8 path',
         'edition': '2024', 'duration_seconds': round(time.monotonic() - start, 2),
         'process_exit': process.returncode, 'stderr_sha256': hashlib.sha256(process.stderr.encode()).hexdigest(),
         'expected_output_lines': len(available), 'actual_output_lines': len(output_lines),
-        'probes': probe_results, 'probe_exit': probe_run.returncode, 'counts': counts, 'rows': rows,
+        'probes': probe_results, 'probe_exit': probe_run.returncode,
+        'expected_probe_lines': len(probes), 'actual_probe_lines': len(probe_lines),
+        'complete': complete, 'equal_ratio': ratio, 'tree_sitter_comparison_required': fallback_required,
+        'counts': counts, 'rows': rows,
     }
     Path('dn01-results.json').write_text(json.dumps(report, indent=2) + '\n')
-    print(json.dumps(counts))
-    if (process.returncode or probe_run.returncode or len(probe_results) != len(probes)
-            or len(output_lines) != len(available)):
+    print(json.dumps({'counts': counts, 'complete': complete, 'equal_ratio': ratio,
+                      'tree_sitter_comparison_required': fallback_required}))
+    if not complete:
         raise SystemExit(1)
