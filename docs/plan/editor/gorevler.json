@@ -21,28 +21,36 @@
       "role": "spec",
       "title": "Aksiyon ve sınır spec incelemesi",
       "deps": [],
-      "status": "planned",
+      "status": "done",
       "outputs": [
         "Şema, host bağı, sınırlar ve v0.1 eşlemesi bağımsız incelendi"
       ],
       "acceptance": [
         "Şema, host bağı, sınırlar ve v0.1 eşlemesi bağımsız incelendi"
       ],
-      "evidence": []
+      "evidence": [
+        "docs/plan/editor/SPEC-v1.md",
+        "docs/plan/editor/aksiyon-v1.schema.json",
+        "https://github.com/caglarkc/ai-native-language/issues/66"
+      ]
     },
     {
       "id": "EDT-01",
       "role": "tester",
       "title": "Bağımsız fixture ve negatif test tasarımı",
       "deps": [],
-      "status": "planned",
+      "status": "done",
       "outputs": [
         "İmplementasyondan bağımsız beklenti, gizli oracle ve hata matrisi yazıldı"
       ],
       "acceptance": [
         "İmplementasyondan bağımsız beklenti, gizli oracle ve hata matrisi yazıldı"
       ],
-      "evidence": []
+      "evidence": [
+        "docs/plan/editor/fixtures.md",
+        "docs/plan/editor/fixtures.json",
+        "https://github.com/caglarkc/ai-native-language/issues/67"
+      ]
     },
     {
       "id": "EDT-02",
