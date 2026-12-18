@@ -41,9 +41,19 @@ pub struct Bound<'a> {
     binding: &'a Binding<'a>,
 }
 
+impl<'a> Bound<'a> {
+    pub fn binding(&self) -> &Binding<'a> { self.binding }
+}
+
 pub fn bind<'a>(binding: &'a Binding<'a>, revision: &str, hash: &str) -> Result<Bound<'a>, Reject> {
     if !binding.authorized {
         return Err(Reject::Unauthorized);
+    }
+    if binding.revision != revision {
+        return Err(Reject::StaleRevision);
+    }
+    if binding.expected_hash != hash {
+        return Err(Reject::HashMismatch);
     }
     if [
         binding.run_id,
@@ -56,12 +66,6 @@ pub fn bind<'a>(binding: &'a Binding<'a>, revision: &str, hash: &str) -> Result<
     .any(|s| s.is_empty())
     {
         return Err(Reject::TargetMismatch);
-    }
-    if binding.revision != revision {
-        return Err(Reject::StaleRevision);
-    }
-    if binding.expected_hash != hash {
-        return Err(Reject::HashMismatch);
     }
     if !matches!((binding.op, binding.kind), (Op::ReplaceExpr, TargetKind::Expression) | (Op::ReplaceFnBody, TargetKind::FunctionBody)) { return Err(Reject::TargetMismatch); }
     Ok(Bound { binding })
