@@ -100,9 +100,66 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Decode a sorted, duplicate-free string pool under explicit resource limits.
+pub fn read_string_pool(
+    input: &[u8],
+    max_strings: usize,
+    max_string_bytes: usize,
+) -> Result<Vec<&str>, PoolError> {
+    let mut reader = Reader::new(input);
+    let count = usize::try_from(reader.integer()?).map_err(|_| ReadError::LimitExceeded)?;
+    if count > max_strings {
+        return Err(ReadError::LimitExceeded.into());
+    }
+    let mut values = Vec::new();
+    for _ in 0..count {
+        let value = reader.text(max_string_bytes)?;
+        if values
+            .last()
+            .is_some_and(|previous: &&str| previous.as_bytes() >= value.as_bytes())
+        {
+            return Err(PoolError::UnsortedOrDuplicate);
+        }
+        values.push(value);
+    }
+    reader.finish()?;
+    Ok(values)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PoolError {
+    Read(ReadError),
+    UnsortedOrDuplicate,
+}
+
+impl From<ReadError> for PoolError {
+    fn from(error: ReadError) -> Self {
+        Self::Read(error)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{IntegerError, ReadError, Reader, read_u64, write_u64};
+    use super::{
+        IntegerError, PoolError, ReadError, Reader, read_string_pool, read_u64, write_u64,
+    };
+
+    #[test]
+    fn string_pool_requires_sorted_unique_values_and_limits() {
+        assert_eq!(read_string_pool(&[2, 0, 1, b'a'], 2, 1), Ok(vec!["", "a"]));
+        assert_eq!(
+            read_string_pool(&[2, 1, b'a', 1, b'a'], 2, 1),
+            Err(PoolError::UnsortedOrDuplicate)
+        );
+        assert_eq!(
+            read_string_pool(&[1, 0], 0, 1),
+            Err(PoolError::Read(ReadError::LimitExceeded))
+        );
+        assert_eq!(
+            read_string_pool(&[0, 0], 1, 1),
+            Err(PoolError::Read(ReadError::TrailingBytes))
+        );
+    }
 
     #[test]
     fn bounded_reader_rejects_bad_lengths_and_trailing_data() {
