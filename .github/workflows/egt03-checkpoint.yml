@@ -1,0 +1,19 @@
+name: EGT-03 checkpoint
+on:
+  pull_request:
+    paths:
+      - 'experiments/egitim/egt03/**'
+      - '.github/workflows/egt03-checkpoint.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s experiments/egitim/egt03 -v
+      - run: python -O -B -m unittest discover -s experiments/egitim/egt03 -v
