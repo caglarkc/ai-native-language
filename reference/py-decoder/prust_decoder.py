@@ -618,7 +618,7 @@ def validate_scopes(data, entries, contexts, symbols):
         if sid != len(group) or (parent and parent-1 >= sid):
             raise FormatError("scope id or parent")
         if parent:
-            pfid, pspan, _ = group[parent-1]
+            pfid, pspan, _, _ = group[parent-1]
             if fid == pfid and (span[0] < pspan[0] or span[1] > pspan[1]):
                 raise FormatError("scope span")
         _ordered(keys, (ctx, sid))
@@ -636,7 +636,22 @@ def validate_scopes(data, entries, contexts, symbols):
             if any((ctx, v) not in symbols for v in pair):
                 raise FormatError("shadow reference")
         r.finish()
-        group.append((fid, span, parent))
+        group.append((fid, span, parent, kind))
+    for ctx, group in groups.items():
+        children = {}
+        for sid, (fid, span, parent, kind) in enumerate(group):
+            key = (entries[fid]["path"], span[0], span[1], kind)
+            children.setdefault(parent, []).append((key, sid))
+        for siblings in children.values():
+            if any(a[0] >= b[0] for a, b in zip(siblings, siblings[1:])):
+                raise FormatError("scope sibling order")
+        traversal, stack = [], list(reversed(children.get(0, [])))
+        while stack:
+            _, sid = stack.pop()
+            traversal.append(sid)
+            stack.extend(reversed(children.get(sid + 1, [])))
+        if traversal != list(range(len(group))):
+            raise FormatError("scope preorder")
     for key, scope in symbols.items():
         if scope is not None and memberships.get(key) != scope:
             raise FormatError("symbol scope reciprocity")
