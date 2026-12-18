@@ -4,11 +4,11 @@
 >
 > **Dönüştürücü kolu (2026-12-08):** Kapsam [D14](docs/decisions/D14-donusturucu-kapsami.md); plan [docs/plan/donusturucu/PLAN.md](docs/plan/donusturucu/PLAN.md); yürütücü promptu [prompts/donusturucu/YURUTUCU_BASLANGIC.md](prompts/donusturucu/YURUTUCU_BASLANGIC.md). Kullanıcı bu plan için worktree kullanımına açıkça izin verdi (D14-K4).
 
-Bu depo için kullanıcı talebi, planın bir yönetici AI tarafından alt ajanlara yaptırılması ve kanıtla denetlenmesidir. Yönetici rolü prompts/MANAGER_START.md ile başlar; görev ajanları yalnız kendilerine atanmış sözleşme kapsamında çalışır.
+Bu depo için kullanıcı talebi, planın bir yönetici AI tarafından alt ajanlara yaptırılması ve kanıtla denetlenmesidir. Dönüştürücü yönetici rolü [yürütücü promptuyla](prompts/donusturucu/YURUTUCU_BASLANGIC.md) ve [skill](.agents/skills/prust-converter-manager/SKILL.md) ile başlar. Görev ajanları yalnız kendilerine atanmış sözleşme kapsamında çalışır.
 
 ## Kaynak ve kapsam
 
-- Güncel dönüştürücü planı docs/plan/donusturucu/PLAN.md. Görev durumu docs/plan/donusturucu/gorevler.json. Devam kaydı docs/operations/STATUS.md. Çok hedefli ortak dil planı ve takibi eskidir (docs/LEGACY.md).
+- Güncel dönüştürücü planı docs/plan/donusturucu/PLAN.md. Görev durumu docs/plan/donusturucu/gorevler.json. Devam kaydı docs/operations/DONUSTURUCU-STATUS.md. Genel durum docs/operations/STATUS.md. Çok hedefli ortak dil planı ve takibi eskidir (docs/LEGACY.md).
 - Araştırma arşivindeki öneriler kanıtlanmış uygulama sonuçları değildir. Çelişkiler ADR ve yeni deneylerle çözülür.
 - Hiçbir kapıyı test/inceleme kanıtı olmadan kapatma. İlk durum bütün ürün görevleri için planned, kapılar için not_run'dır.
 - Yönetici üretim kodunu kendisi yazmaz; implementasyon, araştırma, test ve Git değişikliklerini atanmış alt ajanlara yaptırır.
