@@ -1,0 +1,219 @@
+{
+  "schema_version": "1.0",
+  "plan": "docs/plan/egitim/PLAN.md",
+  "roles": [
+    "manager",
+    "implementer",
+    "tester",
+    "data",
+    "protocol",
+    "reviewer"
+  ],
+  "status_values": [
+    "planned",
+    "in_progress",
+    "in_review",
+    "blocked",
+    "done"
+  ],
+  "tasks": [
+    {
+      "id": "EGT-00",
+      "role": "protocol",
+      "title": "Karar, haklar ve ön kayıt hazırlığı",
+      "deps": [],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Deney matrisi, hipotez, ölçütler, seed ve durdurma sınırları ölçüm öncesi kayıtlı"
+      ]
+    },
+    {
+      "id": "EGT-01",
+      "role": "data",
+      "title": "Kaynak hakları, grouped split ve sızıntı denetimi",
+      "deps": [],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Lisans ve hak manifesti, proje/fork split ve near-duplicate denetimi kanıtlandı"
+      ]
+    },
+    {
+      "id": "EGT-02",
+      "role": "tester",
+      "title": "Pilot görev kataloğu ve bağımsız kâhin tasarımı",
+      "deps": [],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "30–50 görevli mühürlü pilot kataloğu ve bağımsız test kâhini tanımlandı"
+      ]
+    },
+    {
+      "id": "EGT-03",
+      "role": "implementer",
+      "title": "Mock harness ve izolasyon tasarımı",
+      "deps": [],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Mock açık etiketli, izolasyon ve negatif test sözleşmesi bağımsız incelendi"
+      ]
+    },
+    {
+      "id": "EGT-04",
+      "role": "manager",
+      "title": "Model, GPU sınırı ve kaynak kullanıcı kararı",
+      "deps": [
+        "EGT-05"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Gerçek G4 ölçümü sonrası kullanıcı model ve tahsis kararını verdi, F00 ve kaynak yetkisi doğrulandı"
+      ]
+    },
+    {
+      "id": "EGT-05",
+      "role": "manager",
+      "title": "Kullanıcı yetkili Colab envanteri ve sabit ortam",
+      "deps": [],
+      "status": "in_progress",
+      "evidence": [
+        "docs/operations/2026-12-18-colab-donanim-gozlemi.md"
+      ],
+      "acceptance": [
+        "Kullanıcı yetkisiyle G4 ölçümü veya kullanıcıca kabul edilen donanım profili, toplam/boş VRAM, driver, CUDA capability, RAM, disk ve sabit ortam kaydedildi. Yetki ve oturum koşulları doğrulandı"
+      ]
+    },
+    {
+      "id": "EGT-06",
+      "role": "manager",
+      "title": "Yükleme, bellek ve modül smoke",
+      "deps": [
+        "EGT-04",
+        "EGT-05"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Sabit model, quant ve modüller ile bellek smoke ve freeze doğrulandı"
+      ]
+    },
+    {
+      "id": "EGT-07",
+      "role": "manager",
+      "title": "Checkpoint kesinti ve resume doğrulaması",
+      "deps": [
+        "EGT-06"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Kontrollü kesinti, taze ortam resume ve toleranslı karşılaştırma geçti"
+      ]
+    },
+    {
+      "id": "EGT-08",
+      "role": "manager",
+      "title": "Eğitimsiz eşleştirilmiş Rust baseline",
+      "deps": [
+        "EGT-00",
+        "EGT-02",
+        "EGT-03",
+        "EGT-06"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Eğitimsiz Rust baseline sabit görev ve decoding ile raporlandı"
+      ]
+    },
+    {
+      "id": "EGT-09",
+      "role": "manager",
+      "title": "Sınırlı SFT pilotu",
+      "deps": [
+        "EGT-01",
+        "EGT-06",
+        "EGT-07"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Hakları kanıtlı veri ile sınırlandırılmış SFT ve checkpoint kanıtlandı"
+      ]
+    },
+    {
+      "id": "EGT-10",
+      "role": "reviewer",
+      "title": "Dönüştürücü arayüz sözleşmesi ve kâhin kanıtı",
+      "deps": [
+        "EGT-02",
+        "EGT-03"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Gerçek dönüştürücü spec ve git SHA, değişmez aksiyon/roundtrip arayüzü, fixture, bağımsız kâhin ve rapor sözleşmesi doğrulandı"
+      ]
+    },
+    {
+      "id": "EGT-11",
+      "role": "manager",
+      "title": "P-Rust ve SFT eşleştirilmiş değerlendirme",
+      "deps": [
+        "EGT-08",
+        "EGT-09",
+        "EGT-10"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Gerçek arayüzde eşleştirilmiş held-out SFT ve temsil ölçümleri raporlandı"
+      ]
+    },
+    {
+      "id": "EGT-12",
+      "role": "manager",
+      "title": "GRPO fizibilite ve ayrı kapı",
+      "deps": [
+        "EGT-09",
+        "EGT-07"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "GRPO tek learner rollout, ödül izolasyonu ve checkpoint fizibilitesi ayrı sınandı"
+      ]
+    },
+    {
+      "id": "EGT-13",
+      "role": "manager",
+      "title": "SFT ve GRPO eşleştirilmiş değerlendirme",
+      "deps": [
+        "EGT-11",
+        "EGT-12"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "SFT ve GRPO aynı görev, model ve aksiyonlarla karşılaştırıldı"
+      ]
+    },
+    {
+      "id": "EGT-14",
+      "role": "reviewer",
+      "title": "Bağımsız tekrar ve sonraki aşama kararı",
+      "deps": [
+        "EGT-11"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "acceptance": [
+        "Sabit SHA üzerinde bağımsız tekrar, SFT sonucu ve GRPO sonucu veya gerekçeli uygulanamazlık ile açık başarısızlıklar raporlandı"
+      ]
+    }
+  ]
+}

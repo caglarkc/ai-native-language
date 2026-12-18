@@ -1,5 +1,7 @@
 # Proje durumu ve devam kaydı
 
+Eğitim planlaması ve açık kullanıcı kararları [ayrı durum kaydında](EGITIM-STATUS.md) tutulur.
+
 ## GÜNCEL — Dönüştürücü ve eğitim hazırlığı
 
 Dönüştürücü ve model eğitimi henüz uygulanmış veya doğrulanmış değil. [D14](../decisions/D14-donusturucu-kapsami.md), okunabilir proje dosyalarının doğrulanmış CST → token → ham bayt yoluyla korunmasını ve semantik çözümleme nedenlerini kapsayan 2026-12-08 tarihli sonraki kapsam kararıdır. Özel dosya, varsayılan hariç tutma ve hedef dosya sistemi sınırları [plan §3.3–3.4](../plan/donusturucu/PLAN.md) içindedir. D13 korunur ve v0.1 dosyası değiştirilmez. D14'ün dönüştürücüye özgü kapsamı v0.1 ile çeliştiği yerlerde DN-02 ile v0.2 spec'i yazılana kadar geçerlidir. Kaynak karar dalları [#52](https://github.com/caglarkc/ai-native-language/pull/52) ve [#53](https://github.com/caglarkc/ai-native-language/pull/53) bu kayıtta birleştirilmiştir.
