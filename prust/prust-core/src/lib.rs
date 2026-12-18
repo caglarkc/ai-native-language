@@ -1,1 +1,112 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
+use serde::Deserialize;
+use serde_json::value::RawValue;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reject { Unauthorized, StaleRevision, HashMismatch, InvalidJson, TargetMismatch }
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Op { ReplaceExpr, ReplaceFnBody }
+
+pub struct Binding<'a> {
+    pub authorized: bool,
+    pub revision: &'a str,
+    pub expected_hash: &'a str,
+    pub target_id: &'a str,
+    pub op: Op,
+}
+
+pub struct Bound<'a> { binding: &'a Binding<'a> }
+
+pub fn bind<'a>(binding: &'a Binding<'a>, revision: &str, hash: &str) -> Result<Bound<'a>, Reject> {
+    if !binding.authorized { return Err(Reject::Unauthorized); }
+    if binding.revision != revision { return Err(Reject::StaleRevision); }
+    if binding.expected_hash != hash { return Err(Reject::HashMismatch); }
+    Ok(Bound { binding })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Action { pub op: Op, pub target_id: String, pub replacement: String }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wire<'a> {
+    #[serde(borrow)]
+    schema_version: &'a RawValue,
+    op: Op,
+    target_id: String,
+    replacement: String,
+}
+
+fn is_one(raw: &str) -> bool {
+    let (mantissa, exponent) = match raw.split_once(['e', 'E']) {
+        Some((m, e)) => match e.parse::<i64>() { Ok(n) => (m, n), Err(_) => return false },
+        None => (raw, 0),
+    };
+    if mantissa.starts_with('-') { return false; }
+    let fraction = mantissa.split_once('.').map_or(0, |(_, f)| f.len());
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let Some(one) = digits.find('1') else { return false; };
+    if digits.chars().filter(|c| *c != '0').count() != 1 { return false; }
+    let trailing = digits.len().saturating_sub(one + 1);
+    i64::try_from(fraction).ok().zip(i64::try_from(trailing).ok())
+        .is_some_and(|(f, t)| exponent == f - t)
+}
+
+pub fn accept_model_action(bound: &Bound<'_>, role: &str, message: &[u8]) -> Result<Action, Reject> {
+    if role != "assistant" { return Err(Reject::Unauthorized); }
+    if message.len() > 20_000 { return Err(Reject::InvalidJson); }
+    let wire: Wire<'_> = serde_json::from_slice(message).map_err(|_| Reject::InvalidJson)?;
+    let alias = &wire.target_id;
+    let mut chars = alias.chars();
+    let valid_alias = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        && alias.len() <= 32;
+    if !is_one(wire.schema_version.get()) || !valid_alias || wire.replacement.is_empty()
+        || wire.replacement.len() > 16_384 || wire.replacement.chars().count() > 16_384 {
+        return Err(Reject::InvalidJson);
+    }
+    if wire.op != bound.binding.op || wire.target_id != bound.binding.target_id {
+        return Err(Reject::TargetMismatch);
+    }
+    Ok(Action { op: wire.op, target_id: wire.target_id, replacement: wire.replacement })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn binding() -> Binding<'static> { Binding { authorized: true, revision: "r1", expected_hash: "h1", target_id: "T1", op: Op::ReplaceExpr } }
+    fn run(s: &[u8]) -> Result<Action, Reject> {
+        let b = binding();
+        match bind(&b, "r1", "h1") { Ok(bound) => accept_model_action(&bound, "assistant", s), Err(e) => Err(e) }
+    }
+    fn msg(version: &str) -> String { format!(r#"{{"schema_version":{version},"op":"replace_expr","target_id":"T1","replacement":"x"}}"#) }
+    #[test]
+    fn numeric_const_exact() {
+        for v in ["1", "1.0", "10e-1", "0.01e2"] { assert!(run(msg(v).as_bytes()).is_ok(), "{v}"); }
+        for v in ["1.00000000000000001", "true", "\"1\"", "0", "-1"] { assert_eq!(run(msg(v).as_bytes()), Err(Reject::InvalidJson), "{v}"); }
+    }
+    #[test]
+    fn rejects_invalid_messages() {
+        for s in [r#"{"schema_version":1,"op":"replace_expr","target_id":"T1","replacement":"x","replacement":"y"}"#, r#"{"schema_version":1,"op":"replace_expr","target_id":"T1","replacement":"x","path":"a"}"#, r#"{"schema_version":1,"op":"replace_expr","target_id":"T1","replacement":"x"} {}"#, "[]", "```json", r#"{"schema_version":1,"op":"replace_expr","target_id":"T1","replacement":""}"#] { assert_eq!(run(s.as_bytes()), Err(Reject::InvalidJson)); }
+        assert_eq!(run(&[0xff]), Err(Reject::InvalidJson));
+        assert_eq!(run(&vec![b' '; 20_001]), Err(Reject::InvalidJson));
+        assert_eq!(run(msg("1").replace("\"x\"", &format!("\"{}\"", "é".repeat(8193))).as_bytes()), Err(Reject::InvalidJson));
+    }
+    #[test]
+    fn binding_and_role_guards() {
+        let mut b = binding();
+        assert!(matches!(bind(&b, "old", "wrong"), Err(Reject::StaleRevision)));
+        assert!(matches!(bind(&b, "r1", "wrong"), Err(Reject::HashMismatch)));
+        b.authorized = false;
+        assert!(matches!(bind(&b, "old", "wrong"), Err(Reject::Unauthorized)));
+        b.authorized = true;
+        if let Ok(bound) = bind(&b, "r1", "h1") { assert_eq!(accept_model_action(&bound, "user", b"bad"), Err(Reject::Unauthorized)); } else { panic!("bind failed"); }
+        assert_eq!(run(msg("1").replace("T1", "T2").as_bytes()), Err(Reject::TargetMismatch));
+        assert_eq!(run(msg("1").replace("replace_expr", "replace_fn_body").as_bytes()), Err(Reject::TargetMismatch));
+        assert_eq!(run(msg("1").replace("T1", "../bad").as_bytes()), Err(Reject::InvalidJson));
+        assert_eq!(run(msg("1").replace("replace_expr", "bad").as_bytes()), Err(Reject::InvalidJson));
+    }
+}
