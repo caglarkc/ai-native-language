@@ -12,6 +12,10 @@ pub enum Op { ReplaceExpr, ReplaceFnBody }
 
 pub struct Binding<'a> {
     pub authorized: bool,
+    pub run_id: &'a str,
+    pub file_id: &'a str,
+    pub item_path: &'a str,
+    pub node_path: &'a str,
     pub revision: &'a str,
     pub expected_hash: &'a str,
     pub target_id: &'a str,
@@ -22,6 +26,7 @@ pub struct Bound<'a> { binding: &'a Binding<'a> }
 
 pub fn bind<'a>(binding: &'a Binding<'a>, revision: &str, hash: &str) -> Result<Bound<'a>, Reject> {
     if !binding.authorized { return Err(Reject::Unauthorized); }
+    if [binding.run_id, binding.file_id, binding.item_path, binding.node_path, binding.target_id].iter().any(|s| s.is_empty()) { return Err(Reject::TargetMismatch); }
     if binding.revision != revision { return Err(Reject::StaleRevision); }
     if binding.expected_hash != hash { return Err(Reject::HashMismatch); }
     Ok(Bound { binding })
@@ -58,6 +63,8 @@ fn is_one(raw: &str) -> bool {
 pub fn accept_model_action(bound: &Bound<'_>, role: &str, message: &[u8]) -> Result<Action, Reject> {
     if role != "assistant" { return Err(Reject::Unauthorized); }
     if message.len() > 20_000 { return Err(Reject::InvalidJson); }
+    let text = std::str::from_utf8(message).map_err(|_| Reject::InvalidJson)?;
+    if !text.trim_start_matches([' ', '\t', '\r', '\n']).starts_with('{') { return Err(Reject::InvalidJson); }
     let wire: Wire<'_> = serde_json::from_slice(message).map_err(|_| Reject::InvalidJson)?;
     let alias = &wire.target_id;
     let mut chars = alias.chars();
