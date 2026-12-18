@@ -2,25 +2,25 @@
 
 ## GÜNCEL — Dönüştürücü ve eğitim hazırlığı
 
-Dönüştürücü ve model eğitimi henüz uygulanmış veya doğrulanmış değil. [D14](../decisions/D14-donusturucu-kapsami.md), okunabilir proje dosyalarının doğrulanmış CST → token → ham bayt yoluyla korunmasını ve semantik çözümleme nedenlerini kapsayan 2026-12-08 tarihli sonraki kapsam kararıdır. Özel dosya, varsayılan hariç tutma ve hedef dosya sistemi sınırları [plan §3.3–3.4](../plan/donusturucu/PLAN.md) içindedir. D13 korunur ve v0.1 dosyası değiştirilmez; D14'ün dönüştürücüye özgü kapsamı v0.1 ile çeliştiği yerlerde DN-02 ile v0.2 spec'i yazılana kadar geçerlidir. Kaynak karar dalları [#52](https://github.com/caglarkc/ai-native-language/pull/52) ve [#53](https://github.com/caglarkc/ai-native-language/pull/53) bu kayıtta birleştirilmiştir.
+Dönüştürücü ve model eğitimi henüz uygulanmış veya doğrulanmış değil. [D14](../decisions/D14-donusturucu-kapsami.md), okunabilir proje dosyalarının doğrulanmış CST → token → ham bayt yoluyla korunmasını ve semantik çözümleme nedenlerini kapsayan 2026-12-08 tarihli sonraki kapsam kararıdır. Özel dosya, varsayılan hariç tutma ve hedef dosya sistemi sınırları [plan §3.3–3.4](../plan/donusturucu/PLAN.md) içindedir. D13 korunur ve v0.1 dosyası değiştirilmez. D14'ün dönüştürücüye özgü kapsamı v0.1 ile çeliştiği yerlerde DN-02 ile v0.2 spec'i yazılana kadar geçerlidir. Kaynak karar dalları [#52](https://github.com/caglarkc/ai-native-language/pull/52) ve [#53](https://github.com/caglarkc/ai-native-language/pull/53) bu kayıtta birleştirilmiştir.
 
-[Dönüştürücü planındaki](../plan/donusturucu/PLAN.md) [31 görevin](../plan/donusturucu/gorevler.json) tamamı `planned` ve kanıtsızdır. İlk işler DN-00 → DN-01 → DN-02 sırasındadır. Eski CI yeni ürünün kanıtı değildir. D13 tek hedef Rust, rowan CST + LEB128 ve alternatif A yapısal düzenleme aksiyonlarını korur. [D15](../decisions/D15-yapisal-sozcuk-2-8-6.md), 2026-12-04 tarihli 2+8+6 ilkelerinin eski D14 etiketini çakışmayı gidermek için değiştirir. Eğitim yöntemi LoRA SFT → GRPO + RLVR ve Colab olarak kararlaştırılmıştır.
+[Dönüştürücü planındaki](../plan/donusturucu/PLAN.md) [31 görevin](../plan/donusturucu/gorevler.json) tamamı `planned` ve kanıtsızdır. İlk işler DN-00 → DN-01 → DN-02 sırasındadır. D13 tek hedef Rust, rowan CST + LEB128 ve alternatif A yapısal düzenleme aksiyonlarını korur. [D15](../decisions/D15-yapisal-sozcuk-2-8-6.md), 2026-12-04 tarihli 2+8+6 ilkelerinin eski D14 etiketini çakışmayı gidermek için değiştirir. Eğitim yöntemi LoRA SFT → GRPO + RLVR ve Colab olarak kararlaştırılmıştır.
 
-[Geçiş raporu §6](../research/2026-12-02-rust-gecis-raporu.md) açık konularının güncel karşılığı:
+[Geçiş raporu §6](../research/2026-12-02-rust-gecis-raporu.md) açık konularının güncel karşılığı aşağıdadır.
 
 | Konu | Güncel durum ve sonraki adım |
 |---|---|
-| A1 — Model | Taban model, aile, boyut ve lisans açık; ilgili uygulayıcı seçimi ve haklarını doğrulamalı. |
-| A2 — Veri | Kaynaklar, lisanslar ve eğitim/değerlendirme ayrımları açık; haklar ve sızıntı denetimi doğrulanmalı. |
+| A1 — Model | Taban model, aile, boyut ve lisans açık. ilgili uygulayıcı seçimi ve haklarını doğrulamalı. |
+| A2 — Veri | Kaynaklar, lisanslar ve eğitim/değerlendirme ayrımları açık. haklar ve sızıntı denetimi doğrulanmalı. |
 | A3 — Pilot | Gramer ve kapsam maskeleri kullanan eğitimsiz model için aynı 30–50 görevde, en fazla üç `cargo check` onarım turuyla ≥%80 geçiş spec hedefidir, ölçüm değildir. Görev listesi ve karşılaştırma protokolü açık. |
-| A4 — Plan | Dönüştürücü planı ve takibi hazır; editör, runtime ve eğitim için fazlar ve kabul ayrıntıları açık. Eski çok hedefli plan [tarihseldir](../LEGACY.md). |
+| A4 — Plan | Dönüştürücü planı ve takibi hazır. editör, runtime ve eğitim için fazlar ve kabul ayrıntıları açık. Eski çok hedefli plan [tarihseldir](../LEGACY.md). |
 | A5 — CI | Rust CI DN-00 kapsamındadır ve henüz uygulanmadı. Eski CI ürün kanıtı değildir. |
 | A6 — Sürümler | `ra_ap_*` ve `toml_edit` kesin sürümleri ve `Cargo.lock` DN-01 keşfiyle belirlenecek. |
-| A7 — Hesaplama | Eğitim için Colab kapasitesi, GPU, oturum koşulları ve bütçe açık; DN-60 dönüştürücü Rust test ortamıdır. D13-K6 uyarınca eğitim süresi ve harcamasını kullanıcı belirler. F00 bütçe kararı olmadan ücretli geniş eğitim veya yeni bulut harcaması başlatılmaz; tarihsel F00 kayıtları kaynak tahsis etmez. |
-| A8 — Alternatifler | D15 ile B'nin 2+8+6 ilkeleri kabul edildi; A çalıştıktan sonra gerçek tokenizer ile karşılaştırma gerekir. O1–O4 ve C deney adaylarıdır; kazanç doğrulanmadı. |
+| A7 — Hesaplama | Eğitim için Colab kapasitesi, GPU, oturum koşulları ve bütçe açık. DN-60 dönüştürücü Rust test ortamıdır. D13-K6 uyarınca eğitim süresi ve harcamasını kullanıcı belirler. F00 bütçe kararı olmadan ücretli geniş eğitim veya yeni bulut harcaması başlatılmaz. tarihsel F00 kayıtları kaynak tahsis etmez. |
+| A8 — Alternatifler | D15 ile B'nin 2+8+6 ilkeleri kabul edildi. A çalıştıktan sonra gerçek tokenizer ile karşılaştırma gerekir. O1–O4 ve C deney adaylarıdır. kazanç doğrulanmadı. |
 | A9 — Arşiv | Eski kodun fiziksel arşivlenmesi Rust planı ve CI hazır olana kadar ertelidir. |
-| A10 — İstemler | Dönüştürücü yürütücü ve alt ajan istemleri hazır; eski genel yönetici istemleri tarihsel bağlamdadır. Projeler arası ve eğitim iş akışı açık. |
-| A11 — Karşılaştırma | Aynı görevlerde düz Rust + yapısal aksiyon baseline'ı ile sonuç raporlanacak; proje kazancı ölçülmedi. |
+| A10 — İstemler | Dönüştürücü yürütücü ve alt ajan istemleri hazır. eski genel yönetici istemleri tarihsel bağlamdadır. Projeler arası ve eğitim iş akışı açık. |
+| A11 — Karşılaştırma | Aynı görevlerde düz Rust + yapısal aksiyon baseline'ı ile sonuç raporlanacak. proje kazancı ölçülmedi. |
 
 DN-02 spec sahibi, plan §5.6'nın ana makine analiz hedefi ile DN-65 platformlar arası bayt eşitliğini uzlaştıran test sözleşmesini tanımlamalıdır. DN-65 aynı hedef ve seçenekleri kaydederek bu sözleşmeyi sınar. Araştırma önerileri karar sayılmaz.
 

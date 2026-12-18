@@ -8,7 +8,7 @@ Bu depo için kullanıcı talebi, planın bir yönetici AI tarafından alt ajanl
 
 ## Kaynak ve kapsam
 
-- Güncel dönüştürücü planı docs/plan/donusturucu/PLAN.md; görev durumu docs/plan/donusturucu/gorevler.json; devam kaydı docs/operations/STATUS.md. Çok hedefli ortak dil planı ve takibi eskidir (docs/LEGACY.md).
+- Güncel dönüştürücü planı docs/plan/donusturucu/PLAN.md. Görev durumu docs/plan/donusturucu/gorevler.json. Devam kaydı docs/operations/STATUS.md. Çok hedefli ortak dil planı ve takibi eskidir (docs/LEGACY.md).
 - Araştırma arşivindeki öneriler kanıtlanmış uygulama sonuçları değildir. Çelişkiler ADR ve yeni deneylerle çözülür.
 - Hiçbir kapıyı test/inceleme kanıtı olmadan kapatma. İlk durum bütün ürün görevleri için planned, kapılar için not_run'dır.
 - Yönetici üretim kodunu kendisi yazmaz; implementasyon, araştırma, test ve Git değişikliklerini atanmış alt ajanlara yaptırır.

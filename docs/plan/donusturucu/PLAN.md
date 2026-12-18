@@ -451,7 +451,7 @@ Ayrıntılı görev listesi, bağımlılıklar ve kabul ölçütleri: [gorevler.
 | **M6 Ölçek** | DN-60 Colab kurulumu + aktarım · DN-61 külliyat edinme · DN-62 roundtrip kampanyası · DN-63 semantik kampanya · DN-64 performans · DN-65 platformlar arası determinizm · DN-66 uzun fuzz | §9'daki tüm ön kayıtlı hedefler veya sınıflandırılmış istisna raporları |
 | **M7 Kapanış** | DN-70 bağımsız denetim + sürüm 1.0 | Denetçi her kampanyanın bir parçasını yeniden çalıştırıp aynı sonucu aldı |
 
-**Paralellik (D14-K4):** Önce DN-00 → DN-01 → DN-02 yürütülür. M1 ve DN-23, kendi JSON bağımlılıkları karşılandığında başlar. M2 ve M3 kısmen paralel yürür: DN-30 yalnız `prust-format`'a bağlıdır. M4, M2'nin adaptörüne bağlıdır. DN-60, DN-10 tamamlandıktan sonra başlayabilir; DN-61 ise DN-60 tamamlandıktan sonra başlar (DN-10 → DN-60 → DN-61).
+**Paralellik (D14-K4):** Önce DN-00 → DN-01 → DN-02 yürütülür. M1 ve DN-23, kendi JSON bağımlılıkları karşılandığında başlar. M2 ve M3 kısmen paralel yürür: DN-30 yalnız `prust-format`'a bağlıdır. M4, M2'nin adaptörüne bağlıdır. DN-60, DN-10 tamamlandıktan sonra başlayabilir. DN-61 ise DN-60 tamamlandıktan sonra başlar (DN-10 → DN-60 → DN-61).
 
 **Düzeltme döngüsü (her kampanyada):** başarısızlık → imzaya göre gruplama (`failures.jsonl` → kova) → kova başına minimal örnek (lisans uyumlu ya da elle yeniden yazılmış) → T2'ye fixture olarak eklenir → düzeltme PR'ı → kampanyanın ilgili parçaları yeniden çalıştırılır → kova kapanır. Kova durumu `docs/evidence/donusturucu/triage.md`'de tutulur.
 
