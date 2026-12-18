@@ -11,7 +11,7 @@ config.cpuCount = 2
 config.memorySize = 1024 * 1024 * 1024
 let boot = VZLinuxBootLoader(kernelURL: urls[0])
 boot.initialRamdiskURL = urls[1]
-boot.commandLine = "console=hvc0 alpine_dev=sr0 modules=loop,squashfs,sd-mod,usb-storage quiet"
+boot.commandLine = "console=hvc0 rdinit=/bin/sh"
 config.bootLoader = boot
 do {
     if urls.count == 3 {
