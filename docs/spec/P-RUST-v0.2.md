@@ -1,6 +1,6 @@
 # P-Rust v0.2 — dönüştürücü ikili biçimi (İNCELEME ADAYI)
 
-**Durum:** İnceleme adayı; konteyner, dosya ağacı, geri üretim ve bölüm kayıtları için önerilen düzen tanımlanmıştır. Bağımsız altın vektörler ve son inceleme tamamlanmamıştır. Bu belge kapı veya uygulanabilir tam spec onayı değildir. D13, D14 ve v0.1 kilitli kalır. D14 uyarınca v0.1'in Ret sınıfı reddedilmeden opak taşınır.
+**Durum:** Bağımsız standart ve temiz oda ajan incelemeleri tamamlandı; merge sonrası v0.2 bağlayıcıdır. Bağımsız altın vektörler henüz tamamlanmamıştır. Bu belge kapı veya ürün testi onayı değildir. D13, D14 ve v0.1 kilitli kalır. D14 uyarınca v0.1'in Ret sınıfı reddedilmeden opak taşınır.
 
 ## 1. Kodlama ve sınırlar
 
@@ -134,7 +134,7 @@ Reimport eski ve yeni dosyaları içerik özetine göre karşılaştırır; ayn�
 
 ## 8. İnceleme ve bağımsız vektörler
 
-Bu inceleme adayı kilitli değildir. Temiz oda çözücü incelemesi ve bağımsız reviewer kararı beklenir; gerçek T1 altın vektörleri DN-11 görevidir. Temsili kayıt örnekleri ürün testi veya tamamlanmış vektör sayılmaz.
+Bu sürüm bağımsız standart ve temiz oda ajanlarınca incelendi; merge sonrası bağlayıcıdır. Gerçek T1 altın vektörleri DN-11 görevidir. Temsili kayıt örnekleri ürün testi veya tamamlanmış vektör sayılmaz.
 
 Ek kayıt örnekleri: tek boş blob `01 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 00 00` (count, SHA-256(boş), uzunluk ve parça sayısı). Boş blob ID 0’a işaret eden `a` adlı mode=0, edition=0 L0 dosyasının tek FILE_TABLE kaydı `01 01 61 00 00 00 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55`. Bir baytlık `00` yükü için dizin girdisi (kind=2, critical=1, offset=100, len=1) `02 01 64 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; bu tek başına tam paket değildir.
 
