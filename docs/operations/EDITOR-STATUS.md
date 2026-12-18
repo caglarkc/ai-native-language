@@ -13,3 +13,9 @@ Yerel doğrulamalar:
 Manifest beklentidir, yürütme kaydı değildir. Ürün, mock CPU/edit ve gerçek entegrasyon testleri çalıştırılmadı. EDT-07, gerçek D14 artefaktları, ayrı verifier hedef kanıtı ve atanmış entegrasyon sahibi olmadığı için blocked; pinli v0.2, codec/hash/format/sema yetenekleri ve negatif izolasyon kanıtı gerekir. Eğitim EGT-11/19 yalnız eğitim sahibi tarafından güncellenir.
 
 EDT-00/01 kabulü ve merge sonrası bağımlılıkları karşılanan sonraki işler EDT-02, EDT-03, EDT-04 ve EDT-05'tir. Yeni oturum [planı](../plan/editor/PLAN.md), [görevleri](../plan/editor/gorevler.json) ve [yönetici promptunu](../../prompts/editor/YURUTUCU_BASLANGIC.md) okur; checkout, açık PR, sabit SHA ve aktif yazıcıyı yeniden doğrular.
+
+## EDT-02 inceleme adayı
+
+[#74](https://github.com/caglarkc/ai-native-language/issues/74), [taslak PR #76](https://github.com/caglarkc/ai-native-language/pull/76): adapter kodu `2db284b846737f3dad8f3d73f2862ba77f19432d`; kapanış adayı `done`; sabit son HEAD bağımsız incelemesi ve PR CI [PR #76](https://github.com/caglarkc/ai-native-language/pull/76) üzerinde izlenir. [Rust CI](https://github.com/caglarkc/ai-native-language/actions/runs/50410759304) Ubuntu ve macOS üzerinde `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo nextest run --locked --no-tests=pass` geçti; her platformda 5 test geçti, 0 atlandı. İlk fmt denemeleri başarısız oldu ve bu koşularda clippy/test aşamaları çalışmadı; sonraki koşu yukarıdaki kanıttır.
+
+Rust testleri adapter için sentetik fixture alt kümesidir; bağımsız fixture manifestinin yürütücüsü değildir. Mock CPU edit/repair, gerçek D14 veya verifier entegrasyonu kanıtlanmadı. EDT-03 ve EDT-04 bağımlılıkları hazır; EDT-07 gerçek D14 yetenekleri, ayrı verifier negatif izolasyon kanıtı ve entegrasyon sahibi beklediğinden blocked kalır.

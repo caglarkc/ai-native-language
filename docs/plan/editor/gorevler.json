@@ -59,14 +59,19 @@
       "deps": [
         "EDT-00"
       ],
-      "status": "planned",
+      "status": "done",
       "outputs": [
         "Tek JSON, duplicate/UTF-8/bayt/rol/target ve sabit bağ negatif fixture testleri geçti"
       ],
       "acceptance": [
         "Tek JSON, duplicate/UTF-8/bayt/rol/target ve sabit bağ negatif fixture testleri geçti"
       ],
-      "evidence": []
+      "evidence": [
+        "https://github.com/caglarkc/ai-native-language/issues/74",
+        "https://github.com/caglarkc/ai-native-language/pull/76",
+        "https://github.com/caglarkc/ai-native-language/actions/runs/50410759304",
+        "https://github.com/caglarkc/ai-native-language/commit/2db284b846737f3dad8f3d73f2862ba77f19432d"
+      ]
     },
     {
       "id": "EDT-03",
