@@ -58,6 +58,7 @@ impl<'a> Prepared<'a> {
     pub fn mask<E: ConstraintEngine>(&self, engine: &E) -> E::Mask {
         engine.mask(self.bound.binding().target_id, self.bound.binding().op)
     }
+    /// Caller must reuse the same trusted request and tokenizer pins for repair.
     pub fn context(&self, req: &Request<'_>, tokenizer: &impl Tokenizer) -> Result<Context, Error> {
         if tokenizer.revision().is_empty() || req.runtime_revision.is_empty() {
             return Err(Error::InvalidPin);
@@ -249,8 +250,29 @@ mod tests {
             Err(Error::ContextOverflow)
         ));
     }
+
     #[test]
     fn mock_edit_repair_uses_original_snapshot() {
+        fn check(candidate: &str, calls: &mut usize) -> Result<(), &'static str> {
+            *calls += 1;
+            if candidate.contains("bad") {
+                Err("allowed syntax error")
+            } else {
+                Ok(())
+            }
+        }
+        fn generate(context: &Context, calls: &mut usize, mask: (String, Op)) -> Vec<u8> {
+            *calls += 1;
+            assert_eq!(mask, ("T".into(), Op::ReplaceExpr));
+            let replacement = if *calls == 1 {
+                "bad"
+            } else {
+                assert!(context.serialized.contains("allowed syntax error"));
+                assert!(context.serialized.contains("previous_replacement"));
+                "good"
+            };
+            format!(r#"{{"schema_version":1,"op":"replace_expr","target_id":"T","replacement":"{replacement}"}}"#).into_bytes()
+        }
         let b = binding();
         let Ok(bound) = bind(&b, "v", "h") else {
             panic!("bind")
@@ -259,40 +281,32 @@ mod tests {
         let prepared = Prepared::new(&bound, &mut scope);
         let original = "// ü\r\nlet x = OLD;\r\n";
         let mut req = request(original);
-        let Ok(first) = prepared.context(&req, &Tokens(0)) else {
-            panic!("context")
-        };
-        req.repair = Some(("bad", "allowed syntax error"));
-        let Ok(second) = prepared.context(&req, &Tokens(0)) else {
-            panic!("context")
-        };
-        assert_ne!(first.digest, second.digest);
-        assert!(second.serialized.contains("allowed syntax error"));
-        let mut candidates = Vec::new();
+        let mut calls = 0;
         let mut checks = 0;
-        for raw in [
-            br#"{"schema_version":1,"op":"replace_expr","target_id":"T","replacement":"bad"}"#
-                .as_slice(),
-            br#"{"schema_version":1,"op":"replace_expr","target_id":"T","replacement":"good"}"#
-                .as_slice(),
-        ] {
-            let Ok(action) = accept_model_action(&bound, "assistant", raw) else {
-                panic!("action")
-            };
-            checks += 1;
-            if checks == 1 {
-                assert_eq!(action.replacement(), "bad");
-            } else {
-                assert_eq!(action.replacement(), "good");
-            }
-            candidates.push(original.replace("OLD", action.replacement()));
-        }
-        assert!(candidates.first().is_some_and(|x| x.contains("bad")));
-        assert!(
-            candidates
-                .last()
-                .is_some_and(|x| x == "// ü\r\nlet x = good;\r\n")
-        );
+        let Ok(first_context) = prepared.context(&req, &Tokens(0)) else {
+            panic!("context")
+        };
+        let first_message = generate(&first_context, &mut calls, prepared.mask(&Mask));
+        let Ok(first_action) = accept_model_action(&bound, "assistant", &first_message) else {
+            panic!("action")
+        };
+        let first_candidate = original.replacen("OLD", first_action.replacement(), 1);
+        let Err(diagnostic) = check(&first_candidate, &mut checks) else {
+            panic!("expected error")
+        };
+        assert_eq!(calls, 1);
+        req.repair = Some((first_action.replacement(), diagnostic));
+        let Ok(second_context) = prepared.context(&req, &Tokens(0)) else {
+            panic!("repair context")
+        };
+        let second_message = generate(&second_context, &mut calls, prepared.mask(&Mask));
+        let Ok(second_action) = accept_model_action(&bound, "assistant", &second_message) else {
+            panic!("action")
+        };
+        let second_candidate = original.replacen("OLD", second_action.replacement(), 1);
+        assert!(check(&second_candidate, &mut checks).is_ok());
+        assert_eq!(second_candidate, "// ü\r\nlet x = good;\r\n");
+        assert_eq!(calls, 2);
         assert_eq!(checks, 2);
         assert_eq!(scope.0, 1);
     }
