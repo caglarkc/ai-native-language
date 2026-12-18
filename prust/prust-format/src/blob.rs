@@ -84,12 +84,11 @@ pub fn read(input: &[u8], limits: Limits) -> Result<Vec<Vec<u8>>, Error> {
         if digest(&data) != expected {
             return Err(Error::BlobHash);
         }
-        if let Some(previous) = previous_hash {
-            if previous > expected
-                || (previous == expected && blobs.last().is_some_and(|b| b >= &data))
-            {
-                return Err(Error::Order);
-            }
+        if let Some(previous) = previous_hash
+            && (previous > expected
+                || (previous == expected && blobs.last().is_some_and(|b| b >= &data)))
+        {
+            return Err(Error::Order);
         }
         previous_hash = Some(expected);
         blobs.push(data);
