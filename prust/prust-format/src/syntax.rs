@@ -65,6 +65,18 @@ pub fn reconstruct(
     level: u64,
     limits: Limits,
 ) -> Result<Vec<Vec<u8>>, Error> {
+    let mut budget = 0;
+    reconstruct_budget(chunks, files, strings, level, limits, &mut budget)
+}
+
+pub(crate) fn reconstruct_budget(
+    chunks: &[Chunk],
+    files: &[Entry],
+    strings: &[&str],
+    level: u64,
+    limits: Limits,
+    budget: &mut usize,
+) -> Result<Vec<Vec<u8>>, Error> {
     if !matches!(level, 1 | 2) {
         return Err(Error::File);
     }
@@ -85,7 +97,6 @@ pub fn reconstruct(
     let mut outputs = Vec::new();
     let mut previous = None;
     let mut total_records = 0usize;
-    let mut total_bytes = 0usize;
     for (chunk, file_id) in chunks.iter().zip(expected) {
         let id = usize::try_from(chunk.file).map_err(|_| Error::File)?;
         if previous.is_some_and(|p| p >= id) {
@@ -140,8 +151,8 @@ pub fn reconstruct(
                     let value = strings
                         .get(usize::try_from(*string).map_err(|_| Error::String)?)
                         .ok_or(Error::String)?;
-                    total_bytes = total_bytes.checked_add(value.len()).ok_or(Error::Limit)?;
-                    if total_bytes > limits.output_bytes {
+                    *budget = budget.checked_add(value.len()).ok_or(Error::Limit)?;
+                    if *budget > limits.output_bytes {
                         return Err(Error::Limit);
                     }
                     output.extend_from_slice(value.as_bytes());
@@ -175,6 +186,19 @@ pub fn read(
     level: u64,
     limits: Limits,
 ) -> Result<Vec<Chunk>, Error> {
+    let mut budget = 0;
+    let (chunks, _) = read_budget(input, files, strings, level, limits, &mut budget)?;
+    Ok(chunks)
+}
+
+pub(crate) fn read_budget(
+    input: &[u8],
+    files: &[Entry],
+    strings: &[&str],
+    level: u64,
+    limits: Limits,
+    budget: &mut usize,
+) -> Result<(Vec<Chunk>, Vec<Vec<u8>>), Error> {
     if !matches!(level, 1 | 2) {
         return Err(Error::File);
     }
@@ -206,8 +230,8 @@ pub fn read(
         chunks.push(Chunk { file, records });
     }
     r.finish()?;
-    reconstruct(&chunks, files, strings, level, limits)?;
-    Ok(chunks)
+    let output = reconstruct_budget(&chunks, files, strings, level, limits, budget)?;
+    Ok((chunks, output))
 }
 /// Encode a section after validating its record graph and reconstructed content.
 pub fn write(

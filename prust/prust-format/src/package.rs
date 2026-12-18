@@ -1,4 +1,4 @@
-//! Core package validation. Non-core records are framed but not semantically validated.
+//! Core validation. Non-empty known non-core records are currently rejected as unsupported.
 use crate::{ReadError, Reader, blob, container, files, read_string_pool, syntax};
 
 #[derive(Clone, Copy, Debug)]
@@ -25,6 +25,7 @@ pub enum Error {
     NoSema,
     ContentReference,
     ExcludedPath,
+    UnsupportedNonCoreRecord,
 }
 impl From<container::Error> for Error {
     fn from(e: container::Error) -> Self {
@@ -79,13 +80,18 @@ fn noncore(data: &[u8], cache: bool, limits: Limits) -> Result<usize, Error> {
     if n > limits.noncore_records {
         return Err(Error::NonCoreLimit);
     }
-    for _ in 0..n {
-        r.bytes(limits.noncore_record_bytes)?;
+    if n != 0 {
+        let record = r.bytes(limits.noncore_record_bytes)?;
+        if record.is_empty() {
+            return Err(Error::Read(ReadError::Truncated));
+        }
+        // Non-empty records need section-specific semantic validation, not yet implemented.
+        return Err(Error::UnsupportedNonCoreRecord);
     }
     r.finish()?;
     Ok(n)
 }
-/// Validates core data and framed non-core records. This is not semantic index validation.
+/// Validates core data; non-empty known non-core records are rejected until supported.
 pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
     let container = container::read(input, limits.container)?;
     let strings = read_string_pool(section(&container, 2)?, limits.strings, limits.string_bytes)?;
@@ -107,14 +113,45 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
             return Err(Error::ExcludedPath);
         }
     }
-    let cst = syntax::read(section(&container, 5)?, &files, &strings, 2, limits.syntax)?;
-    let tokens = syntax::read(section(&container, 6)?, &files, &strings, 1, limits.syntax)?;
-    let cst_data = syntax::reconstruct(&cst, &files, &strings, 2, limits.syntax)?;
-    let token_data = syntax::reconstruct(&tokens, &files, &strings, 1, limits.syntax)?;
+    // Reserve the total L0 output budget before cloning any blob references.
+    let mut total_bytes = 0usize;
+    for file in &files {
+        if let files::Payload::File {
+            level: 0,
+            content_ref,
+            ..
+        } = &file.payload
+        {
+            let blob = blobs
+                .get(usize::try_from(*content_ref).map_err(|_| Error::ContentReference)?)
+                .ok_or(Error::ContentReference)?;
+            total_bytes = total_bytes
+                .checked_add(blob.len())
+                .ok_or(Error::NonCoreLimit)?;
+            if total_bytes > limits.syntax.output_bytes {
+                return Err(Error::NonCoreLimit);
+            }
+        }
+    }
+    let (_, cst_data) = syntax::read_budget(
+        section(&container, 5)?,
+        &files,
+        &strings,
+        2,
+        limits.syntax,
+        &mut total_bytes,
+    )?;
+    let (_, token_data) = syntax::read_budget(
+        section(&container, 6)?,
+        &files,
+        &strings,
+        1,
+        limits.syntax,
+        &mut total_bytes,
+    )?;
     let mut cst_iter = cst_data.into_iter();
     let mut token_iter = token_data.into_iter();
     let mut contents = Vec::new();
-    let mut total_bytes = 0usize;
     for (id, file) in files.iter().enumerate() {
         if let files::Payload::File {
             level, content_ref, ..
@@ -129,12 +166,6 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
                 2 => cst_iter.next().ok_or(Error::ContentReference)?,
                 _ => return Err(Error::ContentReference),
             };
-            total_bytes = total_bytes
-                .checked_add(data.len())
-                .ok_or(Error::NonCoreLimit)?;
-            if total_bytes > limits.syntax.output_bytes {
-                return Err(Error::NonCoreLimit);
-            }
             contents.push((id, data));
         }
     }
@@ -303,12 +334,39 @@ mod tests {
         let decoded = decode(&bytes, lim).unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(
             decoded.contents,
-            vec![(0, raw), (1, b"x".to_vec()), (2, b"x".to_vec())]
+            vec![(0, raw.clone()), (1, b"x".to_vec()), (2, b"x".to_vec())]
         );
         assert_eq!(
             encode(&decoded.container, lim).unwrap_or_else(|e| panic!("{e:?}")),
             bytes
         );
+        let mut bounded = lim;
+        bounded.syntax.output_bytes = 4;
+        assert!(decode(&bytes, bounded).is_err());
+        let mut invalid = container.clone();
+        if let Some(s) = invalid.sections.iter_mut().find(|s| s.kind == 7) {
+            s.data = &[1, 0];
+        }
+        assert!(encode(&invalid, lim).is_err());
+        let repeated = vec![
+            entry(b"a", 0, Sha256::digest(&raw).into()),
+            entry(b"b", 0, Sha256::digest(&raw).into()),
+        ];
+        let repeated_table =
+            files::write(&repeated, &blobs, lim.files).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut repeated_container = container.clone();
+        repeated_container.header.tree_digest = files::tree_digest(&repeated);
+        for s in &mut repeated_container.sections {
+            if s.kind == 4 {
+                s.data = &repeated_table;
+            }
+            if s.kind == 5 || s.kind == 6 {
+                s.data = &[0];
+            }
+        }
+        let repeated_bytes = encode(&repeated_container, lim).unwrap_or_else(|e| panic!("{e:?}"));
+        bounded.syntax.output_bytes = 5;
+        assert!(decode(&repeated_bytes, bounded).is_err());
         let mut broken = bytes.clone();
         if let Some(last) = broken.last_mut() {
             *last ^= 1;
