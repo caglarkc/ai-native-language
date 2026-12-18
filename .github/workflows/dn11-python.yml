@@ -1,0 +1,21 @@
+name: DN-11 Python reference
+on:
+  pull_request:
+    paths:
+      - 'reference/py-decoder/**'
+      - 'docs/spec/vectors/**'
+      - '.github/workflows/dn11-python.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            reference/py-decoder
+            docs/spec/vectors
+      - run: python3 -m unittest discover -s reference/py-decoder -v
