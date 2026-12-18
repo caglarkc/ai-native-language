@@ -1,5 +1,11 @@
 # EGT-00/01 — NeMo demo ön kayıt taslağı ve fixture kökeni
 
+Kaynak üretici ve fixture kodu PR #72 merge ebeveynindedir; merge veya sonraki yürütücü SHA'sı ile aynı olması gerekmez. Fixture kaynak commit'i ve aşağıdaki kanonik veri hash'i ayrı kaydedilip yürütme öncesi doğrulanır.
+
+Bağımsız Terra/high inceleme: PR #72 başı `3947859b770fde98541b9fed6c83966ee6fbd707`, merge `23e7432f62ca6b25c689e979627a063974fceda6`; EGT-00 tarif, eşik, panel hedefi ve kaynak kapsamı PASS. Ortam, maske, GPU ve mühürlü panel sonraki kapılardır. EGT-01 hak, aile ve sınırlı benchmark taraması kabul edildi. Bağımsız custodian aynı merge SHA'da taramayı yeniden üretti.
+
+Benchmark taraması: BigCode HumanEvalPack Rust revision `309a63fe9525988867e48b66ddd3a4ac56d0f32b`, 497152 kaynak baytı SHA-256 `01ece28eaf490d7af037ce53095083dacfd38022cf5b82662ccb78024dc269a1`; bellekte 144 aday ve 164 görev için üçer alanın 3×3 token çiftlerinde `SequenceMatcher(autojunk=False)` ile 212544 karşılaştırma; ≥0.90 eşleşme sıfır, azami 0.553191. Benchmark verisi diske veya eğitime alınmadı. Bu kural genel anlamsal sızıntısızlık kanıtı değildir; mühürlü panel ve türevleri ayrıca taranır.
+
 İş #70. Bu kayıt ölçümden önceki ön kayıttır; veri yeterliliği, tokenizer, ortam ve bağımsız panel kapıları açıkken eğitim yetkisi veya başarılı pilot değildir.
 
 ## Sabit tarif ve karar

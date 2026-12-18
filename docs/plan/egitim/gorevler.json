@@ -22,8 +22,10 @@
       "role": "protocol",
       "title": "Ön kayıt ve tek tarif",
       "deps": [],
-      "status": "planned",
-      "evidence": [],
+      "status": "done",
+      "evidence": [
+        "docs/evidence/EGT-00-01-nemo-prereg.md"
+      ],
       "outputs": [
         "Tarif, 40 görev hedefi, eşik, süre ve karşılaştırma ön kaydı"
       ],
@@ -36,8 +38,10 @@
       "role": "data",
       "title": "Hak, veri splitleri ve leakage",
       "deps": [],
-      "status": "planned",
-      "evidence": [],
+      "status": "done",
+      "evidence": [
+        "docs/evidence/EGT-00-01-nemo-prereg.md"
+      ],
       "outputs": [
         "Kaynak ve split manifesti, hak ve near-duplicate denetimi"
       ],
@@ -337,8 +341,10 @@
       "deps": [
         "EGT-01"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "blocked",
+      "evidence": [
+        "docs/evidence/EGT-18-vz-probe.md"
+      ],
       "outputs": [
         "Yetkili verifier hedefi, köprü ve setup/self-smoke kaydı"
       ],

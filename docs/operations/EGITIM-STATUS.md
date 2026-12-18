@@ -1,6 +1,6 @@
 # Eğitim durumu ve devam kaydı
 
-İki aşamalı plan başlangıcı. 18 görev `planned`, EGT-06 `in_progress`, EGT-11 `blocked` ve donanım gözlemi kısmi kanıttır. Demo için Mistral-Nemo-Instruct-2407 önerildi. Qwen/Qwen4-35B-A3B kullanıcı tarafından ikinci aşama hedefi seçildi. Hiçbir model ağırlığı indirilmedi, eğitim veya model testi yapılmadı.
+İki aşamalı plan başlangıcı. EGT-00/01 kanıtı PR #72'de, EGT-18 araştırması [iş #73 ve VZ denemesinde](../evidence/EGT-18-vz-probe.md) kayıtlıdır. Görevlerin güncel durumu görev JSON'undadır. Demo için Mistral-Nemo-Instruct-2407 önerildi. Qwen/Qwen4-35B-A3B kullanıcı tarafından ikinci aşama hedefi seçildi. Hiçbir model ağırlığı indirilmedi, eğitim veya model testi yapılmadı.
 
 A100 veya G4 birincil kullanım için kullanıcıca kabul edildi. [Canlı gözlem](2026-12-18-colab-donanim-gozlemi.md) G4 yerine A100 80 GiB gösterdi. Bu gözlem herhangi bir profilin eğitim için fit olduğunu kanıtlamaz. A100 40 GiB dahil her gerçek tahsis ayrıca sınanır. G4 belleği ölçülmedi ve aktif eğitim oturumu yoktur. Kullanıcı yaklaşık 20 saat bekliyor, ayrı harcama yetkisi verilmedi. F00 geçerlidir. T4 veya L4 yalnız ana hat sonrası ayrı sınırlı taşınabilirlik smoke önerisidir.
 
