@@ -81,3 +81,81 @@ def tree_digest(entries):
             encoded.extend(framed(value))
         previous = path
     return hashlib.sha256(encoded).digest()
+
+
+def read_container(data, max_sections=4096):
+    """Read and authenticate the directory; payload semantics are not yet decoded."""
+    import hashlib
+    r = Reader(data)
+    if r.take(8) != b"PRUST02\0":
+        raise FormatError("magic")
+    major, minor = r.u(), r.u()
+    if major != 0 or minor < 2:
+        raise FormatError("version")
+    rustc, ra = r.text(), r.text()
+    kinds = r.u()
+    digest = r.take(32)
+    exclusion_count = r.u()
+    if exclusion_count > len(data):
+        raise FormatError("exclusion count")
+    exclusions = [r.bytes() for _ in range(exclusion_count)]
+    if any(not p or b"\0" in p or any(c in (b"", b".", b"..") for c in p.split(b"/")) for p in exclusions):
+        raise FormatError("exclusion path")
+    if any(a >= b for a, b in zip(exclusions, exclusions[1:])):
+        raise FormatError("exclusion order")
+    context_count = r.u()
+    if context_count == 0 or context_count > len(data):
+        raise FormatError("context count")
+    contexts = []
+    for _ in range(context_count):
+        start = r.pos
+        target = r.text()
+        if not target or any(not x or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_" for c in x) for x in target.split("-")):
+            raise FormatError("target")
+        flags = r.u()
+        if flags & ~31:
+            raise FormatError("context flags")
+        for _ in range(2):
+            count = r.u()
+            if count > len(data):
+                raise FormatError("context list count")
+            values = [r.bytes() for _ in range(count)]
+            if any(not value for value in values) or any(a >= b for a, b in zip(values, values[1:])):
+                raise FormatError("context values")
+            try:
+                for value in values:
+                    value.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise FormatError("context UTF-8") from exc
+        contexts.append((bytes(r.data[start:r.pos]), flags))
+    if any(a[0] >= b[0] for a, b in zip(contexts, contexts[1:])):
+        raise FormatError("context order")
+    if any((flags & 18) != (contexts[0][1] & 18) for _, flags in contexts):
+        raise FormatError("context options")
+    count = r.u()
+    if count > max_sections:
+        raise FormatError("section limit")
+    entries = []
+    for _ in range(count):
+        entries.append((r.u(), r.u(), r.u(), r.u(), r.take(32)))
+    current = r.pos
+    previous = 0
+    sections = {}
+    for kind, flags, offset, length, expected in entries:
+        if kind <= previous or kind == 1 or flags & ~1:
+            raise FormatError("directory ordering or flags")
+        if 2 <= kind <= 14 and flags != (0 if kind == 13 else 1):
+            raise FormatError("section flags")
+        if kind > 14 and flags & 1:
+            raise FormatError("unknown critical section")
+        if offset != current or length > len(data) - current:
+            raise FormatError("section bounds")
+        value = bytes(r.data[current:current+length])
+        if hashlib.sha256(value).digest() != expected:
+            raise FormatError("section hash")
+        sections[kind] = value
+        previous, current = kind, current + length
+    if current != len(data) or not set(range(2, 13)).union({14}).issubset(sections):
+        raise FormatError("missing section or trailing bytes")
+    return {"rustc": rustc, "ra": ra, "kinds": kinds, "tree_digest": digest,
+            "exclusions": exclusions, "contexts": contexts, "sections": sections}
