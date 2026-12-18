@@ -49,14 +49,17 @@
       "id": "EGT-02",
       "role": "tester",
       "title": "Bağımsız fixture ve sandbox testleri",
-      "deps": [],
+      "deps": [
+        "EGT-01",
+        "EGT-18"
+      ],
       "status": "planned",
       "evidence": [],
       "outputs": [
         "Aksiyon hash/revision/atomiklik, dokunulmayan bayt, cargo ve yalıtım negatif testleri"
       ],
       "acceptance": [
-        "Aksiyon hash/revision/atomiklik, dokunulmayan bayt, cargo ve yalıtım negatif testleri"
+        "Split sonrası bağımsız mühürlü fixture ve kâhinler, gerçek verifier hedefinde negatif yalıtım ve köprü testleri kanıtlandı"
       ]
     },
     {
@@ -80,6 +83,7 @@
       "role": "implementer",
       "title": "Veri, aksiyon ve değerlendirme harness",
       "deps": [
+        "EGT-00",
         "EGT-01",
         "EGT-02"
       ],
@@ -89,7 +93,7 @@
         "Completion mask ve eksik truncation red testleri, sabit payda ve bağımsız fixture"
       ],
       "acceptance": [
-        "Completion mask ve eksik truncation red testleri, sabit payda ve bağımsız fixture"
+        "Pinli Nemo template ve completion mask, tek BOS, pad/EOS loss, taşma ve truncation negatif testleri, mühürlü veriye erişimsiz harness doğrulandı"
       ]
     },
     {
@@ -131,8 +135,10 @@
       "title": "Kısa preflight ve resume",
       "deps": [
         "EGT-03",
+        "EGT-04",
         "EGT-05",
-        "EGT-06"
+        "EGT-06",
+        "EGT-18"
       ],
       "status": "planned",
       "evidence": [],
@@ -140,7 +146,7 @@
         "Kısa profilde sonlu gradyan, gerçek update, tam restore ve parite doğrulandı"
       ],
       "acceptance": [
-        "Kısa profilde sonlu gradyan, gerçek update, tam restore ve parite doğrulandı"
+        "Yalnız ayrık atılacak sentetik örneklerle gradyan, gerçek update, template mask ve tam restore kanıtlandı. Bu adapter ve optimizer eğitime taşınmadı"
       ]
     },
     {
@@ -151,7 +157,9 @@
         "EGT-01",
         "EGT-04",
         "EGT-05",
-        "EGT-07"
+        "EGT-07",
+        "EGT-17",
+        "EGT-18"
       ],
       "status": "planned",
       "evidence": [],
@@ -169,7 +177,8 @@
       "deps": [
         "EGT-02",
         "EGT-04",
-        "EGT-08"
+        "EGT-08",
+        "EGT-18"
       ],
       "status": "planned",
       "evidence": [],
@@ -193,8 +202,9 @@
         "Sabit SHA ve sonuçlar tekrarlandı, eşik ve sınırlamalarla ara karar kaydedildi"
       ],
       "acceptance": [
-        "Sabit SHA ve sonuçlar tekrarlandı, eşik ve sınırlamalarla ara karar kaydedildi"
-      ]
+        "Sabit SHA ve 40 eşlenik sonuç bağımsız incelendi. outcome pass, fail veya inconclusive olarak kanıtla raporlandı"
+      ],
+      "outcome": "pending"
     },
     {
       "id": "EGT-11",
@@ -203,14 +213,15 @@
       "deps": [
         "EGT-02"
       ],
-      "status": "planned",
+      "status": "blocked",
       "evidence": [],
       "outputs": [
         "D14 ve downstream deterministik yürütücü, git/spec SHA, fixture ve entegrasyon doğrulandı"
       ],
       "acceptance": [
         "D14 ve downstream deterministik yürütücü, git/spec SHA, fixture ve entegrasyon doğrulandı"
-      ]
+      ],
+      "blocker": "Harici D14 dönüştürücü artefaktları ve kapsam dışı deterministik editör henüz kanıtlanmadı. Entegrasyon sahibi atanacak."
     },
     {
       "id": "EGT-12",
@@ -226,8 +237,11 @@
         "Demo incelemesi ve gerçek arayüz sonrası kullanıcı devam kararı ile yetki kaydedildi"
       ],
       "acceptance": [
-        "Demo incelemesi ve gerçek arayüz sonrası kullanıcı devam kararı ile yetki kaydedildi"
-      ]
+        "EGT-10 pass, EGT-11 gerçek entegrasyon kanıtı ve kullanıcı go doğrulandı"
+      ],
+      "requires_outcomes": {
+        "EGT-10": "pass"
+      }
     },
     {
       "id": "EGT-13",
@@ -255,7 +269,8 @@
       "deps": [
         "EGT-13",
         "EGT-01",
-        "EGT-04"
+        "EGT-04",
+        "EGT-19"
       ],
       "status": "planned",
       "evidence": [],
@@ -296,7 +311,57 @@
         "Qwen için sabit yükleyici, quant ve yeni adapter entegrasyonu"
       ],
       "acceptance": [
-        "Yeni tokenizer/template ve completion mask testleri, checkpoint uyumluluğu ve model aileleri arası adapter aktarımı yapılmadığı bağımsız incelendi"
+        "Ayrı pinli Qwen ortamı, tokenizer/template ve mask, text-only MoE/GDN modül/dtype, reasoning_effort=off ve adapter kapalı parite testleri bağımsız incelendi"
+      ]
+    },
+    {
+      "id": "EGT-17",
+      "role": "manager",
+      "title": "Uzun demo profil yetkisi ve ölçülmüş fizibilite",
+      "deps": [
+        "EGT-07"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Yetkili uzun koşu profili, F00 ve kaynak koşulları, profil değişiminde restore ve ölçülmüş indirme/eğitim/değerlendirme ETA geçerlendi"
+      ],
+      "acceptance": [
+        "Yetkili uzun koşu profili, F00 ve kaynak koşulları, profil değişiminde restore ve ölçülmüş indirme/eğitim/değerlendirme ETA geçerlendi"
+      ]
+    },
+    {
+      "id": "EGT-18",
+      "role": "implementer",
+      "title": "Ayrı çevrimdışı verifier ve kontrollü köprü",
+      "deps": [
+        "EGT-01"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Gerçek yetkili hedefte bağımsız negatif ağ, Drive, sır, trial izolasyonu ve köprü hatası testleri kanıtlandı"
+      ],
+      "acceptance": [
+        "Gerçek yetkili hedefte bağımsız negatif ağ, Drive, sır, trial izolasyonu ve köprü hatası testleri kanıtlandı"
+      ]
+    },
+    {
+      "id": "EGT-19",
+      "role": "implementer",
+      "title": "Gerçek A verisi ve değerlendirme sözleşmesine geçiş",
+      "deps": [
+        "EGT-01",
+        "EGT-04",
+        "EGT-11"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Pinli adapter/şema/fixture ve dönüşüm manifesti, haklar, leakage ve mühürlü panel koruması bağımsız doğrulandı"
+      ],
+      "acceptance": [
+        "Pinli adapter/şema/fixture ve dönüşüm manifesti, haklar, leakage ve mühürlü panel koruması bağımsız doğrulandı"
       ]
     }
   ]

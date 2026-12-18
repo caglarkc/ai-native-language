@@ -1,6 +1,6 @@
 # D16 — İki aşamalı eğitim ve Colab yönü
 
-2026-12-18 kullanıcı yönü. Önce küçük bir demo ve test paketi hazırlanır. Demo incelendikten sonra kullanıcı devam kararı verirse Qwen4 aşamasına geçilir. [D13](D13-rust-tek-hedef.md), [D14](D14-donusturucu-kapsami.md), D15 ve v0.1 dosyaları değiştirilmez.
+2026-12-18 kullanıcı yönü. Önce küçük bir demo ve test paketi hazırlanır. Demo incelendikten sonra kullanıcı devam kararı verirse Qwen4 aşamasına geçilir. [D13](D13-rust-tek-hedef.md), [D14](D14-donusturucu-kapsami.md), D15 ve v0.1 dosyaları değiştirilmez. Kullanıcının bu dar aşama kararı D13-K6 40–48 GB profilini yetkilendirilmiş tahsis için değiştirir ve GRPO uygulamasını demo ile zorunlu Qwen aşamasından sonraya erteler. D13 dosyası değişmez.
 
 ## Model ve yönetim
 
@@ -8,6 +8,6 @@ Kullanıcının yetkilendirdiği seçim kapsamında demo için [Mistral-Nemo-Ins
 
 Kullanıcı ikinci aşama hedefi olarak [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) seçti. Demoda Qwen indirilmez veya eğitilmez. İkinci aşamada yeni checkpoint ve adapter, ayrı uygunluk testi ve kullanıcı devam kararı gerekir. [Unsloth 4-bit türevi](https://huggingface.co/unsloth/Qwen4-35B-A3B-unsloth-bnb-4bit) ve [eğitim rehberi](https://unsloth.ai/docs/models/qwen4/train) henüz bu projede sınanmamış aday yoldur. İki modelin adapter'ları aktarılmaz.
 
-Eğitim yöneticisi GPT-6.2 Sol'dur. Yetkili Colab eğitim ve model testlerini computer use ile bizzat yürütür. Kod ve test uygulamasını AGENTS politikasındaki Terra/high alt ajanlara devreder. Kullanıcı G4'ü öncelikli istedi. [Canlı gözlem](../operations/2026-12-18-colab-donanim-gozlemi.md) G4 yerine A100 80 GiB verdi. Kullanıcı bu profili yalnız ilk kısa uygunluk testi için kabul etti. Eski A100 40 GiB gözlemi eşdeğer onay değildir. G4 gerçek tahsisi ölçülmedi. Daha uzun demo veya farklı profil için geçerli yetki ve F00 koşulları doğrulanır.
+Eğitim yöneticisi GPT-6.2 Sol'dur. Yetkili Colab eğitim ve model testlerini computer use ile bizzat yürütür. Kod ve test uygulamasını AGENTS politikasındaki Terra/high alt ajanlara devreder. Kullanıcı sonraki yönlendirmesinde A100 veya G4 ailesini birincil çalışma için kabul etti. [Canlı gözlem](../operations/2026-12-18-colab-donanim-gozlemi.md) G4 isteğine karşı A100 80 GiB verdi. Eski A100 40 GiB çıktısı da gözlendi, G4 ölçülmedi. Seçilen gerçek profilin sığma, throughput ve restore yeterliliği doğrulanmadan uzun koşuya geçilmez. Aynı yetkili kapsam, F00 ve kaynak sınırları içinde aile değişimi için yeniden sorulmaz. Kullanıcı T4 veya L4 üzerinde daha sonra taşınabilirlik smoke'u istedi. Bu ana eğitim alternatifi değildir.
 
 Kullanıcı yaklaşık 20 saat bekliyor ve bu planlama için ayrı parasal bütçe vermedi. Önerilen sayaç tüm denemeler, kesintiler, devamlar ve kendi tahsisli boşta oturumlarımızın duvar süresidir. 20 saate gelmeden durulur. Mevcut gözlem süresi kesin kaydedilmediği için belirsizlik olarak dahil edilir. Ön ödemeli CU da kaynak kullanımıdır. Satın alma veya geniş ücret yetkisi çıkarılmaz. [Plan](../plan/egitim/PLAN.md) altı saatlik demo penceresini önerir, bu bir yetki veya süre garantisi değildir.
