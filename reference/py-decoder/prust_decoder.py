@@ -330,7 +330,7 @@ def _read_chunks(data, pool, entries, level, max_records=10000000):
 def decode_package(data, max_sections=4096, max_records=10000000):
     """Decode core tree sections; semantic/index section validation is pending."""
     container = read_container(data, max_sections=max_sections)
-    if container["kinds"] != 1:
+    if container["kinds"] < 1:
         raise FormatError("unsupported kind table version")
     sections = container["sections"]
     pool = read_string_pool(sections[2])
