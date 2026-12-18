@@ -1,0 +1,34 @@
+name: DN-01 feasibility
+on:
+  pull_request:
+    paths:
+      - 'prust/**'
+      - 'scripts/donusturucu/dn01_sample.py'
+      - '.github/workflows/dn01-feasibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build measurement executable and workspace
+        working-directory: prust
+        run: |
+          rustup show active-toolchain
+          cargo build --locked --workspace --all-targets
+      - name: Measure pinned sample
+        working-directory: prust
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ../scripts/donusturucu/dn01_sample.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dn01-results
+          path: prust/dn01-results.json
+          if-no-files-found: warn
