@@ -1,5 +1,5 @@
 import unittest
-from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest, _read_chunks, framed_records, validate_manifests, validate_struct_index, validate_symbols, validate_project)
+from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest, _read_chunks, framed_records, validate_manifests, validate_struct_index, validate_symbols, validate_project, validate_occurrences, validate_scopes, validate_cache)
 
 class ReaderTests(unittest.TestCase):
     def test_values(self):
@@ -113,6 +113,21 @@ class ProjectTests(unittest.TestCase):
         for bad in ("01 06 00 01 00 00 00 01", "01 07 01 00 00 00 00 00 01"):
             with self.subTest(bad=bad), self.assertRaises(FormatError):
                 validate_project(bytes.fromhex(bad), entries, pool)
+
+class SemanticTests(unittest.TestCase):
+    def test_occurrence_scope_cache(self):
+        entries = [{"kind":0, "level":2, "path":b"a", "content":b"a"}]
+        contexts = [0]
+        validate_occurrences(bytes.fromhex("01 09 00 00 00 00 01 01 00 10 01"), entries, contexts, {0:[(0,1,118)]}, {})
+        validate_scopes(bytes.fromhex("01 09 00 00 00 00 00 01 00 00 00"), entries, contexts, {})
+        validate_cache(bytes.fromhex("01 01 06 00 00 00 00 01 00"), entries, [b"a"], contexts)
+        validate_cache(bytes.fromhex("02 ff ff"), entries, [], contexts)
+        with self.assertRaises(FormatError):
+            validate_occurrences(bytes.fromhex("01 09 00 00 00 00 01 00 00 10 01"), entries, contexts, {0:[(0,1,118)]}, {})
+        with self.assertRaises(FormatError):
+            validate_scopes(bytes.fromhex("01 09 00 00 01 00 00 01 00 00 00"), entries, contexts, {})
+        with self.assertRaises(FormatError):
+            validate_cache(bytes.fromhex("01 01 06 00 00 00 00 02 00"), entries, [b"a"], contexts)
 
 if __name__ == "__main__":
     unittest.main()

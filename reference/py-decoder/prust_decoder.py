@@ -545,3 +545,103 @@ def validate_sections_7_10(sections, entries, pool, contexts):
     validate_symbols(sections[10], entries, pool, contexts, cst, token_counts)
     if not (contexts[0][1] & 2) and framed_records(sections[10]):
         raise FormatError("symbols present without semantics")
+
+
+def _token_spans(data, pool, cst_mode):
+    r = Reader(data)
+    result = {}
+    for _ in range(bounded_count(r)):
+        fid, n = r.u(), bounded_count(r)
+        position, tokens = 0, []
+        for _ in range(n):
+            tag = r.u() if cst_mode else 1
+            kind, arg = r.u(), r.u()
+            if tag == 1:
+                end = position + len(_reference(arg, pool, "string"))
+                tokens.append((position, end, kind))
+                position = end
+        result[fid] = tokens
+    r.finish()
+    return result
+
+def _symbols_by_context(data):
+    symbols = {}
+    for r in framed_records(data):
+        context, sid = r.u(), r.u()
+        for _ in range(5): r.u()  # kind, name, path, definition file and ordinal
+        scope = r.u()
+        for _ in range(4): r.u()
+        r.finish()
+        symbols[(context, sid)] = scope - 1 if scope else None
+    return symbols
+
+def validate_occurrences(data, entries, contexts, tokens, symbols):
+    keys = []
+    for r in framed_records(data):
+        ctx, fid, ordinal = r.u(), r.u(), r.u()
+        _reference(ctx, contexts, "context")
+        entry = _file(fid, entries)
+        start, end = _span(r, entry)
+        tag, binding, role, flags = r.u(), r.u(), r.u(), r.u()
+        r.finish()
+        _ordered(keys, (ctx, fid, ordinal, start, end, role))
+        if entry["level"] == 0 or tag > 1 or role > 16 or flags & ~15:
+            raise FormatError("occurrence fields")
+        first, last, _ = _reference(ordinal, tokens.get(fid, []), "token")
+        if start < first or end > last:
+            raise FormatError("occurrence token span")
+        if (tag == 0 and (ctx, binding) not in symbols) or (tag == 1 and binding > 9):
+            raise FormatError("occurrence binding")
+
+def validate_scopes(data, entries, contexts, symbols):
+    groups, keys, memberships = {}, [], {}
+    for r in framed_records(data):
+        ctx, sid, parent, fid = r.u(), r.u(), r.u(), r.u()
+        _reference(ctx, contexts, "context")
+        entry = _file(fid, entries)
+        span = _span(r, entry)
+        kind = r.u()
+        if kind > 6: raise FormatError("scope kind")
+        group = groups.setdefault(ctx, [])
+        if sid != len(group) or (parent and parent-1 >= sid):
+            raise FormatError("scope id or parent")
+        if parent:
+            pfid, pspan, _ = group[parent-1]
+            if fid == pfid and (span[0] < pspan[0] or span[1] > pspan[1]):
+                raise FormatError("scope span")
+        _ordered(keys, (ctx, sid))
+        members = []
+        for _ in range(bounded_count(r)):
+            member = r.u()
+            _ordered(members, member)
+            if (ctx, member) not in symbols or symbols[(ctx, member)] != sid:
+                raise FormatError("scope membership")
+            memberships[(ctx, member)] = sid
+        pairs = []
+        for _ in range(bounded_count(r)):
+            pair = (r.u(), r.u())
+            _ordered(pairs, pair)
+            if any((ctx, v) not in symbols for v in pair):
+                raise FormatError("shadow reference")
+        r.finish()
+        group.append((fid, span, parent))
+    for key, scope in symbols.items():
+        if scope is not None and memberships.get(key) != scope:
+            raise FormatError("symbol scope reciprocity")
+    return groups
+
+def validate_cache(data, entries, pool, contexts):
+    r = Reader(data)
+    version = r.u()
+    if version != 1:
+        return
+    records = framed_records(r.take(len(r.data) - r.pos))
+    keys = []
+    for item in records:
+        ctx, tag, fid = item.u(), item.u(), item.u()
+        _reference(ctx, contexts, "context")
+        if tag > 3: raise FormatError("cache tag")
+        span = _span(item, _file(fid, entries))
+        value = _reference(item.u(), pool, "string")
+        item.finish()
+        _ordered(keys, (ctx, tag, fid, span[0], span[1], value))
