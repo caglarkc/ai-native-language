@@ -3,7 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 python3 -c 'import os; s=os.statvfs("."); assert s.f_bavail*s.f_frsize >= 6442450944, "insufficient free disk"'
-dest="$PWD/.agent-local/egt18-assets"
+mode="${1:-synthetic}"
+case "$mode" in synthetic) init=trusted-smoke-init.sh; tag=s ;; blackbox) init=blackbox-init.sh; tag=b ;; *) exit 2 ;; esac
+dest="$PWD/.agent-local/vz-$tag"
 mkdir -p .agent-local
 mkdir "$dest"  # Refuse to overwrite an existing asset directory.
 mkdir -m 700 "$dest/gnupg"
@@ -38,7 +40,7 @@ for part in rustc cargo rust-std; do
   tar -xf "$dest/$part.tar.xz" --strip-components 2 -C "$dest/root/usr" "$part-1.100.1-aarch64-unknown-linux-musl/$component"
 done
 cp "$dest/libgcc.apk" "$dest/root/libgcc.apk"
-cp scripts/egt18/trusted-smoke-init.sh "$dest/root/init"
+cp "scripts/egt18/$init" "$dest/root/init"
 chmod 755 "$dest/root/init"
 tar -xf "$dest/iso" -C "$dest" boot/vmlinuz-virt
 python3 scripts/egt18/unpack-kernel.py "$dest/boot/vmlinuz-virt" "$dest/Image"

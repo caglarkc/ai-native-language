@@ -8,7 +8,7 @@ from result import parse_result
 LIMIT = 128 * 1024
 
 
-def run_trusted(launcher, kernel, initrd, nonce, timeout=120):
+def run_trusted(launcher, kernel, initrd, nonce, timeout=120, parser=parse_result):
     if not 0 < timeout <= 120:
         raise ValueError('timeout')
     # The caller must verify the launcher and image hashes before calling.
@@ -30,7 +30,7 @@ def run_trusted(launcher, kernel, initrd, nonce, timeout=120):
             if not chunk:
                 if proc.wait(timeout=5) != 0:
                     raise ValueError('guest process failed')
-                return parse_result(bytes(data), nonce)
+                return parser(bytes(data), nonce)
             data.extend(chunk)
             if len(data) > LIMIT:
                 raise ValueError('guest output limit')

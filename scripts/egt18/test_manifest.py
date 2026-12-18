@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import gzip
+from blackbox import compare_output, make_overlay, parse_check
 from manifest import apply_manifest
 from overlay import build_overlay
 from result import parse_result
@@ -64,6 +65,30 @@ class ManifestTests(unittest.TestCase):
                 run_trial(raw, '/nonexistent', '/nonexistent', '', '', 'fixed', 'v1', self.base, oracle,
                           hashlib.sha256(self.base).hexdigest(), '0' * 64)
             start.assert_not_called()
+
+    def test_blackbox_boundary_and_cardinality(self):
+        raw = json.dumps(self.doc).encode()
+        nonce = 'b' * 32
+        check = gzip.decompress(make_overlay(raw, nonce, 'fixed', 'v1', self.base, 'check', ()))
+        self.assertNotIn(b'input/cases\0', check)
+        self.assertNotIn(b'input/driver.rs\0', check)
+        final = gzip.decompress(make_overlay(raw, nonce, 'fixed', 'v1', self.base, 'final', [('one', 2, 3)]))
+        self.assertIn(b'one,2,3\n', final)
+        self.assertNotIn(b'secret-expected-canary', final)
+        self.assertNotIn(b'4294967279', final)
+        prefix = b'EGT18_CASE:' + nonce.encode() + b':one:5\n'
+        status = b'EGT18_RESULT:' + nonce.encode() + b':PASS:PASS\n'
+        self.assertEqual(compare_output(prefix + status, nonce, {'one': 5}), ('PASS', 'PASS'))
+        self.assertEqual(compare_output(prefix + status, nonce, {'one': 7}), ('PASS', 'FAIL'))
+        check_status = b'EGT18_RESULT:' + nonce.encode() + b':PASS:NOT_RUN\n'
+        self.assertEqual(parse_result(check_status, nonce), ('PASS', 'NOT_RUN'))
+        self.assertEqual(parse_check(check_status, nonce), ('PASS', 'NOT_RUN'))
+        with self.assertRaises(ValueError):
+            parse_check(status, nonce)
+        self.assertEqual(compare_output(check_status, nonce, {'one': 5}), ('FAIL', 'FAIL'))
+        for output in (status, prefix + prefix + status, prefix.replace(b'one', b'other') + status):
+            with self.assertRaises(ValueError):
+                compare_output(output, nonce, {'one': 5})
 
     def test_runner_fail_closed(self):
         nonce = 'a' * 32

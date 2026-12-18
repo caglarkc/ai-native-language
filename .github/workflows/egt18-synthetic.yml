@@ -1,0 +1,22 @@
+name: EGT18 public synthetic checks
+on:
+  pull_request:
+    paths:
+      - 'scripts/egt18/**'
+      - '.github/workflows/egt18-synthetic.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/egt18/**'
+      - '.github/workflows/egt18-synthetic.yml'
+permissions:
+  contents: read
+jobs:
+  public-host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Public synthetic parser and transport tests
+        run: python3 -W error::ResourceWarning scripts/egt18/test_manifest.py
+      - name: Shell syntax
+        run: bash -n scripts/egt18/prepare-trusted-assets.sh scripts/egt18/trusted-smoke-init.sh scripts/egt18/blackbox-init.sh

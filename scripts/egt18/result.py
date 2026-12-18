@@ -11,7 +11,7 @@ def parse_result(data, nonce):
     if len(results) != 1 or not results[0].startswith(expected):
         raise ValueError('missing, duplicate or mismatched result')
     status = results[0][len(expected):]
-    allowed = {b'PASS:PASS', b'PASS:FAIL', b'FAIL:NOT_RUN'}
+    allowed = {b'PASS:PASS', b'PASS:FAIL', b'PASS:NOT_RUN', b'FAIL:NOT_RUN'}
     if status not in allowed:
         raise ValueError('invalid status')
     return tuple(status.decode('ascii').split(':'))

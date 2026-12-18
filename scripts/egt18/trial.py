@@ -7,6 +7,7 @@ import shutil
 import tempfile
 
 from overlay import build_overlay
+from blackbox import make_overlay, compare_output, parse_check
 from runner import run_trusted
 
 KERNEL_SHA = '9704c5270982d8e4fabf85a9aa3a0457c130c582be47ec1b8396e784486a779a'
@@ -48,7 +49,49 @@ def run_trial(raw, assets, launcher, trusted_base_sha, trusted_launcher_sha,
             with base.open('rb') as source:
                 shutil.copyfileobj(source, output, length=1024 * 1024)
             output.write(overlay)
+        stat = os.statvfs(assets)
+        if stat.f_bavail * stat.f_frsize < 6442450944:
+            raise ValueError('insufficient free space before boot')
         return run_trusted(Path(launcher).resolve(strict=True), kernel, name, nonce)
+    finally:
+        if name:
+            Path(name).unlink(missing_ok=True)
+
+
+def run_blackbox(raw, assets, launcher, trusted_base_sha, trusted_launcher_sha,
+                 fixture, revision, base, trusted_fixture_sha, mode, inputs=(), expected=None):
+    if hashlib.sha256(base).hexdigest() != trusted_fixture_sha:
+        raise ValueError('untrusted fixture')
+    if mode == 'check' and (inputs or expected is not None):
+        raise ValueError('check contains final data')
+    if mode == 'final':
+        if not isinstance(expected, dict) or set(expected) != {row[0] for row in inputs}:
+            raise ValueError('expected IDs')
+        if any(type(v) is not int or not 0 <= v <= 4294967295 for v in expected.values()):
+            raise ValueError('expected values')
+    nonce = secrets.token_hex(16)
+    overlay = make_overlay(raw, nonce, fixture, revision, base, mode, inputs)
+    assets = Path(assets).resolve(strict=True)
+    kernel, image = assets / 'Image', assets / 'base.gz'
+    if image.stat().st_size > 1024 ** 3 or digest(image) != trusted_base_sha:
+        raise ValueError('untrusted base')
+    if digest(kernel) != KERNEL_SHA or digest(launcher) != trusted_launcher_sha:
+        raise ValueError('untrusted launcher or kernel')
+    stat = os.statvfs(assets)
+    if stat.f_bavail * stat.f_frsize < 6442450944:
+        raise ValueError('insufficient free space')
+    name = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix='trial-', suffix='.gz', dir=assets, delete=False) as output:
+            name = output.name
+            with image.open('rb') as source:
+                shutil.copyfileobj(source, output, length=1024 * 1024)
+            output.write(overlay)
+        stat = os.statvfs(assets)
+        if stat.f_bavail * stat.f_frsize < 6442450944:
+            raise ValueError('insufficient free space before boot')
+        parser = (lambda data, token: compare_output(data, token, expected)) if mode == 'final' else parse_check
+        return run_trusted(Path(launcher).resolve(strict=True), kernel, name, nonce, parser=parser)
     finally:
         if name:
             Path(name).unlink(missing_ok=True)

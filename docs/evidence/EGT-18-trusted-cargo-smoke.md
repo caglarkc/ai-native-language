@@ -1,6 +1,6 @@
 # EGT-18 — güvenilir guest Cargo denemeleri
 
-İş #73. Bu denemeler model çıktısı içermez; dar, tek kaynaklı sentetik setup/self-smoke kanıtıdır. Yeni mühürlü oracle koşulu uygulanmadığı için EGT-18 `in_review`; bağımsız EGT-02 yalıtım kabulü değildir.
+İş #73. Bu denemeler model çıktısı içermez; dar, tek kaynaklı sentetik setup/self-smoke kanıtıdır. EGT-18 bağımsız inceleme için `in_review`; EGT-02 bağımsız yalıtım kabulü değildir.
 
 Alpine 3.25.1 ARM64 ISO ve minirootfs yayın imzaları, yayın sayfasındaki `0482D84022F52DF1C4E7CD43293ACD0907D9495A` anahtar parmak iziyle doğrulandı. Minirootfs SHA-256 `ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964`. Rust 1.100.1 aarch64-unknown-linux-musl bileşenleri resmi 2026-11-27 manifestine göre hash doğrulandı: rustc `eeda24a5c2077d3e9377ee223ac93810d1fe27e5b8e6b6e3475a4158dfa709d4`, cargo `cbafeb3969e4a2de9ed81bcbca267f5a4a52b104410cf4fff074abcc2e471a44`, std `af15016b12ee0e63c54c6142c4dd141a6cdbd98cba2ccecbc1e1ab22eadc7353`. İmzalı ISO'dan çıkarılan ham kernel hash'i önceki probe kaydındadır.
 
@@ -25,12 +25,20 @@ Güvenilir operatör fixture kimliği/revision, kaynak baytları ve ayrı sentet
 
 Offsetler orijinal UTF-8 baytları üzerinde yarı açık aralıktır. Çift anahtar, bozuk/kesik JSON veya UTF-8, bilinmeyen alan/yol, yanlış fixture/revision/hash, bölünmüş UTF-8, çakışan/aynı başlangıçlı işlemler ve boyut taşması reddedilir. Kaynak sınırı 64 KiB, manifest 32 KiB, işlem sayısı 32'dir. Guest yalnız geçici çalışma alanı, Cargo home ve target ile başlar; host seri veriyi en çok 128 KiB okur, yalnız nonce ile eşleşen PASS/PASS, PASS/FAIL veya FAIL/NOT_RUN sonucunu döner. Check teşhisleri ve gizli test sonucu modele aktarılmaz. Süre üst sınırı 120 saniye, guest 2 GiB RAM ve 2 CPU'dur; guest CPU ve tek dosya ulimit'leri de uygulanır. Çalışma sonunda trial overlay silinir.
 
-Test komutları: `python3 scripts/egt18/test_manifest.py`, `python3 scripts/validate_plan.py --self-test`, `python3 scripts/validate_training_plan.py --self-test`. Mevcut korunmuş güvenilir asset'ler ve imzalı launcher ile gerçek iki sentetik guest'i yeniden deneme komutu:
+## Ayrı check ve black-box final
+
+Yeni black-box modu eski açık oracle prototipinden ayrıdır. Check guest'i yalnız kaynak/nonce/mode alır; sürücü, vaka ve beklenen değerleri almaz, sonucu `PASS/NOT_RUN` veya `FAIL/NOT_RUN` olur. Final guest'i SHA-256 `a6c43bd9ab45bc2bd796ac7230ba3d858451fc5eab32478ac1c4dd6fc44017e9` pinli sürücü ve en çok 32 sınırlı ID/u32 girdi alır; beklenen değerler yalnız host emanetçi belleğindedir. Guest yetkili supervisor en fazla 4096 bayt vaka çıktısını biçim süzgecinden geçirir; host nonce, ID kümesi, sayı aralığı, tekillik ve kardinalite kontrolünden sonra karşılaştırır. Eksik, fazla, yinelenmiş, bozuk, süre aşımı veya süreç hatası başarı değildir. Mode dışı sonucu check başarısı diye kabul etmez. Sürücü `add(u32,u32)->u32` sözleşmesine özgüdür; gerçek ürün entegrasyonunun genelliği gösterilmedi.
+
+Gerçek VZ'de sabit sentetik denemeler: check `PASS/NOT_RUN`, doğru final `PASS/PASS`, yanlış final `PASS/FAIL`. Başlangıç boş alan 6833999872 bayt; her denemede geçici imaj yazıldıktan sonra ve VZ başlatılmadan önce 6442450944 bayt eşiği tekrar doğrulandı. Host testleri check overlay'inde driver/vaka olmadığını, final overlay'de beklenen canary'nin bulunmadığını ve eksik/yinelenmiş/yanlış ID'lerin reddini sınar. Bu, bağımsız EGT-02 canary testinin yerine geçmez.
+
+Black-box base SHA-256 `4616103d455cd89b9b98ce647ae98a8518fa98f1133a38c7b2677cf1366e8801`; mevcut imzalı launcher SHA-256 `431787d16d7407e97af1115f38d2719782a65bc87f85b8919b37ddeba5b14532`. `bash scripts/egt18/prepare-trusted-assets.sh blackbox` imzalı ve pinli varlıkları `.agent-local/vz-b` içinde üretir; dizin varsa üzerine yazmaz. İmzalı launcher Swift kaynağından ayrıca derlenip entitlement ile imzalanır. İlk black-box hazırlama denemesinde uzun dizin adı GPG agent socket bağlantısını engelledi, guest başlatılmadı; yalnız bu işe ait başarısız staging temizlenip kısa yolla hazırlık başarıldı.
+
+Test komutları: `python3 scripts/egt18/test_manifest.py`, `python3 scripts/validate_plan.py --self-test`, `python3 scripts/validate_training_plan.py --self-test`. Mevcut korunmuş black-box asset'ler ve imzalı launcher ile gerçek üç sentetik guest'i yeniden deneme komutu:
 
 ```sh
-python3 scripts/egt18/synthetic-smoke.py .agent-local/egt18-assets .agent-local/egt18-assets/launcher 4f3f9fb65e19443eba1b5ce273aa58be5f88c20d2f2e35838da06ab595b01bc0 431787d16d7407e97af1115f38d2719782a65bc87f85b8919b37ddeba5b14532
+python3 scripts/egt18/blackbox-smoke.py .agent-local/vz-b .agent-local/vz-b/launcher 4616103d455cd89b9b98ce647ae98a8518fa98f1133a38c7b2677cf1366e8801 431787d16d7407e97af1115f38d2719782a65bc87f85b8919b37ddeba5b14532
 ```
 
 Bu komut yalnız 6 GiB boş alan kapısıyla çalışır; asset ya da imzalı launcher değişirse kayıtlı hash ile reddeder. Model kaynaklı kod hiçbir denemede çalışmadı; EGT-02 bağımsız fixture, hata, gerçek hedef yalıtım ve köprü testleri ayrıdır. Gerçek dönüştürücü/fixture sözleşmesi ve çok dosyalı proje desteği yoktur.
 
-Yeni kabul için check ve onarım guest girdisinde gizli oracle hiç bulunmamalı. Önerilen ayrı final modunda guest yalnız güvenilir sürücü ve sınırlı vaka girdilerini alır; imtiyazsız aday sınırlı çıktı üretir. Emanetçinin host tarafındaki güvenilir karşılaştırıcısı sabit sayıda çıktıyı, her iki guest imajında da bulunmayan mühürlü beklenen değerlerle karşılaştırır. Test sayısı ve sonuç yetkili kanaldan doğrulanmalı. Bu tasarım henüz uygulanmadı veya test edilmedi; mevcut harness yalnız açık sentetik testler için kullanılabilir.
+Model kaynaklı kod ve mühürlü panel denenmedi. EGT-02 emanetçi gerçek hedefte ağ, mount, sır, trial ayrımı ve synthetic canary kontrolleri ile black-box sınırını bağımsız sınamalıdır. Eski açık oracle prototipi yalnız açık sentetik fixture'a kilitlidir ve mühürlü oracle için kullanılmaz.
