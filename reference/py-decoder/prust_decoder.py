@@ -540,8 +540,10 @@ def validate_sections_7_10(sections, entries, pool, contexts):
             r.u(); r.u()
     r.finish()
     validate_struct_index(sections[7], entries, cst)
+    validate_macro_arguments(sections[7], sections[5], cst)
     validate_project(sections[8], entries, pool)
     validate_manifests(sections[9], entries, pool)
+    validate_manifest_coverage(sections[9], entries)
     validate_symbols(sections[10], entries, pool, contexts, cst, token_counts)
     sema = bool(contexts[0][1] & 2)
     if not sema and (framed_records(sections[10]) or framed_records(sections[11]) or framed_records(sections[12]) or 13 in sections):
@@ -721,3 +723,55 @@ def validate_report(data, entries, pool, sema, unknown):
     expected_l0 = {i for i,e in enumerate(entries) if e["kind"] == 0 and e["level"] == 0 and e["path"].endswith(b".rs")} if sema else set()
     if reported_l0 != expected_l0 or reported_unknown != unknown:
         raise FormatError("missing import report")
+
+
+def validate_macro_arguments(index_data, cst_data, cst):
+    """Check ancestry and non-overlap; expression parsing remains outside this check."""
+    parents = {}
+    r = Reader(cst_data)
+    for _ in range(bounded_count(r)):
+        fid, count = r.u(), bounded_count(r)
+        stack, p = [], []
+        for ordinal in range(count):
+            while stack and stack[-1][1] == 0: stack.pop()
+            p.append(stack[-1][0] if stack else None)
+            if stack: stack[-1][1] -= 1
+            tag, kind, arg = r.u(), r.u(), r.u()
+            if tag == 0: stack.append([ordinal, arg])
+        parents[fid] = p
+    r.finish()
+    macro, arguments = set(), []
+    for rec in framed_records(index_data):
+        fid, ordinal, start, end, cls, flags = (rec.u() for _ in range(6))
+        rec.finish()
+        if cls == 2: macro.add((fid, ordinal))
+        if cls == 13: arguments.append((fid, ordinal, start, end))
+    owners = {}
+    for fid, ordinal, start, end in arguments:
+        if start == end: raise FormatError("empty macro argument")
+        parent = _reference(ordinal, parents.get(fid, []), "CST parent")
+        while parent is not None and (fid, parent) not in macro:
+            parent = parents[fid][parent]
+        if parent is None: raise FormatError("macro argument without owner")
+        owners.setdefault((fid, parent), []).append((start, end))
+    for spans in owners.values():
+        spans.sort()
+        if any(a[1] > b[0] for a,b in zip(spans, spans[1:])):
+            raise FormatError("overlapping macro arguments")
+
+def validate_manifest_coverage(data, entries):
+    found = {}
+    for rec in framed_records(data):
+        fid, kind = rec.u(), rec.u()
+        found[fid] = kind
+    for fid, entry in enumerate(entries):
+        if entry["kind"] != 0: continue
+        path = entry["path"]
+        name = path.split(b"/")[-1]
+        kind = (0 if name == b"Cargo.toml" else 1 if name == b"Cargo.lock" else
+                2 if path in (b".cargo/config", b".cargo/config.toml") or path.endswith((b"/.cargo/config", b"/.cargo/config.toml")) else
+                3 if name in (b"rust-toolchain", b"rust-toolchain.toml") else None)
+        if kind is not None and found.get(fid) != kind:
+            raise FormatError("manifest missing or kind mismatch")
+        if fid in found and found[fid] != kind:
+            raise FormatError("manifest file path mismatch")
