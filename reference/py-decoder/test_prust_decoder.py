@@ -1,5 +1,5 @@
 import unittest
-from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest, _read_chunks, framed_records, validate_manifests, validate_struct_index, validate_symbols)
+from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest, _read_chunks, framed_records, validate_manifests, validate_struct_index, validate_symbols, validate_project)
 
 class ReaderTests(unittest.TestCase):
     def test_values(self):
@@ -102,6 +102,17 @@ class IndexTests(unittest.TestCase):
             validate_struct_index(bytes.fromhex("01 06 00 01 00 01 00 00"), entries, cst)
         with self.assertRaises(FormatError):
             validate_symbols(bytes.fromhex("01 0c 01 00 00 00 00 00 00 00 00 00 00 00"), entries, [b"x"], [0], cst, {})
+
+class ProjectTests(unittest.TestCase):
+    def test_project_package_and_target(self):
+        entries = [{"kind":0, "level":0, "path":b"Cargo.toml", "content":b""}]
+        pool = [b"name"]
+        # package(id 0, names 0, file 0, edition 1), target(id 0, package 0, lib)
+        data = bytes.fromhex("02 06 00 00 00 00 00 01 07 01 00 00 00 00 00 01")
+        self.assertEqual(len(validate_project(data, entries, pool)[1]), 1)
+        for bad in ("01 06 00 01 00 00 00 01", "01 07 01 00 00 00 00 00 01"):
+            with self.subTest(bad=bad), self.assertRaises(FormatError):
+                validate_project(bytes.fromhex(bad), entries, pool)
 
 if __name__ == "__main__":
     unittest.main()

@@ -463,3 +463,66 @@ def validate_symbols(data, entries, pool, contexts, cst, token_counts):
                     raise FormatError("symbol definition is token")
             elif ordinal >= token_counts.get(fid, 0):
                 raise FormatError("token definition")
+
+
+def validate_project(data, entries, pool):
+    groups = [[] for _ in range(6)]
+    keys = []
+    for r in framed_records(data):
+        tag, ident = r.u(), r.u()
+        if tag > 5 or ident != len(groups[tag]):
+            raise FormatError("project tag or id")
+        _ordered(keys, (tag, ident))
+        if tag == 0:
+            name = _reference(r.u(), pool, "string")
+            version = _reference(r.u(), pool, "string")
+            manifest = _file(r.u(), entries)
+            edition = r.u()
+            if edition > 4: raise FormatError("edition")
+            record = (manifest["path"], name, version)
+            source = (manifest["path"],)
+        elif tag == 1:
+            pkg, kind = r.u(), r.u()
+            parent = _reference(pkg, groups[0], "package")
+            name = _reference(r.u(), pool, "string")
+            root = _file(r.u(), entries)
+            edition = r.u()
+            if kind > 5 or edition > 4: raise FormatError("target fields")
+            source = (parent[0][0], kind, name, root["path"])
+            record = source
+        elif tag == 2:
+            pkg = _reference(r.u(), groups[0], "package")
+            name = _reference(r.u(), pool, "string")
+            members = []
+            for _ in range(bounded_count(r)):
+                _ordered(members, _reference(r.u(), pool, "string"))
+            source = (pkg[0][0], name)
+            record = source
+        elif tag == 3:
+            pkg = _reference(r.u(), groups[0], "package")
+            name = _reference(r.u(), pool, "string")
+            target = r.u()
+            if target: _reference(target-1, groups[0], "package")
+            path = _reference(r.u(), pool, "string")
+            source = (pkg[0][0], name, path)
+            record = source
+        elif tag == 4:
+            entry = _file(r.u(), entries)
+            target = _reference(r.u(), groups[1], "target")
+            path = _reference(r.u(), pool, "string")
+            source = (entry["path"], target[0], path)
+            record = source
+        else:
+            entry = _file(r.u(), entries)
+            start, end = _span(r, entry)
+            kind, target = r.u(), r.u()
+            if kind > 5: raise FormatError("link kind")
+            if target: _reference(target-1, entries, "file")
+            arg = _reference(r.u(), pool, "string")
+            source = (entry["path"], start, end, kind, arg)
+            record = source
+        r.finish()
+        if groups[tag] and groups[tag][-1][0] >= source:
+            raise FormatError("project source order")
+        groups[tag].append((source, record))
+    return groups
