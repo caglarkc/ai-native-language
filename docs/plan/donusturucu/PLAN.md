@@ -356,7 +356,7 @@ Alfa-yeniden adlandırma testi, dış kodu derlemeyi gerektirir. Bu nedenle bağ
 - İş hacmi (sözdizimsel içe alma, MB/s, çekirdek başına) ve semantik içe alma süresi; K-c'nin her projesi için tepe RSS.
 - Paket boyutu / kaynak boyutu oranı (sıkıştırmalı ve sıkıştırmasız).
 - Hedefler DN-64 başında ilk ölçümle **ön kayda alınır**. Aşılamazsa §11 yedekleri devreye girer.
-- Determinizm: K-c projeleri macOS (yerel) ve Linux'ta (Colab), 1 ve N iş parçacığıyla içe alınır. Paket baytları özdeş olmalıdır. §5.6 ana makine hedefi varsayımı ile bu koşulun ilişkisi açık bir DN-02 spec sorusudur. DN-65 aynı analiz hedefi ve seçeneklerini kaydeder, karşılaştırılan paket sözleşmesini açıkça belirtir; çözüm DN-02 incelemesinde tanımlanır.
+- Determinizm: K-c projeleri macOS (yerel) ve Linux'ta (Colab), 1 ve N iş parçacığıyla içe alınır. Paket baytları özdeş olmalıdır. §5.6 ana makine hedefi varsayımı ile bu koşulun ilişkisi açık bir DN-02 spec sorusudur. DN-65 aynı analiz hedefi ve seçeneklerini kaydeder, karşılaştırılan paket sözleşmesini açıkça belirtir. Çözüm DN-02 incelemesinde tanımlanır.
 
 ### 9.8 T7 — Yeniden içe alma ve kimlik kararlılığı
 - **Git geçmişi tekrarı:** K-c'den 5 proje ve K-b'den git deposu olan 200 crate. Son 500 commit sırayla `reimport` edilir (küçük projelerde tüm geçmiş). Her adımda:
