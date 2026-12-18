@@ -219,3 +219,41 @@ mod tests {
 }
 
 pub mod container;
+
+pub mod blob;
+
+/// Encode strings in their canonical ID order, rejecting duplicates or unsorted input.
+pub fn write_string_pool(values: &[&str]) -> Result<Vec<u8>, PoolError> {
+    let mut output = Vec::new();
+    write_u64(values.len() as u64, &mut output);
+    let mut previous: Option<&[u8]> = None;
+    for value in values {
+        let bytes = value.as_bytes();
+        if previous.is_some_and(|p| p >= bytes) {
+            return Err(PoolError::UnsortedOrDuplicate);
+        }
+        write_u64(bytes.len() as u64, &mut output);
+        output.extend_from_slice(bytes);
+        previous = Some(bytes);
+    }
+    Ok(output)
+}
+
+#[cfg(test)]
+mod pool_writer_tests {
+    use super::{PoolError, read_string_pool, write_string_pool};
+    #[test]
+    fn pool_write_roundtrip_and_order() {
+        let strings = ["", "a", "é"];
+        let bytes = write_string_pool(&strings).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(read_string_pool(&bytes, 3, 2), Ok(strings.to_vec()));
+        assert_eq!(
+            write_string_pool(&["b", "a"]),
+            Err(PoolError::UnsortedOrDuplicate)
+        );
+        assert_eq!(
+            write_string_pool(&["a", "a"]),
+            Err(PoolError::UnsortedOrDuplicate)
+        );
+    }
+}
