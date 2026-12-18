@@ -70,9 +70,10 @@ with tempfile.TemporaryDirectory() as tmp:
     with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
         fetched = list(pool.map(fetch, enumerate(paths)))
     available = [path for path, _, _ in fetched if path]
+    child_env = {key: value for key, value in os.environ.items() if key != 'GH_TOKEN'}
     process = subprocess.run(
         ['target/debug/examples/feasibility'], input=''.join(p + '\n' for p in available),
-        text=True, capture_output=True, check=False,
+        text=True, capture_output=True, check=False, env=child_env,
     )
     output_lines = process.stdout.splitlines()
     outcomes = iter(output_lines)
@@ -91,7 +92,7 @@ with tempfile.TemporaryDirectory() as tmp:
         probe_paths.append(str(target))
     probe_run = subprocess.run(
         ['target/debug/examples/feasibility'], input=''.join(p + '\n' for p in probe_paths),
-        text=True, capture_output=True, check=False,
+        text=True, capture_output=True, check=False, env=child_env,
     )
     probe_results = dict(zip(probes, probe_run.stdout.splitlines()))
     kinds = sorted({row['result'] for row in rows})
@@ -104,7 +105,7 @@ with tempfile.TemporaryDirectory() as tmp:
     report = {
         'source_sha': SHA, 'selection': '500 each tests/ui and compiler; ascending SHA-256 of UTF-8 path',
         'edition': '2024', 'duration_seconds': round(time.monotonic() - start, 2),
-        'process_exit': process.returncode, 'stderr': process.stderr[-10000:],
+        'process_exit': process.returncode, 'stderr_sha256': hashlib.sha256(process.stderr.encode()).hexdigest(),
         'expected_output_lines': len(available), 'actual_output_lines': len(output_lines),
         'probes': probe_results, 'probe_exit': probe_run.returncode, 'counts': counts, 'rows': rows,
     }
