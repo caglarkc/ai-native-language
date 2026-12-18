@@ -12,7 +12,7 @@ Dönüştürücü ve model eğitimi henüz uygulanmış veya doğrulanmış değ
 
 | Konu | Güncel durum ve sonraki adım |
 |---|---|
-| A1 — Model | Kullanıcı [Qwen4-35B-A3B hedefini](../decisions/D16-egitim-adayi-ve-colab.md) seçti. Kesin revision, quant, yükleyici ve çalışma zamanı doğrulaması açık. |
+| A1 — Model | İlk aşama [Mistral-Nemo 12B demosu](../decisions/D16-egitim-adayi-ve-colab.md), ikinci aşama kullanıcı seçimi Qwen4-35B-A3B hedefidir. Qwen revision ve yükleyici doğrulaması açık. |
 | A2 — Veri | Kaynaklar, lisanslar ve eğitim/değerlendirme ayrımları açık. Haklar ve sızıntı denetimi doğrulanmalı. |
 | A3 — Pilot | Gramer ve kapsam maskeleri kullanan eğitimsiz model için aynı 30–50 görevde, en fazla üç `cargo check` onarım turuyla ≥%80 geçiş spec hedefidir, ölçüm değildir. Görev listesi ve karşılaştırma protokolü açık. |
 | A4 — Plan | Dönüştürücü planı ve takibi hazır. Editör, runtime ve eğitim için fazlar ve kabul ayrıntıları açık. Eski çok hedefli plan [tarihseldir](../LEGACY.md). |

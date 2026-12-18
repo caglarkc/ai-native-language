@@ -20,284 +20,284 @@
     {
       "id": "EGT-00",
       "role": "protocol",
-      "title": "Karar, haklar ve ön kayıt hazırlığı",
+      "title": "Ön kayıt ve tek tarif",
       "deps": [],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Tarif, 40 görev hedefi, eşik, süre ve karşılaştırma ön kaydı"
+      ],
       "acceptance": [
-        "Deney matrisi, hipotez, ölçütler, seed ve durdurma sınırları ölçüm öncesi kayıtlı"
+        "Tarif, 40 görev hedefi, eşik, süre ve karşılaştırma ön kaydı"
       ]
     },
     {
       "id": "EGT-01",
       "role": "data",
-      "title": "Kaynak hakları, grouped split ve sızıntı denetimi",
+      "title": "Hak, veri splitleri ve leakage",
       "deps": [],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Kaynak ve split manifesti, hak ve near-duplicate denetimi"
+      ],
       "acceptance": [
-        "Lisans ve hak manifesti, proje/fork split ve near-duplicate denetimi kanıtlandı"
+        "Kaynak ve split manifesti, hak ve near-duplicate denetimi"
       ]
     },
     {
       "id": "EGT-02",
       "role": "tester",
-      "title": "Pilot görev kataloğu ve bağımsız kâhin tasarımı",
+      "title": "Bağımsız fixture ve sandbox testleri",
       "deps": [],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Aksiyon hash/revision/atomiklik, dokunulmayan bayt, cargo ve yalıtım negatif testleri"
+      ],
       "acceptance": [
-        "30–50 görevli mühürlü pilot kataloğu ve bağımsız test kâhini tanımlandı"
+        "Aksiyon hash/revision/atomiklik, dokunulmayan bayt, cargo ve yalıtım negatif testleri"
       ]
     },
     {
       "id": "EGT-03",
       "role": "implementer",
-      "title": "Mock harness ve izolasyon tasarımı",
-      "deps": [],
+      "title": "Sabit ortam ve checkpoint araçları",
+      "deps": [
+        "EGT-00"
+      ],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Pinli ortam ve allowlist, atomik checkpoint, sahte kesinti ve restore testleri"
+      ],
       "acceptance": [
-        "Mock açık etiketli, izolasyon ve negatif test sözleşmesi bağımsız incelendi"
+        "Pinli ortam ve allowlist, atomik checkpoint, sahte kesinti ve restore testleri"
       ]
     },
     {
       "id": "EGT-04",
-      "role": "manager",
-      "title": "Seçilen modelin kaynak zinciri ve kaynak koşullarını doğrula",
+      "role": "implementer",
+      "title": "Veri, aksiyon ve değerlendirme harness",
       "deps": [
-        "EGT-05"
+        "EGT-01",
+        "EGT-02"
       ],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Completion mask ve eksik truncation red testleri, sabit payda ve bağımsız fixture"
+      ],
       "acceptance": [
-        "Kullanıcının seçtiği Qwen/Qwen4-35B-A3B hedefi, checkpoint revision, kaynak zinciri, quant/yükleyici ön koşulları, F00 ve kaynak yetkisi kayıtlı"
+        "Completion mask ve eksik truncation red testleri, sabit payda ve bağımsız fixture"
       ]
     },
     {
       "id": "EGT-05",
-      "role": "manager",
-      "title": "Kullanıcı yetkili Colab envanteri ve sabit ortam",
-      "deps": [],
-      "status": "in_progress",
-      "evidence": [
-        "docs/operations/2026-12-18-colab-donanim-gozlemi.md"
+      "role": "implementer",
+      "title": "BF16 LoRA SFT ve doğrulama entegrasyonu",
+      "deps": [
+        "EGT-00",
+        "EGT-02"
+      ],
+      "status": "planned",
+      "evidence": [],
+      "outputs": [
+        "Tek tarif ve sentetik gradyan/optimizer testleri, gizli test ve sandbox ayrımı"
       ],
       "acceptance": [
-        "Kullanıcı yetkisiyle G4 ölçümü veya kullanıcıca kabul edilen donanım profili, toplam/boş VRAM, driver, CUDA capability, RAM, disk ve sabit ortam kaydedildi. Yetki ve oturum koşulları doğrulandı"
+        "Tek tarif ve sentetik gradyan/optimizer testleri, gizli test ve sandbox ayrımı"
       ]
     },
     {
       "id": "EGT-06",
       "role": "manager",
-      "title": "Yükleme, bellek ve modül smoke",
-      "deps": [
-        "EGT-04",
-        "EGT-05",
-        "EGT-15"
+      "title": "Donanım ve yetki kontrolü",
+      "deps": [],
+      "status": "in_progress",
+      "evidence": [
+        "docs/operations/2026-12-18-colab-donanim-gozlemi.md"
       ],
-      "status": "planned",
-      "evidence": [],
+      "outputs": [
+        "G4 veya yetkili profil, ortam ve F00 koşulları kaydedildi"
+      ],
       "acceptance": [
-        "Sabit model, quant ve modüller ile bellek smoke, finite sıfır olmayan eğitilebilir gradyan, frozen parametrelerde gradyan yokluğu ve gerçek optimizer güncellemesi doğrulandı"
+        "G4 veya yetkili profil, ortam ve F00 koşulları kaydedildi"
       ]
     },
     {
       "id": "EGT-07",
       "role": "manager",
-      "title": "Checkpoint kesinti ve resume doğrulaması",
+      "title": "Kısa preflight ve resume",
       "deps": [
-        "EGT-06",
-        "EGT-15"
+        "EGT-03",
+        "EGT-05",
+        "EGT-06"
       ],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Kısa profilde sonlu gradyan, gerçek update, tam restore ve parite doğrulandı"
+      ],
       "acceptance": [
-        "Kontrollü kesinti, taze ortam resume ve toleranslı karşılaştırma geçti"
+        "Kısa profilde sonlu gradyan, gerçek update, tam restore ve parite doğrulandı"
       ]
     },
     {
       "id": "EGT-08",
       "role": "manager",
-      "title": "Eğitimsiz eşleştirilmiş Rust baseline",
+      "title": "Tek Mistral SFT koşusu",
       "deps": [
-        "EGT-00",
-        "EGT-02",
-        "EGT-03",
-        "EGT-06",
-        "EGT-16"
+        "EGT-01",
+        "EGT-04",
+        "EGT-05",
+        "EGT-07"
       ],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Tek run, kaynak sınırı, split, token ve checkpoint kanıtlandı"
+      ],
       "acceptance": [
-        "Eğitimsiz Rust baseline sabit görev ve decoding ile raporlandı"
+        "Tek run, kaynak sınırı, split, token ve checkpoint kanıtlandı"
       ]
     },
     {
       "id": "EGT-09",
       "role": "manager",
-      "title": "Sınırlı SFT pilotu",
+      "title": "Eşleştirilmiş Rust demo değerlendirmesi",
       "deps": [
-        "EGT-00",
-        "EGT-01",
-        "EGT-06",
-        "EGT-07",
-        "EGT-16",
-        "EGT-17"
+        "EGT-02",
+        "EGT-04",
+        "EGT-08"
       ],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Aynı model adapter kapalı/açık mühürlü görevlerde tüm hata ve paydalar raporlandı"
+      ],
       "acceptance": [
-        "Hakları kanıtlı veri ile sınırlandırılmış SFT ve checkpoint kanıtlandı"
+        "Aynı model adapter kapalı/açık mühürlü görevlerde tüm hata ve paydalar raporlandı"
       ]
     },
     {
       "id": "EGT-10",
       "role": "reviewer",
-      "title": "Dönüştürücü arayüz sözleşmesi ve kâhin kanıtı",
+      "title": "Bağımsız demo incelemesi",
       "deps": [
-        "EGT-02",
-        "EGT-03"
+        "EGT-09"
       ],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Sabit SHA ve sonuçlar tekrarlandı, eşik ve sınırlamalarla ara karar kaydedildi"
+      ],
       "acceptance": [
-        "Gerçek dönüştürücü spec/git SHA ve roundtrip ile ayrı downstream deterministik aksiyon yürütücüsü, adapter/şema, fixture, bağımsız kâhin ve rapor sözleşmeleri pinlenip doğrulandı"
+        "Sabit SHA ve sonuçlar tekrarlandı, eşik ve sınırlamalarla ara karar kaydedildi"
       ]
     },
     {
       "id": "EGT-11",
-      "role": "manager",
-      "title": "P-Rust ve SFT eşleştirilmiş değerlendirme",
+      "role": "reviewer",
+      "title": "Gerçek dönüştürücü ve editör arayüz kapısı",
       "deps": [
-        "EGT-08",
-        "EGT-09",
-        "EGT-10"
+        "EGT-02"
       ],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "D14 ve downstream deterministik yürütücü, git/spec SHA, fixture ve entegrasyon doğrulandı"
+      ],
       "acceptance": [
-        "Gerçek arayüzde eşleştirilmiş held-out SFT ve temsil ölçümleri raporlandı"
+        "D14 ve downstream deterministik yürütücü, git/spec SHA, fixture ve entegrasyon doğrulandı"
       ]
     },
     {
       "id": "EGT-12",
       "role": "manager",
-      "title": "GRPO fizibilite ve ayrı kapı",
+      "title": "Qwen geçişi için kullanıcı go",
       "deps": [
-        "EGT-00",
-        "EGT-01",
-        "EGT-07",
-        "EGT-09",
-        "EGT-16",
-        "EGT-17"
+        "EGT-10",
+        "EGT-11"
       ],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Demo incelemesi ve gerçek arayüz sonrası kullanıcı devam kararı ile yetki kaydedildi"
+      ],
       "acceptance": [
-        "GRPO tek learner rollout, ödül izolasyonu ve checkpoint fizibilitesi ayrı sınandı. Gerçek P-Rust sözleşmesi yoksa yalnız Rust fizibilitesi olarak etiketlendi"
+        "Demo incelemesi ve gerçek arayüz sonrası kullanıcı devam kararı ile yetki kaydedildi"
       ]
     },
     {
       "id": "EGT-13",
       "role": "manager",
-      "title": "SFT ve GRPO eşleştirilmiş değerlendirme",
+      "title": "Qwen yeni kısa preflight",
       "deps": [
-        "EGT-11",
-        "EGT-12"
+        "EGT-12",
+        "EGT-03",
+        "EGT-05",
+        "EGT-16"
       ],
       "status": "planned",
       "evidence": [],
+      "outputs": [
+        "Pinli Qwen revision, yeni adapter, template/mask ve bellek/restore kanıtlandı"
+      ],
       "acceptance": [
-        "SFT ve GRPO aynı görev, model ve aksiyonlarla karşılaştırıldı"
+        "Pinli Qwen revision, yeni adapter, template/mask ve bellek/restore kanıtlandı"
       ]
     },
     {
       "id": "EGT-14",
-      "role": "reviewer",
-      "title": "SFT ara kararı ve GRPO engel kaydı",
+      "role": "manager",
+      "title": "Qwen tek SFT ve eşleştirilmiş değerlendirme",
       "deps": [
-        "EGT-08",
-        "EGT-09"
+        "EGT-13",
+        "EGT-01",
+        "EGT-04"
       ],
       "status": "planned",
       "evidence": [],
-      "acceptance": [
-        "Rust baseline ve SFT sonucu gerçek P-Rust arayüzüne bağlı olmadan bağımsız tekrar ile incelendi. GRPO denenmemişse açık, engelliyse kanıtlı blocked raporlandı. Gerçek P-Rust karşılaştırması EGT-11 tamamlanmadan iddia edilmedi"
-      ],
       "outputs": [
-        "Rust/SFT bağımsız tekrar ve ara karar, GRPO durumu ve kanıtlı engeller"
+        "Aynı görev/split/kâhin ile model içi baseline/SFT ve hata sonuçları raporlandı"
+      ],
+      "acceptance": [
+        "Aynı görev/split/kâhin ile model içi baseline/SFT ve hata sonuçları raporlandı"
       ]
     },
     {
       "id": "EGT-15",
-      "role": "implementer",
-      "title": "Sabit Colab ortamı ve güvenli checkpoint/restore araçları",
+      "role": "reviewer",
+      "title": "Qwen bağımsız son inceleme",
       "deps": [
-        "EGT-00"
-      ],
-      "outputs": [
-        "Sürümleri pinlenmiş notebook/ortam ve hash manifesti",
-        "Atomik staging, doğrulama, commit marker ve tam durum restore araçları",
-        "SFT/GRPO eğiticiye bağlı olmayan minimal sentetik optimizer ve resume smoke iskeleti"
-      ],
-      "acceptance": [
-        "CPU sahte checkpoint ile kesinti, eksik marker, hash bozulması, sentetik optimizer ve restore negatif testleri bağımsız incelendi"
+        "EGT-14"
       ],
       "status": "planned",
-      "evidence": []
+      "evidence": [],
+      "outputs": [
+        "Sabit SHA, karşılaştırma ve kanıtlar bağımsız incelendi"
+      ],
+      "acceptance": [
+        "Sabit SHA, karşılaştırma ve kanıtlar bağımsız incelendi"
+      ]
     },
     {
       "id": "EGT-16",
       "role": "implementer",
-      "title": "Veri dönüşümü, aksiyon şeması ve değerlendirme harness",
+      "title": "Qwen yükleyici ve template entegrasyonu",
       "deps": [
-        "EGT-02",
-        "EGT-03"
-      ],
-      "outputs": [
-        "Lisans/provenance ve split bağlı veri dönüşümü",
-        "Sürümlü mock aksiyon şeması ve görev/test sonuç harness"
-      ],
-      "acceptance": [
-        "Sızıntı, bozuk aksiyon, görev ayrımı ve sonuç paydaları için bağımsız negatif testler geçti"
+        "EGT-12",
+        "EGT-05"
       ],
       "status": "planned",
-      "evidence": []
-    },
-    {
-      "id": "EGT-17",
-      "role": "implementer",
-      "title": "SFT/GRPO eğitici ve yalıtılmış ödül bağlantıları",
-      "deps": [
-        "EGT-00",
-        "EGT-03"
-      ],
+      "evidence": [],
       "outputs": [
-        "Sabit eğitim yapılandırması, tek learner rollout ve adapter bağlantıları",
-        "Ağsız izole ödül arayüzü ve trial başına Cargo sınırları"
+        "Qwen için sabit yükleyici, quant ve yeni adapter entegrasyonu"
       ],
       "acceptance": [
-        "Bağımsız sahte pozitif/negatif, reward kaçışı ve çevrimdışı izolasyon testleri geçti"
-      ],
-      "status": "planned",
-      "evidence": []
-    },
-    {
-      "id": "EGT-18",
-      "role": "reviewer",
-      "title": "GRPO gerçekleşirse nihai karşılaştırma incelemesi",
-      "deps": [
-        "EGT-13"
-      ],
-      "outputs": [
-        "Bağımsız tekrar ve eşleştirilmiş SFT/GRPO raporu"
-      ],
-      "acceptance": [
-        "Sabit SHA, sonuçlar ve tüm başarısız denemeler bağımsız incelendi"
-      ],
-      "status": "planned",
-      "evidence": []
+        "Yeni tokenizer/template ve completion mask testleri, checkpoint uyumluluğu ve model aileleri arası adapter aktarımı yapılmadığı bağımsız incelendi"
+      ]
     }
   ]
 }
