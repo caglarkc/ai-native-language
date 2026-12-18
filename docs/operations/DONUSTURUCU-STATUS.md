@@ -10,3 +10,5 @@ Bu kayıt [#55](https://github.com/caglarkc/ai-native-language/pull/55) merge'i 
 - DN-02 için platformlar arası determinizm ile analiz hedefi ilişkisi açık. Diğer karar ve eğitim sınırları [genel durumdadır](STATUS.md).
 
 Devam eden yönetici [yürütücü promptunu](../../prompts/donusturucu/YURUTUCU_BASLANGIC.md) ve [skill'i](../../.agents/skills/prust-converter-manager/SKILL.md) kullanır. Görev, PR ve CI sonuçlarını, sabit commit'leri, kanıtları, açık engelleri ve sonraki hazır işleri bu kayıtta günceller.
+
+- DN-00 [#62](https://github.com/caglarkc/ai-native-language/issues/62) incelemede: workspace ve CI taslak PR için hazırlandı; yerel fmt, clippy, cargo test (0 test) ve metadata başarılı; CI ve bağımsız inceleme henüz kanıtlanmadı. DN-01, DN-00 tamamlanana kadar bekler.

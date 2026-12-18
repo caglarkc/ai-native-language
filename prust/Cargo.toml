@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = [
+    "prust-format",
+    "prust-tree",
+    "prust-ra-adapter",
+    "prust-lex",
+    "prust-project",
+    "prust-sema",
+    "prust-ids",
+    "prust-core",
+    "prust-cli",
+    "prust-corpus",
+]
