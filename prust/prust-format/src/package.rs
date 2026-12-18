@@ -1,0 +1,317 @@
+//! Core package validation. Non-core records are framed but not semantically validated.
+use crate::{ReadError, Reader, blob, container, files, read_string_pool, syntax};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub container: container::Limits,
+    pub strings: usize,
+    pub string_bytes: usize,
+    pub blobs: blob::Limits,
+    pub files: files::Limits,
+    pub syntax: syntax::Limits,
+    pub noncore_records: usize,
+    pub noncore_record_bytes: usize,
+}
+#[derive(Debug)]
+pub enum Error {
+    Container(container::Error),
+    Pool(crate::PoolError),
+    Blob(blob::Error),
+    Files(files::Error),
+    Syntax(syntax::Error),
+    Read(ReadError),
+    Missing,
+    NonCoreLimit,
+    NoSema,
+    ContentReference,
+    ExcludedPath,
+}
+impl From<container::Error> for Error {
+    fn from(e: container::Error) -> Self {
+        Self::Container(e)
+    }
+}
+impl From<crate::PoolError> for Error {
+    fn from(e: crate::PoolError) -> Self {
+        Self::Pool(e)
+    }
+}
+impl From<blob::Error> for Error {
+    fn from(e: blob::Error) -> Self {
+        Self::Blob(e)
+    }
+}
+impl From<files::Error> for Error {
+    fn from(e: files::Error) -> Self {
+        Self::Files(e)
+    }
+}
+impl From<syntax::Error> for Error {
+    fn from(e: syntax::Error) -> Self {
+        Self::Syntax(e)
+    }
+}
+impl From<ReadError> for Error {
+    fn from(e: ReadError) -> Self {
+        Self::Read(e)
+    }
+}
+#[derive(Debug)]
+pub struct Decoded<'a> {
+    pub container: container::Container<'a>,
+    pub files: Vec<files::Entry>,
+    /// File ID and reconstructed bytes, in file table order, for every regular file.
+    pub contents: Vec<(usize, Vec<u8>)>,
+}
+fn section<'a>(c: &container::Container<'a>, kind: u64) -> Result<&'a [u8], Error> {
+    c.sections
+        .iter()
+        .find(|s| s.kind == kind)
+        .map(|s| s.data)
+        .ok_or(Error::Missing)
+}
+fn noncore(data: &[u8], cache: bool, limits: Limits) -> Result<usize, Error> {
+    let mut r = Reader::new(data);
+    if cache && r.integer()? != 1 {
+        return Ok(0);
+    }
+    let n = usize::try_from(r.integer()?).map_err(|_| Error::NonCoreLimit)?;
+    if n > limits.noncore_records {
+        return Err(Error::NonCoreLimit);
+    }
+    for _ in 0..n {
+        r.bytes(limits.noncore_record_bytes)?;
+    }
+    r.finish()?;
+    Ok(n)
+}
+/// Validates core data and framed non-core records. This is not semantic index validation.
+pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
+    let container = container::read(input, limits.container)?;
+    let strings = read_string_pool(section(&container, 2)?, limits.strings, limits.string_bytes)?;
+    let blobs = blob::read(section(&container, 3)?, limits.blobs)?;
+    let files = files::read(
+        section(&container, 4)?,
+        &blobs,
+        container.header.tree_digest,
+        limits.files,
+    )?;
+    for file in &files {
+        if container.header.exclusions.iter().any(|excluded| {
+            file.path == *excluded
+                || file
+                    .path
+                    .strip_prefix(excluded.as_slice())
+                    .is_some_and(|rest| rest.first() == Some(&b'/'))
+        }) {
+            return Err(Error::ExcludedPath);
+        }
+    }
+    let cst = syntax::read(section(&container, 5)?, &files, &strings, 2, limits.syntax)?;
+    let tokens = syntax::read(section(&container, 6)?, &files, &strings, 1, limits.syntax)?;
+    let cst_data = syntax::reconstruct(&cst, &files, &strings, 2, limits.syntax)?;
+    let token_data = syntax::reconstruct(&tokens, &files, &strings, 1, limits.syntax)?;
+    let mut cst_iter = cst_data.into_iter();
+    let mut token_iter = token_data.into_iter();
+    let mut contents = Vec::new();
+    let mut total_bytes = 0usize;
+    for (id, file) in files.iter().enumerate() {
+        if let files::Payload::File {
+            level, content_ref, ..
+        } = &file.payload
+        {
+            let data = match level {
+                0 => blobs
+                    .get(usize::try_from(*content_ref).map_err(|_| Error::ContentReference)?)
+                    .ok_or(Error::ContentReference)?
+                    .clone(),
+                1 => token_iter.next().ok_or(Error::ContentReference)?,
+                2 => cst_iter.next().ok_or(Error::ContentReference)?,
+                _ => return Err(Error::ContentReference),
+            };
+            total_bytes = total_bytes
+                .checked_add(data.len())
+                .ok_or(Error::NonCoreLimit)?;
+            if total_bytes > limits.syntax.output_bytes {
+                return Err(Error::NonCoreLimit);
+            }
+            contents.push((id, data));
+        }
+    }
+    let sema = container
+        .header
+        .contexts
+        .first()
+        .is_some_and(|c| c.flags & 2 != 0);
+    for s in &container.sections {
+        if (7..=12).contains(&s.kind) || s.kind == 14 {
+            let count = noncore(s.data, false, limits)?;
+            if !sema && (10..=12).contains(&s.kind) && count != 0 {
+                return Err(Error::NoSema);
+            }
+        } else if s.kind == 13 {
+            if !sema {
+                return Err(Error::NoSema);
+            }
+            noncore(s.data, true, limits)?;
+        }
+    }
+    Ok(Decoded {
+        container,
+        files,
+        contents,
+    })
+}
+/// Encode a supplied container and validate all core data before returning it.
+pub fn encode(container: &container::Container<'_>, limits: Limits) -> Result<Vec<u8>, Error> {
+    let bytes = container::write(container, limits.container)?;
+    decode(&bytes, limits)?;
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Limits, decode, encode};
+    use crate::{
+        blob,
+        container::{self, Container, Context, Header, Section},
+        files::{self, Entry, Payload},
+        syntax::{self, Chunk, Record},
+        write_string_pool,
+    };
+    use sha2::{Digest, Sha256};
+    fn limits() -> Limits {
+        Limits {
+            container: container::Limits {
+                items: 100,
+                bytes: 1024,
+            },
+            strings: 10,
+            string_bytes: 100,
+            blobs: blob::Limits {
+                blobs: 10,
+                total_bytes: 100,
+            },
+            files: files::Limits {
+                entries: 10,
+                path_bytes: 100,
+                target_bytes: 100,
+            },
+            syntax: syntax::Limits {
+                chunks: 10,
+                records: 100,
+                depth: 10,
+                output_bytes: 100,
+            },
+            noncore_records: 10,
+            noncore_record_bytes: 100,
+        }
+    }
+    #[test]
+    fn complete_package_all_levels_roundtrips() {
+        let lim = limits();
+        let raw = b"raw".to_vec();
+        let blobs = vec![raw.clone()];
+        let entry = |path: &[u8], level, hash| Entry {
+            path: path.to_vec(),
+            mode: 0o644,
+            payload: Payload::File {
+                level,
+                edition: 3,
+                content_ref: 0,
+                content_hash: hash,
+            },
+        };
+        let files = vec![
+            entry(b"a", 0, Sha256::digest(&raw).into()),
+            entry(b"b", 1, Sha256::digest(b"x").into()),
+            entry(b"c", 2, Sha256::digest(b"x").into()),
+        ];
+        let cst = vec![Chunk {
+            file: 2,
+            records: vec![
+                Record::Node {
+                    kind: 269,
+                    children: 1,
+                },
+                Record::Token {
+                    kind: 118,
+                    string: 0,
+                },
+            ],
+        }];
+        let tokens = vec![Chunk {
+            file: 1,
+            records: vec![Record::Token {
+                kind: 118,
+                string: 0,
+            }],
+        }];
+        let pool = write_string_pool(&["x"]).unwrap_or_else(|e| panic!("{e:?}"));
+        let blob = blob::write(&[&raw], lim.blobs).unwrap_or_else(|e| panic!("{e:?}"));
+        let file_table =
+            files::write(&files, &blobs, lim.files).unwrap_or_else(|e| panic!("{e:?}"));
+        let cst_data =
+            syntax::write(&cst, &files, &["x"], 2, lim.syntax).unwrap_or_else(|e| panic!("{e:?}"));
+        let token_data = syntax::write(&tokens, &files, &["x"], 1, lim.syntax)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        let payloads: Vec<(u64, &[u8])> = vec![
+            (2, &pool),
+            (3, &blob),
+            (4, &file_table),
+            (5, &cst_data),
+            (6, &token_data),
+            (7, &[0]),
+            (8, &[0]),
+            (9, &[0]),
+            (10, &[0]),
+            (11, &[0]),
+            (12, &[0]),
+            (14, &[0]),
+        ];
+        let container = Container {
+            header: Header {
+                minor: 2,
+                rustc: "rust".into(),
+                ra: "ra".into(),
+                kind_version: 1,
+                tree_digest: files::tree_digest(&files),
+                exclusions: vec![],
+                contexts: vec![Context {
+                    target: "x86_64-unknown-linux-gnu".into(),
+                    flags: 0,
+                    features: vec![],
+                    cfg: vec![],
+                }],
+            },
+            sections: payloads
+                .into_iter()
+                .map(|(kind, data)| Section {
+                    kind,
+                    critical: true,
+                    data,
+                })
+                .collect(),
+        };
+        let bytes = encode(&container, lim).unwrap_or_else(|e| panic!("{e:?}"));
+        let decoded = decode(&bytes, lim).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(
+            decoded.contents,
+            vec![(0, raw), (1, b"x".to_vec()), (2, b"x".to_vec())]
+        );
+        assert_eq!(
+            encode(&decoded.container, lim).unwrap_or_else(|e| panic!("{e:?}")),
+            bytes
+        );
+        let mut broken = bytes.clone();
+        if let Some(last) = broken.last_mut() {
+            *last ^= 1;
+        }
+        assert!(decode(&broken, lim).is_err());
+        let mut wrong = container.clone();
+        if let Some(s) = wrong.sections.iter_mut().find(|s| s.kind == 10) {
+            s.data = &[1, 0];
+        }
+        assert!(encode(&wrong, lim).is_err());
+    }
+}

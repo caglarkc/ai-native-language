@@ -261,3 +261,5 @@ mod pool_writer_tests {
 pub mod files;
 
 pub mod syntax;
+
+pub mod package;
