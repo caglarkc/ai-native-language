@@ -1,0 +1,30 @@
+name: EGT-03 environment resolve
+on:
+  pull_request:
+    paths:
+      - 'experiments/egitim/egt03/**'
+      - '.github/workflows/egt03-resolve.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: astral-sh/setup-uv@681c641aba71e4a1c380be3ab5e12ad51f415867
+        with:
+          version: '0.9.18'
+          enable-cache: false
+      - name: Resolve Linux CPython 3.12 dependencies with hashes
+        run: |
+          uv pip compile experiments/egitim/egt03/requirements.in --python-version 3.12.13 --python-platform x86_64-manylinux_2_28 --index-url https://pypi.org/simple --only-binary :all: --generate-hashes --no-header --no-annotate --exclude-newer 2026-12-18T00:00:00Z -o resolved.txt
+          if [ -f experiments/egitim/egt03/requirements.lock ]; then
+            diff -u experiments/egitim/egt03/requirements.lock resolved.txt
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: egt03-linux-cp312-lock
+          path: resolved.txt
+          retention-days: 1
