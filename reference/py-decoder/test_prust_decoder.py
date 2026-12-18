@@ -1,5 +1,5 @@
 import unittest
-from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest, _read_chunks)
+from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest, _read_chunks, framed_records, validate_manifests, validate_struct_index, validate_symbols)
 
 class ReaderTests(unittest.TestCase):
     def test_values(self):
@@ -84,6 +84,24 @@ class ChunkTests(unittest.TestCase):
             _read_chunks(bytes.fromhex("01 00 01 76 00"), [b"b"], e1, 1)
         with self.assertRaises(FormatError):
             _read_chunks(bytes.fromhex("00"), [b"a"], e1, 1)
+
+class IndexTests(unittest.TestCase):
+    def test_framing_and_manifest(self):
+        entries = [{"kind":0, "level":2, "content":b"a"}]
+        validate_manifests(bytes.fromhex("01 07 00 00 01 00 00 01 01"), entries, [b"x"])
+        for bad in ("01 08 00 00 01 00 00 01 01", "01 07 00 00 01 00 00 02 01", "01 04 00 00 00 ff"):
+            with self.subTest(bad=bad), self.assertRaises(FormatError):
+                validate_manifests(bytes.fromhex(bad), entries, [b"x"])
+
+    def test_struct_and_symbol(self):
+        entries = [{"kind":0, "level":2, "content":b"a"}]
+        cst = {0:[(0,0,1),(1,0,1)]}
+        validate_struct_index(bytes.fromhex("01 06 00 00 00 01 00 00"), entries, cst)
+        validate_symbols(bytes.fromhex("01 0c 00 00 00 00 00 00 00 00 00 00 00 00"), entries, [b"x"], [0], cst, {})
+        with self.assertRaises(FormatError):
+            validate_struct_index(bytes.fromhex("01 06 00 01 00 01 00 00"), entries, cst)
+        with self.assertRaises(FormatError):
+            validate_symbols(bytes.fromhex("01 0c 01 00 00 00 00 00 00 00 00 00 00 00"), entries, [b"x"], [0], cst, {})
 
 if __name__ == "__main__":
     unittest.main()

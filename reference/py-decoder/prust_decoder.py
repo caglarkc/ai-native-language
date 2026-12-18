@@ -344,3 +344,122 @@ def decode_package(data, max_sections=4096, max_records=10000000):
         raise FormatError("tree digest")
     return {"entries": entries, "tree_digest": container["tree_digest"],
             "container": container}
+
+
+def framed_records(data):
+    r = Reader(data)
+    result = []
+    for _ in range(bounded_count(r)):
+        result.append(Reader(r.bytes()))
+    r.finish()
+    return result
+
+def _reference(i, values, label):
+    if i >= len(values):
+        raise FormatError(label + " reference")
+    return values[i]
+
+def _file(i, entries):
+    entry = _reference(i, entries, "file")
+    if entry["kind"] != 0:
+        raise FormatError("reference is not a file")
+    return entry
+
+def _span(r, entry):
+    start, end = r.u(), r.u()
+    if start > end or end > len(entry["content"]):
+        raise FormatError("span")
+    return (start, end)
+
+def _ordered(keys, key):
+    if keys and keys[-1] >= key:
+        raise FormatError("record order or duplicate")
+    keys.append(key)
+
+def _cst_spans(data, pool):
+    r = Reader(data)
+    result = {}
+    for _ in range(bounded_count(r)):
+        fid, count = r.u(), bounded_count(r)
+        records, stack, position = [], [], 0
+        for _ in range(count):
+            tag, kind, arg = r.u(), r.u(), r.u()
+            while stack and stack[-1][1] == 0:
+                idx, _ = stack.pop()
+                records[idx] = (0, records[idx][1], position)
+            if stack:
+                stack[-1][1] -= 1
+            start = position
+            if tag == 1:
+                position += len(_reference(arg, pool, "string"))
+            records.append((tag, start, position))
+            if tag == 0:
+                stack.append([len(records)-1, arg])
+        while stack:
+            idx, left = stack.pop()
+            if left:
+                raise FormatError("unfinished CST")
+            records[idx] = (0, records[idx][1], position)
+        result[fid] = records
+    r.finish()
+    return result
+
+def validate_struct_index(data, entries, cst):
+    keys = []
+    for r in framed_records(data):
+        fid, ordinal = r.u(), r.u()
+        entry = _file(fid, entries)
+        span = _span(r, entry)
+        cls, flags = r.u(), r.u()
+        r.finish()
+        _ordered(keys, (fid, ordinal, cls))
+        if entry["level"] != 2 or fid not in cst:
+            raise FormatError("struct target level")
+        tag, start, end = _reference(ordinal, cst[fid], "CST")
+        if cls > 13 or (tag != 0 and cls != 8) or span != (start, end):
+            raise FormatError("struct class or span")
+        if flags != (3 if cls in (1,3,4,5,6,7,8,9,10,11,12) else 0):
+            raise FormatError("struct flags")
+
+def validate_manifests(data, entries, pool):
+    keys = []
+    for r in framed_records(data):
+        fid, kind = r.u(), r.u()
+        entry = _file(fid, entries)
+        if kind > 3:
+            raise FormatError("manifest kind")
+        _ordered(keys, fid)
+        members = []
+        for _ in range(bounded_count(r)):
+            name = _reference(r.u(), pool, "string")
+            start, end = _span(r, entry)
+            value = r.u()
+            if value > 4:
+                raise FormatError("manifest value kind")
+            _ordered(members, (name, start, end))
+        r.finish()
+
+def validate_symbols(data, entries, pool, contexts, cst, token_counts):
+    keys = []
+    for r in framed_records(data):
+        context, sid, kind = r.u(), r.u(), r.u()
+        _reference(context, contexts, "context")
+        _reference(r.u(), pool, "string")
+        _reference(r.u(), pool, "string")
+        f, pos, scope = r.u(), r.u(), r.u()
+        vis, cfg, flags, origin = r.u(), r.u(), r.u(), r.u()
+        r.finish()
+        _ordered(keys, (context, sid))
+        if kind > 38 or vis > 2 or cfg > 2 or flags & ~31 or origin > 2 or bool(f) != bool(pos):
+            raise FormatError("symbol fields")
+        if f:
+            fid, ordinal = f-1, pos-1
+            entry = _file(fid, entries)
+            if origin == 2 or entry["level"] == 0:
+                raise FormatError("symbol definition level")
+            if entry["level"] == 2:
+                tag, _, _ = _reference(ordinal, cst.get(fid, []), "definition")
+                if tag != 0:
+                    raise FormatError("symbol definition is token")
+            elif ordinal >= token_counts.get(fid, 0):
+                raise FormatError("token definition")
