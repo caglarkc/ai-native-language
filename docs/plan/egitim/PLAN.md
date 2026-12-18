@@ -5,7 +5,7 @@ Bu plan öneridir. [D16](../../decisions/D16-egitim-adayi-ve-colab.md) seçilmi�
 ## Aşamalar ve yetki sınırı
 
 1. CPU üzerinde hak, görev katalogları, sahte arayüz ve ön kayıt hazırlığı paralel yürüyebilir. Bunlar bekleyen Colab iznine bağlı değildir.
-2. Kullanıcının açıkça istediği ilk Colab gözlemi model seçiminin ön koşuludur. Seçilen hedefin revision ve yükleyici uyumluluğu ile kaynak yetkisi doğrulandıktan sonra yönetici eğitim oturumunu kendisi açar. Kimlik/OAuth için computer use takeover kullanır. Checkpoint indirmeden önce [çalıştırma referansındaki](../../../.agents/skills/prust-training-manager/references/colab-recovery.md) envanteri kaydeder. D13 zarfından farklı kapasite ve fiili ücret ayrı raporlanır.
+2. Kullanıcının istediği ilk Colab gözlemi yapıldı ve hedef model sonrasında seçildi. Her yeni oturumda donanım ve kaynak yetkisi yeniden doğrulanır. Seçilen hedefin revision ve yükleyici uyumluluğu ile kaynak yetkisi doğrulandıktan sonra yönetici eğitim oturumunu kendisi açar. Kimlik/OAuth için computer use takeover kullanır. Checkpoint indirmeden önce [çalıştırma referansındaki](../../../.agents/skills/prust-training-manager/references/colab-recovery.md) envanteri kaydeder. D13 zarfından farklı kapasite ve fiili ücret ayrı raporlanır.
 3. Uyumluluk ve bellek smoke, kontrollü kesinti/geri yükleme, ardından sınırlı SFT pilotu. Her aşama ayrı kayıt ve bütçeyle sınanır. Ölçülmeyen ölçek varsayılmaz.
 4. GRPO/RLVR ayrı fizibilite kapısıdır. Offline doğrulayıcıyla seçim bir RL sonucu değildir. GRPO başarısızsa kanıtlı SFT adayı geçerliliğini korur.
 5. Dönüştürücü entegrasyonu, sabit spec/git SHA, dönüşüm ve roundtrip arayüzü ile ayrıca deterministik downstream aksiyon yürütücüsü, pinlenmiş adapter/şema, fixture, bağımsız kâhin ve rapor anlaşması mevcut olduğunda ayrıca açılır. O zamana kadar düz Rust ve açıkça mock olarak işaretlenmiş harness kullanılır. Mock başarı gerçek P-Rust başarısı değildir. Dönüştürücü ekibine görev açılmaz veya JSON'una bağımlılık eklenmez.
@@ -40,7 +40,7 @@ Kaynak başına repo/revision, lisans, kullanım hakkı, hash ve dönüşüm kay
 
 ## SFT, RL ve güvenli değerlendirme
 
-SFT veri hakları, split ve leakage kanıtı ile sınırlı smoke geçmeden büyütülmez. GRPO için [TRL rehberi](https://huggingface.co/docs/trl/grpo_trainer) ve gerçek sürüm ayrı doğrulanır. İlk deneme tek resident learner ile küçük Transformers rollout ve ayrı preflight değerlendirmedir. Grup başına üretilen örnek sayısı ve completion uzunlukları kayıtlı olmalı. GGUF/offload ile online trainer uyumu varsayılmaz. vLLM colocate/sleep yalnız eşdeğerlik ve bellek kanıtı ve yetkili bütçeden sonra denenebilir. Ek GPU varsayılmaz.
+SFT veri hakları, split ve leakage kanıtı ile sınırlı smoke geçmeden büyütülmez. GRPO için [TRL rehberi](https://huggingface.co/docs/trl/grpo_trainer) ve gerçek sürüm ayrı doğrulanır. İlk deneme tek resident learner ile küçük Transformers rollout ve ayrı preflight değerlendirmedir. Gerçek A sözleşmesi yoksa yalnız Rust GRPO fizibilitesi olarak etiketlenir. R-A kanıtı gerçek pinlenmiş arayüz olmadan oluşmaz. Grup başına üretilen örnek sayısı ve completion uzunlukları kayıtlı olmalı. GGUF/offload ile online trainer uyumu varsayılmaz. vLLM colocate/sleep yalnız eşdeğerlik ve bellek kanıtı ve yetkili bütçeden sonra denenebilir. Ek GPU varsayılmaz.
 
 D13-K13 ödül katmanları parse/şema, `cargo check` ve testtir. Eğitim ödülü ve dev testleri final held-out testlerini görmez. Her görev ve deneme için Cargo home/target çıktıları ayrılır veya güvenli salt okunur temel cache kullanılır. Model çıktısı ve reward kodu sırlar, Drive ve ağ erişimi olmayan onaylı yalıtımda çalıştırılır. Yalıtım kanıtlanamıyorsa kod çalıştırma engellenir. Trusted kontroller değişmez. Ödül hack'i, sahte pozitif ve negatif örnekleri, bozuk aksiyon ve yanlış semantik sonuçlar adversarial test edilir. Ayrı ajan fixture ve tekrar kanıtını inceler. Eğitim yöneticisi onaylı Colab çalıştırma ve değerlendirmeyi bizzat izler.
 
@@ -50,11 +50,11 @@ Unsloth rehberi ayrıca BF16 Colab G4 SFT örneği ve prompt-sharing GRPO deste�
 
 Tüm kod ve notebook yazımı alt ajanlarca yürütülür. Yönetici yetkili eğitim ve değerlendirmeyi kendisi çalıştırır ve izler.
 
-- EGT-15 pinlenmiş Colab ortamı, notebook ve atomik checkpoint/restore araçları sağlar. CPU sahte artefakt testleri eksik marker, bozuk hash ve kesintiyi kapsar. EGT-06 ve EGT-07 bu pakete bağlıdır.
+- EGT-15 pinlenmiş Colab ortamı, notebook ve atomik checkpoint/restore araçları sağlar. CPU sahte artefakt testleri eksik marker, bozuk hash ve kesintiyi kapsar. SFT/GRPO eğiticisine bağlı olmayan minimal sentetik optimizer ve resume smoke iskeleti de sağlar. EGT-06 sonlu ve sıfır olmayan eğitilebilir gradyanı, frozen parametrelerde gradyan yokluğunu ve gerçek optimizer güncellemesini doğrular. EGT-06 ve EGT-07 bu pakete bağlıdır.
 - EGT-16 lisans/provenance bağlı veri dönüştürme, sürümlü mock aksiyon şeması ve değerlendirme harness'i sağlar. Veri ayrımı, paydalar ve bozuk aksiyon testleri bağımsızdır.
 - EGT-17 SFT/GRPO yapılandırması, tek learner rollout ve izole ödül kablolamasını sağlar. Ayrı testçi sahte pozitif/negatif, ödül kaçışı ve ağsız izolasyonu sınar. EGT-09 ve EGT-12 ön kayıt, sızıntı denetimi ve ilgili paketler tamamlanmadan başlamaz.
 - EGT-10 gerçek dönüştürücünün tek başına editör olmadığını kabul eder. Dönüştürücü SHA/spec ve roundtrip yanında deterministik downstream aksiyon yürütücüsü, adapter/şema, fixture ve kâhin sözleşmesi de pinlenir. Bu planın dönüştürücü görevlerini değiştirme yetkisi yoktur.
-- EGT-14 SFT için ara karardır. GRPO çalışmadıysa açık veya kanıtla `blocked` kalır ve başarısızlık `done` yapılmaz. GRPO ve eşleştirilmiş değerlendirme gerçekleşirse EGT-18 ayrı nihai incelemedir. SFT-only ara karar EGT-13/18 tamamlandı anlamına gelmez.
+- EGT-14 Rust baseline ve SFT için bağımsız tekrara dayalı ara karardır. Gerçek P-Rust karşılaştırması EGT-11 arayüz kapısını bekler. GRPO görevleri çalışmadıysa açık veya kanıtla `blocked` kalır ve başarısızlık `done` yapılmaz. GRPO ve eşleştirilmiş değerlendirme gerçekleşirse EGT-18 ayrı nihai incelemedir. SFT-only ara karar EGT-13/18 tamamlandı anlamına gelmez.
 
 ## Sabit kollar ve kontrollü tarama
 

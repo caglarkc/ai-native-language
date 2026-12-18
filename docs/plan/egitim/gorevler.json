@@ -99,7 +99,7 @@
       "status": "planned",
       "evidence": [],
       "acceptance": [
-        "Sabit model, quant ve modüller ile bellek smoke ve freeze doğrulandı"
+        "Sabit model, quant ve modüller ile bellek smoke, finite sıfır olmayan eğitilebilir gradyan, frozen parametrelerde gradyan yokluğu ve gerçek optimizer güncellemesi doğrulandı"
       ]
     },
     {
@@ -195,7 +195,7 @@
       "status": "planned",
       "evidence": [],
       "acceptance": [
-        "GRPO tek learner rollout, ödül izolasyonu ve checkpoint fizibilitesi ayrı sınandı"
+        "GRPO tek learner rollout, ödül izolasyonu ve checkpoint fizibilitesi ayrı sınandı. Gerçek P-Rust sözleşmesi yoksa yalnız Rust fizibilitesi olarak etiketlendi"
       ]
     },
     {
@@ -217,15 +217,16 @@
       "role": "reviewer",
       "title": "SFT ara kararı ve GRPO engel kaydı",
       "deps": [
-        "EGT-11"
+        "EGT-08",
+        "EGT-09"
       ],
       "status": "planned",
       "evidence": [],
       "acceptance": [
-        "SFT sonucu bağımsız incelendi. GRPO henüz denenmemişse açık, engelliyse kanıtlı blocked olarak raporlandı. Başarısız GRPO done sayılmadı"
+        "Rust baseline ve SFT sonucu gerçek P-Rust arayüzüne bağlı olmadan bağımsız tekrar ile incelendi. GRPO denenmemişse açık, engelliyse kanıtlı blocked raporlandı. Gerçek P-Rust karşılaştırması EGT-11 tamamlanmadan iddia edilmedi"
       ],
       "outputs": [
-        "SFT ara kararı, GRPO durumu ve kanıtlı engeller"
+        "Rust/SFT bağımsız tekrar ve ara karar, GRPO durumu ve kanıtlı engeller"
       ]
     },
     {
@@ -237,10 +238,11 @@
       ],
       "outputs": [
         "Sürümleri pinlenmiş notebook/ortam ve hash manifesti",
-        "Atomik staging, doğrulama, commit marker ve tam durum restore araçları"
+        "Atomik staging, doğrulama, commit marker ve tam durum restore araçları",
+        "SFT/GRPO eğiticiye bağlı olmayan minimal sentetik optimizer ve resume smoke iskeleti"
       ],
       "acceptance": [
-        "CPU sahte checkpoint ile kesinti, eksik marker, hash bozulması ve restore negatif testleri bağımsız incelendi"
+        "CPU sahte checkpoint ile kesinti, eksik marker, hash bozulması, sentetik optimizer ve restore negatif testleri bağımsız incelendi"
       ],
       "status": "planned",
       "evidence": []
