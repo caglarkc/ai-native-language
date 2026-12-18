@@ -10,6 +10,8 @@ from overlay import build_overlay
 from runner import run_trusted
 
 KERNEL_SHA = '9704c5270982d8e4fabf85a9aa3a0457c130c582be47ec1b8396e784486a779a'
+PUBLIC_FIXTURE_SHA = '664ea0bec2539b989621b03f1d4de90080764458376093ef690c3b5157fc6796'
+PUBLIC_ORACLE_SHA = 'b859260ea28b4692dd5ccac75fe0561f63f8a9a73cd915b6594758946b4af180'
 
 
 def digest(path):
@@ -22,6 +24,10 @@ def digest(path):
 
 def run_trial(raw, assets, launcher, trusted_base_sha, trusted_launcher_sha,
               fixture, revision, base, oracle, trusted_fixture_sha, trusted_oracle_sha):
+    # This prototype includes the oracle in the guest and is public-smoke only.
+    if (fixture, revision, trusted_fixture_sha, trusted_oracle_sha) != (
+            'addition-v1', '1', PUBLIC_FIXTURE_SHA, PUBLIC_ORACLE_SHA):
+        raise ValueError('public synthetic fixture only')
     if hashlib.sha256(base).hexdigest() != trusted_fixture_sha or hashlib.sha256(oracle).hexdigest() != trusted_oracle_sha:
         raise ValueError('untrusted fixture or oracle')
     nonce = secrets.token_hex(16)

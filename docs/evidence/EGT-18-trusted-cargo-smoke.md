@@ -1,6 +1,6 @@
 # EGT-18 — güvenilir guest Cargo denemeleri
 
-İş #73. Bu denemeler model çıktısı içermez; dar, tek kaynaklı verifier uygulayıcı setup/self-smoke kanıtıdır. Bağımsız EGT-02 yalıtım kabulü değildir.
+İş #73. Bu denemeler model çıktısı içermez; dar, tek kaynaklı sentetik setup/self-smoke kanıtıdır. Yeni mühürlü oracle koşulu uygulanmadığı için EGT-18 `in_review`; bağımsız EGT-02 yalıtım kabulü değildir.
 
 Alpine 3.25.1 ARM64 ISO ve minirootfs yayın imzaları, yayın sayfasındaki `0482D84022F52DF1C4E7CD43293ACD0907D9495A` anahtar parmak iziyle doğrulandı. Minirootfs SHA-256 `ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964`. Rust 1.100.1 aarch64-unknown-linux-musl bileşenleri resmi 2026-11-27 manifestine göre hash doğrulandı: rustc `eeda24a5c2077d3e9377ee223ac93810d1fe27e5b8e6b6e3475a4158dfa709d4`, cargo `cbafeb3969e4a2de9ed81bcbca267f5a4a52b104410cf4fff074abcc2e471a44`, std `af15016b12ee0e63c54c6142c4dd141a6cdbd98cba2ccecbc1e1ab22eadc7353`. İmzalı ISO'dan çıkarılan ham kernel hash'i önceki probe kaydındadır.
 
@@ -17,7 +17,7 @@ Her denemede VZ yapılandırması ağ aygıtı, paylaşımlı dizin veya disk i�
 
 ## Dar manifest sözleşmesi
 
-Güvenilir operatör fixture kimliği/revision, kaynak baytları ve ayrı oracle baytlarını, her ikisinin pinli SHA-256 değerleriyle sağlar. Manifest yalnız `src/lib.rs` düzenleyebilir; oracle `tests/oracle.rs` içine guest root tarafından ayrı yerleştirilir ve modele gönderilmez. Sentetik örnekte fixture `addition-v1`, revision `1`, kaynak `pub fn add(a: u32, b: u32) -> u32 { a + b }` ve satır sonudur; kaynak SHA-256 `664ea0bec2539b989621b03f1d4de90080764458376093ef690c3b5157fc6796`, ayrı oracle SHA-256 `b859260ea28b4692dd5ccac75fe0561f63f8a9a73cd915b6594758946b4af180`. Örnek manifest:
+Güvenilir operatör fixture kimliği/revision, kaynak baytları ve ayrı sentetik test baytlarını, her ikisinin pinli SHA-256 değerleriyle sağlar. Çalıştırıcı yalnız aşağıdaki açık sentetik fixture ve test hash'lerini kabul eder. Manifest yalnız `src/lib.rs` düzenleyebilir; test `tests/oracle.rs` içine guest root tarafından yerleştirilir. Mevcut test aynı binary içinde adayla birlikte derlenir ve adayın erişebileceği biçimdedir; **gizli oracle için uygun değildir**. Sentetik örnekte fixture `addition-v1`, revision `1`, kaynak `pub fn add(a: u32, b: u32) -> u32 { a + b }` ve satır sonudur; kaynak SHA-256 `664ea0bec2539b989621b03f1d4de90080764458376093ef690c3b5157fc6796`, ayrı sentetik test SHA-256 `b859260ea28b4692dd5ccac75fe0561f63f8a9a73cd915b6594758946b4af180`. Örnek manifest:
 
 ```json
 {"schema_version":1,"fixture_id":"addition-v1","revision":"1","base_sha256":"664ea0bec2539b989621b03f1d4de90080764458376093ef690c3b5157fc6796","operations":[{"path":"src/lib.rs","start":36,"end":41,"replacement":"b + a"}]}
@@ -25,4 +25,12 @@ Güvenilir operatör fixture kimliği/revision, kaynak baytları ve ayrı oracle
 
 Offsetler orijinal UTF-8 baytları üzerinde yarı açık aralıktır. Çift anahtar, bozuk/kesik JSON veya UTF-8, bilinmeyen alan/yol, yanlış fixture/revision/hash, bölünmüş UTF-8, çakışan/aynı başlangıçlı işlemler ve boyut taşması reddedilir. Kaynak sınırı 64 KiB, manifest 32 KiB, işlem sayısı 32'dir. Guest yalnız geçici çalışma alanı, Cargo home ve target ile başlar; host seri veriyi en çok 128 KiB okur, yalnız nonce ile eşleşen PASS/PASS, PASS/FAIL veya FAIL/NOT_RUN sonucunu döner. Check teşhisleri ve gizli test sonucu modele aktarılmaz. Süre üst sınırı 120 saniye, guest 2 GiB RAM ve 2 CPU'dur; guest CPU ve tek dosya ulimit'leri de uygulanır. Çalışma sonunda trial overlay silinir.
 
-Test komutları: `python3 scripts/egt18/test_manifest.py`, `python3 scripts/validate_plan.py --self-test`, `python3 scripts/validate_training_plan.py --self-test`. Model kaynaklı kod hiçbir denemede çalışmadı; EGT-02 bağımsız fixture, hata, gerçek hedef yalıtım ve köprü testleri ayrıdır. Gerçek dönüştürücü/fixture sözleşmesi ve çok dosyalı proje desteği yoktur.
+Test komutları: `python3 scripts/egt18/test_manifest.py`, `python3 scripts/validate_plan.py --self-test`, `python3 scripts/validate_training_plan.py --self-test`. Mevcut korunmuş güvenilir asset'ler ve imzalı launcher ile gerçek iki sentetik guest'i yeniden deneme komutu:
+
+```sh
+python3 scripts/egt18/synthetic-smoke.py .agent-local/egt18-assets .agent-local/egt18-assets/launcher 4f3f9fb65e19443eba1b5ce273aa58be5f88c20d2f2e35838da06ab595b01bc0 431787d16d7407e97af1115f38d2719782a65bc87f85b8919b37ddeba5b14532
+```
+
+Bu komut yalnız 6 GiB boş alan kapısıyla çalışır; asset ya da imzalı launcher değişirse kayıtlı hash ile reddeder. Model kaynaklı kod hiçbir denemede çalışmadı; EGT-02 bağımsız fixture, hata, gerçek hedef yalıtım ve köprü testleri ayrıdır. Gerçek dönüştürücü/fixture sözleşmesi ve çok dosyalı proje desteği yoktur.
+
+Yeni kabul için check ve onarım guest girdisinde gizli oracle hiç bulunmamalı. Önerilen ayrı final modunda guest yalnız güvenilir sürücü ve sınırlı vaka girdilerini alır; imtiyazsız aday sınırlı çıktı üretir. Emanetçinin host tarafındaki güvenilir karşılaştırıcısı sabit sayıda çıktıyı, her iki guest imajında da bulunmayan mühürlü beklenen değerlerle karşılaştırır. Test sayısı ve sonuç yetkili kanaldan doğrulanmalı. Bu tasarım henüz uygulanmadı veya test edilmedi; mevcut harness yalnız açık sentetik testler için kullanılabilir.
