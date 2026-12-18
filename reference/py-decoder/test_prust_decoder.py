@@ -1,5 +1,5 @@
 import unittest
-from prust_decoder import FormatError, Reader, tree_digest
+from prust_decoder import (FormatError, Reader, tree_digest, read_string_pool, read_blob_store, read_file_table, file_table_digest)
 
 class ReaderTests(unittest.TestCase):
     def test_values(self):
@@ -33,6 +33,42 @@ class TreeTests(unittest.TestCase):
         for entries in [[(b"../a", 1, 0, b"")], [(b"b", 1, 0, b""), (b"a", 1, 0, b"")], [(b"a", 2, 0, b"")]]:
             with self.subTest(entries=entries), self.assertRaises(FormatError):
                 tree_digest(entries)
+
+class SectionTests(unittest.TestCase):
+    def test_string_pool(self):
+        self.assertEqual(read_string_pool(bytes.fromhex("02 00 01 61")), [b"", b"a"])
+        for value in ("02 01 61 01 61", "01 01 ff", "01 02 61", "00 00"):
+            with self.subTest(value=value), self.assertRaises(FormatError):
+                read_string_pool(bytes.fromhex(value))
+
+    def test_empty_blob_and_l0_file(self):
+        blob = bytes.fromhex("01 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 00 00")
+        blobs = read_blob_store(blob)
+        self.assertEqual(blobs, [b""])
+        table = bytes.fromhex("01 01 61 00 00 00 00 00 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        entries = read_file_table(table, blobs)
+        self.assertEqual((entries[0]["path"], entries[0]["content"]), (b"a", b""))
+        self.assertEqual(len(file_table_digest(entries)), 32)
+        with self.assertRaises(FormatError):
+            read_blob_store(blob[:-3] + b"\xff" + blob[-2:])
+        with self.assertRaises(FormatError):
+            read_file_table(table, [])
+
+    def test_directory_and_symlink(self):
+        table = bytes.fromhex("02 01 64 01 00 03 64 2f 6c 02 00 04 2e 2e 2f 61")
+        entries = read_file_table(table, [])
+        self.assertEqual(entries[1]["target"], b"../a")
+        with self.assertRaises(FormatError):
+            read_file_table(bytes.fromhex("01 03 64 2f 6c 02 00 01 78"), [])
+
+    def test_one_byte_blob(self):
+        import hashlib
+        # SHA-256(00) is independently specified in the v0.2 example.
+        h = bytes.fromhex("6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d")
+        blob = b"\x01" + h + b"\x01\x01" + h + b"\x01\x00"
+        self.assertEqual(read_blob_store(blob), [b"\x00"])
+        with self.assertRaises(FormatError):
+            read_blob_store(blob[:-1] + b"\x01")
 
 if __name__ == "__main__":
     unittest.main()

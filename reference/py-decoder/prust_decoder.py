@@ -159,3 +159,99 @@ def read_container(data, max_sections=4096):
         raise FormatError("missing section or trailing bytes")
     return {"rustc": rustc, "ra": ra, "kinds": kinds, "tree_digest": digest,
             "exclusions": exclusions, "contexts": contexts, "sections": sections}
+
+
+def bounded_count(r):
+    n = r.u()
+    if n > len(r.data) - r.pos:
+        raise FormatError("count exceeds remaining input")
+    return n
+
+def read_string_pool(data):
+    r = Reader(data)
+    result = []
+    for _ in range(bounded_count(r)):
+        value = r.bytes()
+        try:
+            value.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise FormatError("invalid pool UTF-8") from exc
+        if result and result[-1] >= value:
+            raise FormatError("string pool order")
+        result.append(value)
+    r.finish()
+    return result
+
+def read_blob_store(data):
+    import hashlib
+    r = Reader(data)
+    result = []
+    previous = None
+    for _ in range(bounded_count(r)):
+        digest = r.take(32)
+        length, count = r.u(), r.u()
+        expected_count = length // 1048576 + bool(length % 1048576)
+        if count != expected_count or count > (len(r.data) - r.pos) // 33:
+            raise FormatError("blob chunk count")
+        chunks = []
+        for i in range(count):
+            chunk_hash = r.take(32)
+            chunk = r.bytes()
+            expected_size = min(1048576, length - i * 1048576)
+            if len(chunk) != expected_size or hashlib.sha256(chunk).digest() != chunk_hash:
+                raise FormatError("blob chunk size or hash")
+            chunks.append(chunk)
+        blob = b"".join(chunks)
+        if len(blob) != length or hashlib.sha256(blob).digest() != digest:
+            raise FormatError("blob hash or length")
+        key = (digest, blob)
+        if previous is not None and previous >= key:
+            raise FormatError("blob order or duplicate")
+        previous = key
+        result.append(blob)
+    r.finish()
+    return result
+
+def read_file_table(data, blobs):
+    """Return raw metadata; L1/L2 content validation is deferred to their decoder."""
+    import hashlib
+    r = Reader(data)
+    entries, by_path = [], {}
+    for _ in range(bounded_count(r)):
+        path, kind, mode = r.bytes(), r.u(), r.u()
+        components = path.split(b"/")
+        if not path or b"\0" in path or any(c in (b"", b".", b"..") for c in components):
+            raise FormatError("invalid path")
+        if entries and entries[-1]["path"] >= path:
+            raise FormatError("file path order")
+        if len(components) > 1 and by_path.get(b"/".join(components[:-1])) != 1:
+            raise FormatError("missing directory parent")
+        if kind not in (0, 1, 2) or mode > 4095:
+            raise FormatError("file type or mode")
+        entry = {"path": path, "kind": kind, "mode": mode}
+        if kind == 0:
+            level, edition, ref = r.u(), r.u(), r.u()
+            digest = r.take(32)
+            if level > 2 or edition > 4:
+                raise FormatError("file level or edition")
+            if level == 0:
+                if ref >= len(blobs) or hashlib.sha256(blobs[ref]).digest() != digest:
+                    raise FormatError("blob reference or content hash")
+                entry["content"] = blobs[ref]
+            elif ref != 0:
+                raise FormatError("nonzero structured reference")
+            entry.update(level=level, edition=edition, content_ref=ref, content_hash=digest)
+        elif kind == 2:
+            target = r.bytes()
+            if not target or b"\0" in target:
+                raise FormatError("invalid link target")
+            entry["target"] = target
+        entries.append(entry)
+        by_path[path] = kind
+    r.finish()
+    return entries
+
+def file_table_digest(entries):
+    return tree_digest([(e["path"], e["kind"], e["mode"],
+                         e["content_hash"] if e["kind"] == 0 else
+                         e["target"] if e["kind"] == 2 else b"") for e in entries])
