@@ -1,0 +1,203 @@
+{
+  "schema_version": "1.0",
+  "plan": "docs/plan/editor/PLAN.md",
+  "roles": [
+    "spec",
+    "tester",
+    "implementer",
+    "reviewer",
+    "integrator"
+  ],
+  "status_values": [
+    "planned",
+    "in_progress",
+    "in_review",
+    "blocked",
+    "done"
+  ],
+  "tasks": [
+    {
+      "id": "EDT-00",
+      "role": "spec",
+      "title": "Aksiyon ve sınır spec incelemesi",
+      "deps": [],
+      "status": "planned",
+      "outputs": [
+        "Şema, host bağı, sınırlar ve v0.1 eşlemesi bağımsız incelendi"
+      ],
+      "acceptance": [
+        "Şema, host bağı, sınırlar ve v0.1 eşlemesi bağımsız incelendi"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "EDT-01",
+      "role": "tester",
+      "title": "Bağımsız fixture ve negatif test tasarımı",
+      "deps": [],
+      "status": "planned",
+      "outputs": [
+        "İmplementasyondan bağımsız beklenti, gizli oracle ve hata matrisi yazıldı"
+      ],
+      "acceptance": [
+        "İmplementasyondan bağımsız beklenti, gizli oracle ve hata matrisi yazıldı"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "EDT-02",
+      "role": "implementer",
+      "title": "Şema adapter ve host binding mock",
+      "deps": [
+        "EDT-00"
+      ],
+      "status": "planned",
+      "outputs": [
+        "Tek JSON, duplicate/UTF-8/bayt/rol/target ve sabit bağ negatif fixture testleri geçti"
+      ],
+      "acceptance": [
+        "Tek JSON, duplicate/UTF-8/bayt/rol/target ve sabit bağ negatif fixture testleri geçti"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "EDT-03",
+      "role": "implementer",
+      "title": "Deterministik context ve ConstraintEngine arayüzü",
+      "deps": [
+        "EDT-00"
+      ],
+      "status": "planned",
+      "outputs": [
+        "Tek sorgu, bütçe, trim, rol/injection ve pinli grammar mock kanıtlandı"
+      ],
+      "acceptance": [
+        "Tek sorgu, bütçe, trim, rol/injection ve pinli grammar mock kanıtlandı"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "EDT-04",
+      "role": "implementer",
+      "title": "Snapshot, slot ve atomik işlem prototipi",
+      "deps": [
+        "EDT-00",
+        "EDT-01"
+      ],
+      "status": "planned",
+      "outputs": [
+        "Parser slot ve dış rol, rustfmt sınır, prefix/suffix, CAS ve idempotence fixture kanıtlandı"
+      ],
+      "acceptance": [
+        "Parser slot ve dış rol, rustfmt sınır, prefix/suffix, CAS ve idempotence fixture kanıtlandı"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "EDT-05",
+      "role": "tester",
+      "title": "Verifier sözleşmesi ve bağımsız negatif test fixture",
+      "deps": [
+        "EDT-00",
+        "EDT-01"
+      ],
+      "status": "planned",
+      "outputs": [
+        "Dış eğitim verifier sözleşmesine uygun offline bridge ve yalıtım testleri bağımsız tanımlandı"
+      ],
+      "acceptance": [
+        "Dış eğitim verifier sözleşmesine uygun offline bridge ve yalıtım testleri bağımsız tanımlandı"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "EDT-06",
+      "role": "implementer",
+      "title": "Sanitize ve tek onarım akışı",
+      "deps": [
+        "EDT-02",
+        "EDT-03",
+        "EDT-05"
+      ],
+      "status": "planned",
+      "outputs": [
+        "Aynı bağ/orijinal, izinli hata, gizli test ve altyapı durdurma testleri geçti"
+      ],
+      "acceptance": [
+        "Aynı bağ/orijinal, izinli hata, gizli test ve altyapı durdurma testleri geçti"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "EDT-07",
+      "role": "reviewer",
+      "title": "Gerçek D14 ve verifier entegrasyon kapısı",
+      "deps": [
+        "EDT-00",
+        "EDT-01",
+        "EDT-05"
+      ],
+      "status": "blocked",
+      "outputs": [
+        "Atanmış entegrasyon sahibi, pinli v0.2 ve codec/hash/format/sema yetenekleri, gerçek hedef negatif izolasyon kanıtlandı"
+      ],
+      "acceptance": [
+        "Atanmış entegrasyon sahibi, pinli v0.2 ve codec/hash/format/sema yetenekleri, gerçek hedef negatif izolasyon kanıtlandı"
+      ],
+      "evidence": [],
+      "blocker": "D14 gerçek artefaktları, ayrı verifier hedef kanıtı ve atanmış entegrasyon sahibi henüz yok."
+    },
+    {
+      "id": "EDT-08",
+      "role": "implementer",
+      "title": "Gerçek convert-edit-export-check-test",
+      "deps": [
+        "EDT-02",
+        "EDT-03",
+        "EDT-04",
+        "EDT-06",
+        "EDT-07"
+      ],
+      "status": "planned",
+      "outputs": [
+        "Gerçek pinli converter/editor/verifier ile bağımsız fixture zinciri ve CAS kanıtlandı"
+      ],
+      "acceptance": [
+        "Gerçek pinli converter/editor/verifier ile bağımsız fixture zinciri ve CAS kanıtlandı"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "EDT-09",
+      "role": "reviewer",
+      "title": "Bağımsız sabit head incelemesi",
+      "deps": [
+        "EDT-08"
+      ],
+      "status": "planned",
+      "outputs": [
+        "SHA, testler, başarısızlıklar ve gerçek entegrasyon bağımsız tekrarlandı"
+      ],
+      "acceptance": [
+        "SHA, testler, başarısızlıklar ve gerçek entegrasyon bağımsız tekrarlandı"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "EDT-10",
+      "role": "integrator",
+      "title": "Eğitim sahibine kanıt devri",
+      "deps": [
+        "EDT-09"
+      ],
+      "status": "planned",
+      "outputs": [
+        "Repo/toolchain/schema SHA, checksum ve fixture kanıtı eğitim sahibine aktarıldı"
+      ],
+      "acceptance": [
+        "Repo/toolchain/schema SHA, checksum ve fixture kanıtı eğitim sahibine aktarıldı"
+      ],
+      "evidence": []
+    }
+  ]
+}
