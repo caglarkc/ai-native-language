@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:prust:editor:action:1",
+  "title": "P-Rust first editor action draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "op", "target_id", "replacement"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "op": {"enum": ["replace_expr", "replace_fn_body"]},
+    "target_id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$"},
+    "replacement": {"type": "string", "minLength": 1, "maxLength": 16384}
+  }
+}
