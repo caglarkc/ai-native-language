@@ -59,7 +59,7 @@
       "deps": [
         "EDT-00"
       ],
-      "status": "in_review",
+      "status": "done",
       "outputs": [
         "Tek JSON, duplicate/UTF-8/bayt/rol/target ve sabit bağ negatif fixture testleri geçti"
       ],
