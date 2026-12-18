@@ -100,6 +100,7 @@ class VectorTests(unittest.TestCase):
         b=bytearray(original); off,_,_,_=directory(b)[2]; b[off]^=1; edits.append(("section hash",b,"section hash"))
         b=bytearray(original); b[15]^=1; edits.append(("tree hash",b,"tree digest"))
         b=bytearray(original); off,_,_,_=directory(b)[5]; b[off+4:off+6]=b"\x9c\x02"; repair_section(b,5); edits.append(("sentinel",b,"CST tag or kind"))
+        b=bytearray(original); off,_,_,_=directory(b)[5]; b[off+4:off+6]=b"\xd0\x02"; repair_section(b,5); edits.append(("unknown kind",b,"CST tag or kind"))
         b=bytearray(large_packet(1048576)); off,_,_,_=directory(b)[3]; b[off+36]=2; repair_section(b,3); edits.append(("chunk count",b,"blob chunk count"))
         for name,packet,message in edits:
             with self.subTest(name=name), self.assertRaisesRegex(FormatError,message): decode_package(packet)

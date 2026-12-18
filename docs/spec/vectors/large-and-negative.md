@@ -20,6 +20,7 @@ All edits below copy `empty-rs-l2.hex` unless noted. The assertions require the 
 - Section SHA: XOR 1 into section 2 payload byte; reject section hash.
 - Tree SHA: XOR 1 into byte 15 in header; reject tree digest.
 - Sentinel: in section 5, replace SOURCE_FILE bytes at payload offsets 4–5 `8d 02` → TOMBSTONE `9c 02`; recompute only section 5 SHA in directory; reject CST kind.
+- Unknown kind: change the same section 5 kind bytes `8d 02` to `d0 02` (336), repair the section SHA; reject unsupported kind.
 - Chunk count: reconstruct 1048576 recipe, set section 3 byte at payload offset 36 from `01` to `02`; recompute only section 3 SHA in directory; reject blob chunk count.
 
 The independent `directory` helper walks only framing to find the exact field positions; it does not call the decoder. Section hashes are repaired with stdlib SHA-256 to reach the intended deeper check.
