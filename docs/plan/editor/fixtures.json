@@ -1,0 +1,1055 @@
+{
+  "version": 1,
+  "contract": "SPEC-v1.md",
+  "counter_order": "İstek başına; baseline sadece kapıya ulaşıldığında sayılır.",
+  "cases": [
+    {
+      "id": "expr-ok",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Tüm kapılar geçer; hedef x + 2 olur.",
+      "expect": {
+        "code": "ok",
+        "terminal": "COMMITTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 1,
+          "publish": 1
+        }
+      }
+    },
+    {
+      "id": "body-ok",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_fn_body",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "{ x + 1 }"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_fn_body",
+        "target_id": "t1",
+        "replacement": "{ x + 2 }"
+      },
+      "recipe": "Tek blok; imza değişmez.",
+      "expect": {
+        "code": "ok",
+        "terminal": "COMMITTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 1,
+          "publish": 1
+        }
+      }
+    },
+    {
+      "id": "invalid-json",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": "{",
+      "recipe": "Ham ileti: { ; JSON ayrıştırma başarısız.",
+      "expect": {
+        "code": "invalid_json",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "duplicate",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Ham ileti: {\"schema_version\":1,\"op\":\"replace_expr\",\"target_id\":\"t1\",\"target_id\":\"t1\",\"replacement\":\"x\"}.",
+      "expect": {
+        "code": "invalid_json",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "wrong-role",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Çağıran rolü yetkisiz; mesaj da bozuk; rol önce gelir.",
+      "expect": {
+        "code": "unauthorized",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 0,
+          "ra": 0,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "target",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t2",
+        "replacement": "x + 2"
+      },
+      "recipe": "Aksiyon target_id t2; bağ t1.",
+      "expect": {
+        "code": "target_mismatch",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "utf8",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Ham ileti baytları ff; UTF-8 geçersiz.",
+      "expect": {
+        "code": "invalid_json",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "quota",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "replacement 16385 ASCII x; ham ileti 20000 bayttan az.",
+      "expect": {
+        "code": "invalid_json",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "crlf",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "// önce\r\nfn f(x: i32) -> i32 { x + 1 }\r\n",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Kaynak satır sonları CRLF; prefix/suffix bayt eşitliği korunur.",
+      "expect": {
+        "code": "ok",
+        "terminal": "COMMITTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 1,
+          "publish": 1
+        }
+      }
+    },
+    {
+      "id": "context",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Zorunlu bağlam 1665 token; çıkış rezervi 384, toplam 2048; kesme yok.",
+      "expect": {
+        "code": "context_overflow",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 0,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "determinism",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Aynı pin ve bağlamı iki bağımsız istekte çalıştır; sıra ve digest aynı. Sayaçlar istek başına.",
+      "expect": {
+        "code": "ok",
+        "terminal": "COMMITTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 1,
+          "publish": 1
+        }
+      }
+    },
+    {
+      "id": "opaque",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f() { m!() }",
+        "span": "m!()"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Hedefin içinde makro var.",
+      "expect": {
+        "code": "opaque_boundary",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "cfg",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Hedef pasif cfg altında.",
+      "expect": {
+        "code": "unsupported",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "slot",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x:i32,a:i32,b:i32)->i32 { x * a }",
+        "span": "a"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "a + b"
+      },
+      "recipe": "Hedef a yerine a + b parantezsiz yapıştırılırsa çarpımın dış rolü değişir; slot kanıtı reddeder.",
+      "expect": {
+        "code": "slot_changed",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "format",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Pinli rustfmt onaylı aralık dışı değişiklik gerektirir.",
+      "expect": {
+        "code": "format_outside_span",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "stale",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Güncel revision r2; bağlı r1.",
+      "expect": {
+        "code": "stale_revision",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 0,
+          "ra": 0,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "hash",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Revision r1; güncel hash h2, bağlı h1.",
+      "expect": {
+        "code": "hash_mismatch",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 0,
+          "ra": 0,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "cas",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Test sonrası yarış revision r2 yapar; CAS reddeder.",
+      "expect": {
+        "code": "cas_conflict",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 1,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "repeat",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Aynı run zaten yayınlandı; ikinci isteğin sayaçları.",
+      "expect": {
+        "code": "already_committed",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 0,
+          "ra": 0,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "repair",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "İlk check izinli hedefe eşlenmiş E0308; ikinci aksiyon orijinal r1 üzerine x + 3; check ve test geçer.",
+      "expect": {
+        "code": "ok",
+        "terminal": "COMMITTED",
+        "calls": {
+          "model": 2,
+          "ra": 1,
+          "baseline": 1,
+          "check": 2,
+          "test": 1,
+          "publish": 1
+        }
+      }
+    },
+    {
+      "id": "second-error",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "İlk ve ikinci check izinli E0308; üçüncü üretim yok.",
+      "expect": {
+        "code": "check_failed",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 2,
+          "ra": 1,
+          "baseline": 1,
+          "check": 2,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "sanitize",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "İlk tanı kökeni veya aralığı belirsiz; ham metin verilmez ve onarım yok.",
+      "expect": {
+        "code": "check_failed",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "held-out",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Baseline regresyon geçer, hedef held-out başarısız; candidate tüm testleri geçer.",
+      "expect": {
+        "code": "ok",
+        "terminal": "COMMITTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 1,
+          "publish": 1
+        }
+      }
+    },
+    {
+      "id": "baseline",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Baseline regresyon başarısız; onarım yok.",
+      "expect": {
+        "code": "baseline_failed",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "timeout",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Candidate check zaman aşımı; onarım yok.",
+      "expect": {
+        "code": "timeout",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "mutation",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Test sonrası verifier hedef dışı snapshot değiştirir.",
+      "expect": {
+        "code": "verifier_mutated",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 1,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "bridge",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Verifier bridge kullanılamaz; cold check/test yapılmaz.",
+      "expect": {
+        "code": "verifier_unavailable",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "oracle",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Verifier sentetik canary ORACLE_CANARY_SENTINEL tutar; context, onarım, diff ve genel günlükte yok; test sonucu yalnız geçme/kod.",
+      "expect": {
+        "code": "ok",
+        "terminal": "COMMITTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 1,
+          "publish": 1
+        }
+      }
+    },
+    {
+      "id": "trailing",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Ham ileti geçerli nesne ardından ikinci {} içerir.",
+      "expect": {
+        "code": "invalid_json",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "missing",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1"
+      },
+      "recipe": "replacement alanı eksik.",
+      "expect": {
+        "code": "invalid_json",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "bytes",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "replacement 8193 adet é: 8193 karakter, 16386 UTF-8 bayt; ham ileti 20000 bayttan az.",
+      "expect": {
+        "code": "invalid_json",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "op",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_fn_body",
+        "target_id": "t1",
+        "replacement": "{ x }"
+      },
+      "recipe": "Bağ replace_expr; model replace_fn_body ister.",
+      "expect": {
+        "code": "target_mismatch",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "test-failed",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x + 2"
+      },
+      "recipe": "Baseline ve candidate check geçer; held-out candidate başarısız, onarım yok.",
+      "expect": {
+        "code": "test_failed",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 1,
+          "check": 1,
+          "test": 1,
+          "publish": 0
+        }
+      }
+    },
+    {
+      "id": "fragment",
+      "base": {
+        "revision": "r1",
+        "hash": "h1",
+        "file": "src/lib.rs",
+        "target": "t1",
+        "op": "replace_expr",
+        "source": "fn f(x: i32) -> i32 { x + 1 }",
+        "span": "x + 1"
+      },
+      "action": {
+        "schema_version": 1,
+        "op": "replace_expr",
+        "target_id": "t1",
+        "replacement": "x +"
+      },
+      "recipe": "Replacement tam Rust ifade olarak parse edilemez.",
+      "expect": {
+        "code": "invalid_fragment",
+        "terminal": "REJECTED",
+        "calls": {
+          "model": 1,
+          "ra": 1,
+          "baseline": 0,
+          "check": 0,
+          "test": 0,
+          "publish": 0
+        }
+      }
+    }
+  ]
+}
