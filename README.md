@@ -6,7 +6,7 @@ AI coding tools need to make precise changes while respecting the language, the 
 
 The current direction is **P-Rust**, a proposed lossless, structural representation of Rust source. A model would work with targeted edit actions and symbol references. The resulting source would then be checked with Rust's own tools. The research question is whether this approach improves correctness and efficiency on real tasks compared with a plain Rust baseline using structural edits.
 
-> **Project stage** — The direction and v0.1 scope are specified. The P-Rust implementation and model training have not started. Its benefits remain hypotheses, and no token, speed, or accuracy gains have been demonstrated for P-Rust.
+> **Project stage** — The direction and v0.1 scope are specified. The P-Rust implementation and model training have not started. Its benefits remain hypotheses, and no token, speed, or accuracy gains have been demonstrated for P-Rust. See the [current status and open decisions](docs/operations/STATUS.md) and [converter plan](docs/plan/donusturucu/PLAN.md).
 
 ## How the proposed system works
 
@@ -58,5 +58,3 @@ For the existing plan integrity check, run `python3 scripts/validate_plan.py`. T
 ## License
 
 A project license has not yet been selected. No open-source license grant is currently provided for this repository. Third-party materials retain their own applicable terms.
-
-The converter and model-training pipeline are planned, not verified as implemented. See the [current status and open decisions](docs/operations/STATUS.md) and [converter plan](docs/plan/donusturucu/PLAN.md).
