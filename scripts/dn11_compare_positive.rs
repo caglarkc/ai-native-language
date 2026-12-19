@@ -32,6 +32,10 @@ fn unhex(s: &str) -> Vec<u8> {
         .map(|v| u8::from_str_radix(v, 16).unwrap())
         .collect()
 }
+fn section(name: &str) -> Vec<u8> {
+    let dir = std::env::var("DN11_POSITIVE_SECTIONS").expect("positive section bridge directory");
+    unhex(&std::fs::read_to_string(format!("{dir}/{name}.hex")).expect("positive bridge file"))
+}
 fn main() {
     let cases = [
         (
@@ -699,6 +703,23 @@ fn main() {
             "0e 06 00 01 00 01 00 00 06 00 03 01 02 01 03 06 00 05 02 03 02 00 06 00 06 02 03 0d 00 06 00 08 03 04 03 03 06 00 0a 04 05 04 03 06 00 0c 05 06 05 03 06 00 0e 06 07 06 03 06 00 10 07 08 07 03 06 00 12 08 09 08 03 06 00 14 09 0a 09 03 06 00 16 0a 0b 0a 03 06 00 18 0b 0c 0b 03 06 00 1a 0c 0d 0c 03"
         )
     );
+    assert_eq!(profile, section("struct-index"));
+    let content = vec![b'a'; 13];
+    assert_eq!(content, section("struct-content"));
+    let profile_files = vec![files::Entry {
+        path: b"a.rs".to_vec(),
+        mode: 0,
+        payload: files::Payload::File {
+            level: 2,
+            edition: 0,
+            content_ref: 0,
+            content_hash: Sha256::digest(&content).into(),
+        },
+    }];
+    assert_eq!(
+        syntax::write(&chunks, &profile_files, &["a"], 2, lim().syntax).unwrap(),
+        section("struct-cst")
+    );
     assert_eq!(
         prust_format::struct_index::validate(&profile, &chunks, &["a"], 100, 100),
         Ok(())
@@ -740,6 +761,11 @@ fn main() {
     ] {
         let encoded = rows(&[fields]);
         assert_eq!(encoded, unhex(positive), "report {tag}");
+        assert_eq!(
+            encoded,
+            section(&format!("report-{tag}")),
+            "exported report {tag}"
+        );
         let cst = if tag == 6 { &unknown } else { &empty_chunks };
         let ctx = prust_format::import_report::Context {
             files: &sample_files,
@@ -815,6 +841,13 @@ fn main() {
         scp,
         unhex("02 0a 00 00 00 00 00 01 00 01 00 00 0a 01 00 00 00 00 01 00 01 00 00")
     );
+    assert_eq!(sym, section("context-symbols"));
+    assert_eq!(occ, section("context-occurrences"));
+    assert_eq!(scp, section("context-scopes"));
+    assert_eq!(
+        syntax::write(&ctx_chunks, &ctx_files, &ctx_strings, 2, lim().syntax).unwrap(),
+        section("context-cst")
+    );
     let ids = prust_format::semantic_wire::symbols(&sym, &ctx).unwrap();
     assert_eq!(ids.len(), 2);
     assert_eq!(
@@ -849,6 +882,7 @@ fn main() {
             "01 04 06 00 00 00 00 01 00 06 00 01 00 00 01 01 06 00 02 00 00 01 02 06 00 03 00 00 01 03"
         )
     );
+    assert_eq!(cache, section("cache-v1"));
     assert_eq!(
         prust_format::scopes::cache(&cache, &cache_ctx, &ctx_contents),
         Ok(())
@@ -856,6 +890,7 @@ fn main() {
     // Independent occurrence binding_tag=1 record, no semantic resolution claim.
     let unresolved = rows(&[&[0, 0, 0, 0, 1, 1, 0, 16, 1]]);
     assert_eq!(unresolved, unhex("01 09 00 00 00 00 01 01 00 10 01"));
+    assert_eq!(unresolved, section("unresolved"));
     assert_eq!(
         prust_format::semantic_wire::occurrences(&unresolved, &ctx, &ids),
         Ok(())
