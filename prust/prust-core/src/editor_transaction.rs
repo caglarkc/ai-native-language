@@ -87,6 +87,38 @@ impl MemoryStore {
             }),
         })
     }
+    pub(crate) fn preflight(
+        &self,
+        binding: &Binding<'_>,
+    ) -> Result<(String, usize, usize), Reject> {
+        let state = self.state.lock().map_err(|_| Reject::StoreUnavailable)?;
+        if state.runs.contains(binding.run_id) {
+            return Err(Reject::AlreadyCommitted);
+        }
+        if !binding.authorized {
+            return Err(Reject::Unauthorized);
+        }
+        if state.revision != binding.revision {
+            return Err(Reject::StaleRevision);
+        }
+        if digest(
+            state
+                .source
+                .get(state.start..state.end)
+                .ok_or(Reject::InvalidRange)?,
+        ) != binding.expected_hash
+        {
+            return Err(Reject::HashMismatch);
+        }
+        if state.file != binding.file_id
+            || state.item != binding.item_path
+            || state.node != binding.node_path
+            || state.kind != binding.kind
+        {
+            return Err(Reject::TargetMismatch);
+        }
+        Ok((state.source.clone(), state.start, state.end))
+    }
     pub fn apply(
         &self,
         action: &Action<'_>,
