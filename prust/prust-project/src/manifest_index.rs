@@ -51,7 +51,7 @@ pub enum PathError {
     NonCanonical,
 }
 
-fn classify(path: &[u8]) -> Option<ManifestKind> {
+pub(crate) fn classify(path: &[u8]) -> Option<ManifestKind> {
     let basename = path.rsplit(|b| *b == b'/').next()?;
     match basename {
         b"Cargo.toml" => Some(ManifestKind::CargoToml),
