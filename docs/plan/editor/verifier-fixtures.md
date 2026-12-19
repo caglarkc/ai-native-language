@@ -2,7 +2,7 @@
 
 Kaynak: EGT-18 `6b5b91cf9d407f24b917a0ba676602d29380cbd4`, `docs/evidence/EGT-18-trusted-cargo-smoke.md`. Bu paket sentetik ve pasiftir; guest, Cargo, ağ veya model kodu çalıştırmaz. Gerçek yalıtım, D14 ve EDT-07/08 kanıtı değildir.
 
-Host tek güvenilir fixture/revision/kaynak özeti, `src/lib.rs` ve orijinal byte aralığını seçer. Köprü yalnız tek işlemi üretir; EGT-18 manifest ayrıştırıcısı çok işlemi desteklese de editör yetkisi genişlemez. Model yol, test, sürücü veya oracle seçmez. Manifest 32 KiB, kaynak ve sonuç 64 KiB; UTF-8 sınırları ve değişmez bağ fail-closed doğrulanır. EGT manifest integer kontrolü editör aksiyon şemasına sayı yazımı kuralı eklemez.
+Host tek güvenilir fixture/revision/kaynak özeti, `src/lib.rs` ve orijinal byte aralığını seçer. Host yalnız replacement verisinden manifest üretir; model manifest rolü reddedilir. Köprü yalnız tek işlemi üretir; EGT-18 manifest ayrıştırıcısı çok işlemi desteklese de editör yetkisi genişlemez. Model yol, test, sürücü veya oracle seçmez. Manifest 32 KiB, kaynak ve düzenlenmiş kaynak 64 KiB; seri sonuç 128 KiB; UTF-8 sınırları ve değişmez bağ fail-closed doğrulanır. EGT manifest integer kontrolü editör aksiyon şemasına sayı yazımı kuralı eklemez.
 
 Check `mode=check`, boş inputs, expected ve driver None ile çağrılır ve yalnız PASS/NOT_RUN veya FAIL/NOT_RUN döner. Bu API compiler tanısı veya kaynak aralığı sağlamaz: gerçek check başarısızlığından onarım açılmaz. Gelecekte EDT-06'nın güvenilir tanı zarfı yalnız allowlisted kod ve doğrulanmış hedefe göreli kapsam taşımalı; ham mesaj, yol, stderr, test logu ve oracle taşımamalıdır. Bu paket sanitizer uygulamaz.
 

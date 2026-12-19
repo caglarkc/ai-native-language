@@ -1,5 +1,6 @@
 """Passive EDT-05 contract checks; no guest or candidate code is executed."""
 import hashlib
+import gzip
 import json
 from pathlib import Path
 import sys
@@ -7,7 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "egt18"))
 from manifest import apply_manifest  # noqa: E402
-from blackbox import compare_output, parse_check  # noqa: E402
+from blackbox import compare_output, parse_check, make_overlay  # noqa: E402
 
 BASE = b"pub fn add(a: u32, b: u32) -> u32 { a + b }\n"
 DIGEST = "664ea0bec2539b989621b03f1d4de90080764458376093ef690c3b5157fc6796"
@@ -20,9 +21,15 @@ def manifest():
             "end": 41, "replacement": "b + a"}]}
 
 
-def bridge(raw, role="model"):
+def host_build(replacement):
+    doc = manifest()
+    doc["operations"][0]["replacement"] = replacement
+    return json.dumps(doc).encode()
+
+
+def bridge(raw, role="host"):
     """Fixture-only policy: host owns fixture, revision, digest, path and span."""
-    if role != "model":
+    if role != "host":
         raise ValueError("role")
     def pairs(items):
         out = {}
@@ -48,7 +55,7 @@ def bridge(raw, role="model"):
 class Contract(unittest.TestCase):
     def test_pinned_fixture(self):
         self.assertEqual(hashlib.sha256(BASE).hexdigest(), DIGEST)
-        self.assertEqual(bridge(json.dumps(manifest()).encode()), BASE.replace(b"a + b", b"b + a"))
+        self.assertEqual(bridge(host_build("b + a")), BASE.replace(b"a + b", b"b + a"))
 
     def test_binding_and_schema_fail_closed(self):
         changes = [("schema_version", 2), ("fixture_id", "other"), ("revision", "2"),
@@ -62,7 +69,7 @@ class Contract(unittest.TestCase):
             with self.assertRaises((ValueError, UnicodeError)):
                 bridge(raw)
         with self.assertRaises(ValueError):
-            bridge(json.dumps(manifest()).encode(), "user")
+            bridge(json.dumps(manifest()).encode(), "model")
 
     def test_scope_and_single_operation(self):
         for key, value in (("path", "tests/oracle.rs"), ("start", 0), ("end", 42), ("extra", 1)):
@@ -87,6 +94,21 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare_output(output, TOKEN, {"other": 3})
 
+
+    def test_overlay_separates_check_and_final_data(self):
+        raw = host_build("b + a")
+        driver = b"benign_driver_canary"
+        check = gzip.decompress(make_overlay(raw, TOKEN, "addition-v1", "1", BASE, "check", ()))
+        self.assertNotIn(driver, check)
+        self.assertNotIn(b"input/cases", check)
+        self.assertNotIn(b"input/driver.rs", check)
+        final = gzip.decompress(make_overlay(raw, TOKEN, "addition-v1", "1", BASE, "final",
+                                           (("case", 1, 2),), driver, hashlib.sha256(driver).hexdigest()))
+        self.assertIn(driver, final)
+        self.assertIn(b"input/cases", final)
+        self.assertNotIn(b"host_expected_canary", final)
+        with self.assertRaises(ValueError):
+            make_overlay(raw, TOKEN, "addition-v1", "1", BASE, "check", (("case", 1, 2),))
 
     def test_pinned_dependencies(self):
         hashes = {"manifest.py": "e36c50a100f133c4733cf4d58a3aa0f18de9634e",
