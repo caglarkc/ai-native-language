@@ -76,7 +76,7 @@ class StreamTests(unittest.TestCase):
                 ignore_data_skip=False, report_to="none", disable_tqdm=True,
                 seed=3407, data_seed=3407)
             torch.manual_seed(3407)
-            model = get_peft_model(ToyModel(), LoraConfig(r=2, lora_alpha=4, target_modules=["linear"], lora_dropout=0.0))
+            model = get_peft_model(ToyModel(), LoraConfig(r=2, lora_alpha=4, target_modules=["linear"], lora_dropout=0.05))
             trainer = Ordered(model=model, args=args, train_dataset=rows,
                               data_collator=collate, callbacks=[Observe()] + ([StopAtTwo()] if stop else []))
             trainer.train(resume_from_checkpoint=str(resume) if resume else None)
