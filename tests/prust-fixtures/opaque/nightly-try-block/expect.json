@@ -3,11 +3,26 @@
   "expected_content_hex": "23215b66656174757265287472795f626c6f636b73295d0a666e20662829207b206c6574205f3a204f7074696f6e3c75383e203d20747279207b2031207d3b207d0a",
   "edition": 2024,
   "known_construct": "nightly try block",
-  "opacity_expectation": "D14 opaque region preserved without expansion; parse errors opaque if present",
-  "declared_names": [
-    "f"
-  ],
-  "semantic_context": "lexical declarations only; unresolved uses carry reason",
-  "level": "deepest byte-verified L2 else L1 else L0 with explicit fallback",
-  "runtime_evidence": "not run"
+  "opacity_expectation": {
+    "classes": [
+      "nightly feature attribute"
+    ],
+    "rule": "D14 opaque construct carried without expansion; edits cannot enter region"
+  },
+  "semantic_context": "selected source roles; macro input occurrences are opaque or unresolved; no expansion executed",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "valid outer source syntax; nightly feature availability and compiler target are separate from lossless import",
+  "level_expected": "L2 when syntax is recognized and lossless; otherwise first verified L1 or L0 with fallback report",
+  "expected_error_class": null,
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        27,
+        28
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    }
+  ]
 }

@@ -24,11 +24,16 @@
   ],
   "expected_length": 20022,
   "known_construct": "10000 nested parenthesized expressions",
-  "level": "non-Rust file L0; Rust deepest byte-verified L2 else L1 else L0 with recorded reason",
-  "opacity": "parse errors opaque if present; no truncation",
-  "known_identifiers": [
-    "f"
-  ],
-  "error_class": "resource limit may be reported explicitly; never silently truncate",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "expected_sha256": "e4915680dff57e0327818c9b45a3ffa67e486aaac7255bd06d822f39967c6c1e",
+  "materializer_profile": {
+    "max_file_bytes": 11000000,
+    "expected_length": 20022,
+    "proves": "source byte reconstruction only; no parser or semantic execution"
+  },
+  "level_expected": "L2 when CST successfully reproduces bytes; otherwise first byte-verified L1 or L0 with explicit recorded cause",
+  "opacity_expectation": "none for this source unless a parse error is actually recorded",
+  "parser_limit_spec_question": "v0.2 does not fix parser depth/memory limits; a reported resource limit is not a successful full parser test",
+  "semantic_expectation": "f is the only source definition",
+  "source_parse_expectation": "valid Rust source; runtime parser success is unverified"
 }

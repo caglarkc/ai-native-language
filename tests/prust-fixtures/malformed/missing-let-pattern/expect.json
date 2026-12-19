@@ -3,9 +3,21 @@
   "expected_content_hex": "666e20662829207b206c6574203d20313b207d0a",
   "edition": 2024,
   "failure_shape": "missing let pattern",
-  "opacity_expectation": "parse error opaque if reported; preserve all bytes",
-  "known_symbols": "partial syntax, no complete semantic graph asserted; every unresolved occurrence requires reason",
-  "level": "L2 permitted when lossless despite errors, else L1, else L0 with reported fallback",
-  "error_class": "parse error; exact implementation error code unspecified",
-  "runtime_evidence": "not run"
+  "opacity_expectation": "ParseError opaque region; bytes retained",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "intentional syntax error: missing let pattern",
+  "level_expected": "L2 if error-containing CST reproduces all bytes; otherwise L1 then L0 with first difference and fallback reason",
+  "expected_error_class": "parse error recorded; exact code not specified",
+  "semantic_context": "selected lexical names only; no complete resolved graph assumed for malformed syntax",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "lexical-function-name",
+      "binding_or_reason": "partial syntax; binding depends on error recovery"
+    }
+  ]
 }

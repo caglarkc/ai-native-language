@@ -8,9 +8,16 @@
   ],
   "expected_length": 10000000,
   "known_construct": "exact 10000000-byte generated table asset",
-  "level": "non-Rust file L0; Rust deepest byte-verified L2 else L1 else L0 with recorded reason",
-  "opacity": "parse errors opaque if present; no truncation",
-  "known_identifiers": [],
-  "error_class": "resource limit may be reported explicitly; never silently truncate",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "expected_sha256": "85e0191e3d0b235d049f3d4b0be2ad5a3cd97ebe46bf32e1b9e67583916f7f40",
+  "materializer_profile": {
+    "max_file_bytes": 11000000,
+    "expected_length": 10000000,
+    "proves": "source byte reconstruction only; no parser or semantic execution"
+  },
+  "level_expected": "L0",
+  "opacity_expectation": "not applicable: non-Rust data",
+  "parser_limit_spec_question": null,
+  "semantic_expectation": "no Rust symbols: binary table",
+  "source_parse_expectation": "not applicable"
 }

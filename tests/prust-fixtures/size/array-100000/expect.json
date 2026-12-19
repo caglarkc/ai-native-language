@@ -16,11 +16,16 @@
   ],
   "expected_length": 200023,
   "known_construct": "100000 array elements",
-  "level": "non-Rust file L0; Rust deepest byte-verified L2 else L1 else L0 with recorded reason",
-  "opacity": "parse errors opaque if present; no truncation",
-  "known_identifiers": [
-    "f"
-  ],
-  "error_class": "resource limit may be reported explicitly; never silently truncate",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "expected_sha256": "5bd4bf94736cf1a336e81d1dedc79953ac6880ee3ecf11e51c87988842a9989a",
+  "materializer_profile": {
+    "max_file_bytes": 11000000,
+    "expected_length": 200023,
+    "proves": "source byte reconstruction only; no parser or semantic execution"
+  },
+  "level_expected": "L2 when CST successfully reproduces bytes; otherwise first byte-verified L1 or L0 with explicit recorded cause",
+  "opacity_expectation": "none for this source unless a parse error is actually recorded",
+  "parser_limit_spec_question": "v0.2 does not fix parser depth/memory limits; a reported resource limit is not a successful full parser test",
+  "semantic_expectation": "f is the only source definition",
+  "source_parse_expectation": "valid Rust source; runtime parser success is unverified"
 }

@@ -12,9 +12,16 @@
   ],
   "expected_length": 1048576,
   "known_construct": "exact 1048576-byte single comment line",
-  "level": "non-Rust file L0; Rust deepest byte-verified L2 else L1 else L0 with recorded reason",
-  "opacity": "parse errors opaque if present; no truncation",
-  "known_identifiers": [],
-  "error_class": "resource limit may be reported explicitly; never silently truncate",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "expected_sha256": "4992428e04aca9ced1b65beb8a78d3efca531deaa275b1a7e40cf99849adeceb",
+  "materializer_profile": {
+    "max_file_bytes": 11000000,
+    "expected_length": 1048576,
+    "proves": "source byte reconstruction only; no parser or semantic execution"
+  },
+  "level_expected": "L2 when CST successfully reproduces bytes; otherwise first byte-verified L1 or L0 with explicit recorded cause",
+  "opacity_expectation": "none for this source unless a parse error is actually recorded",
+  "parser_limit_spec_question": "v0.2 does not fix parser depth/memory limits; a reported resource limit is not a successful full parser test",
+  "semantic_expectation": "comment only: no identifiers or symbols",
+  "source_parse_expectation": "valid Rust source; runtime parser success is unverified"
 }

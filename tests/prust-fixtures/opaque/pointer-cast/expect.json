@@ -3,12 +3,44 @@
   "expected_content_hex": "666e206628783a207573697a6529207b206c6574205f203d2078206173202a636f6e73742075383b207d0a",
   "edition": 2024,
   "known_construct": "cast to raw pointer",
-  "opacity_expectation": "D14 opaque region preserved without expansion; parse errors opaque if present",
-  "declared_names": [
-    "f",
-    "x"
-  ],
-  "semantic_context": "lexical declarations only; unresolved uses carry reason",
-  "level": "deepest byte-verified L2 else L1 else L0 with explicit fallback",
-  "runtime_evidence": "not run"
+  "opacity_expectation": {
+    "classes": [
+      "raw pointer"
+    ],
+    "rule": "D14 opaque construct carried without expansion; edits cannot enter region"
+  },
+  "semantic_context": "selected source roles; macro input occurrences are opaque or unresolved; no expansion executed",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "valid outer source syntax; nightly feature availability and compiler target are separate from lossless import",
+  "level_expected": "L2 when syntax is recognized and lossless; otherwise first verified L1 or L0 with fallback report",
+  "expected_error_class": null,
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        5,
+        6
+      ],
+      "role": "parameter-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        25,
+        26
+      ],
+      "role": "read",
+      "binding_or_reason": "x"
+    }
+  ]
 }
