@@ -1,0 +1,29 @@
+{
+  "source": "manual D14-K2 and v0.2 semantic rules",
+  "expected_content_hex": "666e20662829207b20276f757465723a206c6f6f70207b20636f6e74696e756520276f757465723b207d207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "'outer",
+      "byte_span": [
+        9,
+        15
+      ],
+      "role": "label-definition",
+      "binding": "l0"
+    },
+    {
+      "spelling": "'outer",
+      "byte_span": [
+        33,
+        39
+      ],
+      "role": "label-use",
+      "binding": "l0"
+    }
+  ],
+  "analysis_context": "single source, matching 2024 context; dependencies unresolved with reason when unavailable",
+  "opacity": "none for annotated constructs",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}
