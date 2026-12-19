@@ -182,7 +182,7 @@ def read_string_pool(data):
     r.finish()
     return result
 
-def read_blob_store(data):
+def read_blob_store(data, max_blob_bytes=(1 << 30)):
     import hashlib
     r = Reader(data)
     result = []
@@ -190,6 +190,8 @@ def read_blob_store(data):
     for _ in range(bounded_count(r)):
         digest = r.take(32)
         length, count = r.u(), r.u()
+        if length > max_blob_bytes:
+            raise FormatError("blob resource limit")
         expected_count = length // 1048576 + bool(length % 1048576)
         if count != expected_count or count > (len(r.data) - r.pos) // 33:
             raise FormatError("blob chunk count")
@@ -274,7 +276,7 @@ def _kind_ok(kind, token):
         return False
     return kind in _BOTH_KINDS or ((kind in _TOKEN_KINDS) == token)
 
-def _read_chunks(data, pool, entries, level, max_records=10000000):
+def _read_chunks(data, pool, entries, level, max_records=10000000, output_budget=None):
     import hashlib
     r = Reader(data)
     count = bounded_count(r)
@@ -317,7 +319,12 @@ def _read_chunks(data, pool, entries, level, max_records=10000000):
                     raise FormatError("token kind")
             if arg >= len(pool):
                 raise FormatError("string reference")
-            pieces.append(pool[arg])
+            piece = pool[arg]
+            if output_budget is not None:
+                if len(piece) > output_budget[0]:
+                    raise FormatError("output resource limit")
+                output_budget[0] -= len(piece)
+            pieces.append(piece)
         if level == 2 and any(stack):
             raise FormatError("incomplete CST")
         content = b"".join(pieces)
@@ -327,17 +334,27 @@ def _read_chunks(data, pool, entries, level, max_records=10000000):
     r.finish()
     return result
 
-def decode_package(data, max_sections=4096, max_records=10000000):
+def decode_package(data, max_sections=4096, max_records=10000000, max_output_bytes=(1 << 30)):
     """Decode core tree sections; semantic/index section validation is pending."""
     container = read_container(data, max_sections=max_sections)
     if container["kinds"] < 1:
         raise FormatError("unsupported kind table version")
     sections = container["sections"]
     pool = read_string_pool(sections[2])
-    blobs = read_blob_store(sections[3])
+    if max_output_bytes < 0:
+        raise FormatError("output resource limit")
+    blobs = read_blob_store(sections[3], max_blob_bytes=max_output_bytes)
     entries = read_file_table(sections[4], blobs)
-    l2 = _read_chunks(sections[5], pool, entries, 2, max_records)
-    l1 = _read_chunks(sections[6], pool, entries, 1, max_records)
+    validate_exclusions(entries, container["exclusions"])
+    budget = [max_output_bytes]
+    for entry in entries:
+        if entry["kind"] == 0 and entry["level"] == 0:
+            size = len(entry["content"])
+            if size > budget[0]:
+                raise FormatError("output resource limit")
+            budget[0] -= size
+    l2 = _read_chunks(sections[5], pool, entries, 2, max_records, budget)
+    l1 = _read_chunks(sections[6], pool, entries, 1, max_records, budget)
     for file_id, content in list(l1.items()) + list(l2.items()):
         entries[file_id]["content"] = content
     if file_table_digest(entries) != container["tree_digest"]:
@@ -790,3 +807,11 @@ def validate_manifest_coverage(data, entries):
             raise FormatError("manifest missing or kind mismatch")
         if fid in found and found[fid] != kind:
             raise FormatError("manifest file path mismatch")
+
+
+def validate_exclusions(entries, exclusions):
+    for entry in entries:
+        path = entry["path"]
+        for excluded in exclusions:
+            if path == excluded or path.startswith(excluded + b"/"):
+                raise FormatError("excluded path present")
