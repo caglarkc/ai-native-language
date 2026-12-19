@@ -1,0 +1,11 @@
+{
+  "source": "manual D14-K1 and v0.2 §5",
+  "expected_content_hex": "666e20662829207b206c65742078203d203b207d0a",
+  "edition": 2024,
+  "failure_shape": "missing initializer expression",
+  "opacity_expectation": "parse error opaque if reported; preserve all bytes",
+  "known_symbols": "partial syntax, no complete semantic graph asserted; every unresolved occurrence requires reason",
+  "level": "L2 permitted when lossless despite errors, else L1, else L0 with reported fallback",
+  "error_class": "parse error; exact implementation error code unspecified",
+  "runtime_evidence": "not run"
+}

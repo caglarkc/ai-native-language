@@ -1,0 +1,11 @@
+{
+  "source": "manual D14-K1 and v0.2 §5",
+  "expected_content_hex": "74726169742054207b20666e206628",
+  "edition": 2024,
+  "failure_shape": "truncated trait method",
+  "opacity_expectation": "parse error opaque if reported; preserve all bytes",
+  "known_symbols": "partial syntax, no complete semantic graph asserted; every unresolved occurrence requires reason",
+  "level": "L2 permitted when lossless despite errors, else L1, else L0 with reported fallback",
+  "error_class": "parse error; exact implementation error code unspecified",
+  "runtime_evidence": "not run"
+}
