@@ -4,14 +4,19 @@ import unittest
 from pathlib import Path
 import torch
 from transformers import Trainer, TrainerCallback, TrainingArguments
+from peft import LoraConfig, get_peft_model
+import synthetic_snapshot
 from synthetic_builder import collate_with_ids, record_consumed
 
 class ToyModel(torch.nn.Module):
     def __init__(self):
         super().__init__()
-        self.weight = torch.nn.Parameter(torch.tensor(0.5))
-    def forward(self, input_ids, labels):
-        return {"loss": ((self.weight * input_ids.float() - labels.float()) ** 2).mean()}
+        self.linear = torch.nn.Linear(1, 1, bias=False)
+        with torch.no_grad():
+            self.linear.weight.fill_(0.5)
+    def forward(self, input_ids, labels, **kwargs):
+        predicted = self.linear(input_ids.float().unsqueeze(-1)).squeeze(-1)
+        return {"loss": ((predicted - labels.float()) ** 2).mean()}
 
 class StopAtTwo(TrainerCallback):
     def on_step_end(self, args, state, control, **kwargs):
@@ -46,23 +51,46 @@ class StreamTests(unittest.TestCase):
                 remove_unused_columns=False, dataloader_drop_last=False,
                 ignore_data_skip=False, report_to="none", disable_tqdm=True,
                 seed=3407, data_seed=3407)
-            trainer = Ordered(model=ToyModel(), args=args, train_dataset=rows,
+            torch.manual_seed(3407)
+            model = get_peft_model(ToyModel(), LoraConfig(r=2, lora_alpha=4, target_modules=["linear"], lora_dropout=0.0))
+            trainer = Ordered(model=model, args=args, train_dataset=rows,
                               data_collator=collate, callbacks=[StopAtTwo()] if stop else [])
             trainer.train(resume_from_checkpoint=str(resume) if resume else None)
-            return prefetched, consumed, trainer.state.global_step, trainer.state.max_steps
+            return prefetched, consumed, trainer.state.global_step, trainer.state.max_steps, trainer
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            prefetched, first, step, maximum = run(root / "split", stop=True)
+            prefetched, first, step, maximum, split = run(root / "split", stop=True)
             self.assertEqual((step, maximum), (2, 4))
             self.assertEqual(first, expected[:8])
             self.assertEqual(prefetched, expected[:9])  # old collator bookkeeping
-            _, continuous, step, maximum = run(root / "continuous")
+            self.assertTrue(split.optimizer.state_dict()["state"])
+            source = root / "split/checkpoint-2"
+            required = {"adapter_model.safetensors", "adapter_config.json", "optimizer.pt",
+                        "scheduler.pt", "trainer_state.json", "rng_state.pth"}
+            self.assertTrue(all((source / name).is_file() for name in required))
+            identity = {"run":"cpu-repro", "dataset":synthetic_snapshot.dataset_hash(4),
+                        "model":"a"*64, "tokenizer":"b"*64, "environment":"c"*64, "code":"d"*64}
+            published = root / "published-2"
+            synthetic_snapshot.publish(source, published, identity, 4, 2)
+            info = synthetic_snapshot.verify_resume(published, identity, 4)
+            self.assertEqual((info["global_step"], info["next_index"]), (2, 8))
+            _, continuous, step, maximum, continuous_trainer = run(root / "continuous")
             self.assertEqual((step, maximum), (4, 4))
             self.assertEqual(continuous, expected)
-            _, resumed, step, maximum = run(root / "resumed", resume=root / "split/checkpoint-2")
+            _, resumed, step, maximum, resumed_trainer = run(root / "resumed", resume=published)
             self.assertEqual((step, maximum), (4, 4))
             self.assertEqual(resumed, expected[8:])
             self.assertEqual(first + resumed, continuous)
+            continuous_lora = {n:p.detach().clone() for n,p in continuous_trainer.model.named_parameters() if p.requires_grad}
+            resumed_lora = {n:p.detach().clone() for n,p in resumed_trainer.model.named_parameters() if p.requires_grad}
+            self.assertTrue(continuous_lora)
+            self.assertEqual(continuous_lora.keys(), resumed_lora.keys())
+            self.assertTrue(all(torch.equal(continuous_lora[n], resumed_lora[n]) for n in continuous_lora))
+            self.assertEqual(continuous_trainer.lr_scheduler.state_dict(), resumed_trainer.lr_scheduler.state_dict())
+            self.assertTrue(resumed_trainer.optimizer.state_dict()["state"])
+            (published / "unexpected").write_text("x", encoding="ascii")
+            with self.assertRaises(ValueError):
+                synthetic_snapshot.verify_resume(published, identity, 4)
 
     def test_missing_ids_fail_closed(self):
         with self.assertRaises(ValueError): record_consumed({"input_ids": [1]}, [])

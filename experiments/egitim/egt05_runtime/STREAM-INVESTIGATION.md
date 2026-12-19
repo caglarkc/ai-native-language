@@ -19,3 +19,15 @@ does not prove live restore parity or authorize another GPU run.
 A bounded allowlist stage is emitted by the worker on caught failure; the parent
 never displays raw stderr. Unknown or malformed markers remain unknown. A stage
 is diagnostic, not proof of root cause, receipt publication or GPU success.
+
+The CPU test also publishes an actual tiny locally initialized PEFT Trainer
+checkpoint through synthetic_snapshot.publish, verifies the commit manifest and
+sampler cursor, and resumes a new Trainer from the published checkpoint in the
+same Python process. This is neither fresh-process nor GPU restore proof.
+
+After independent acceptance of evidence PR #134 and all remaining gates, the
+user authorized one existing-entitlement synthetic *code revalidation* allocation
+of at most 30 minutes. Carry at least 1960 seconds of prior allocation reserve
+and close the owned runtime before its deadline. A new failure or resource/profile
+mismatch stops the attempt; no new runtime or environment fallback follows.
+EGT-17 and EGT-08 remain open until actual EGT-07 passes and their own gates pass.
