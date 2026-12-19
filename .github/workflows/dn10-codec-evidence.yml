@@ -10,7 +10,22 @@ on:
 permissions:
   contents: read
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: prust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked -p prust-format --all-targets -- -D warnings
+      - run: cargo test --locked -p prust-format
   inventory:
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -35,6 +50,7 @@ jobs:
             prust/inventory-sha.txt
           if-no-files-found: warn
   fuzz-smoke:
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -55,6 +71,7 @@ jobs:
           path: prust/fuzz/artifacts/
           if-no-files-found: ignore
   mutation:
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:

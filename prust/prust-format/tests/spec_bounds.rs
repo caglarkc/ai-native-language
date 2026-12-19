@@ -75,7 +75,7 @@ fn file_table_boundaries_and_executable_bits() {
         mode: 0,
         payload: files::Payload::Symlink(b"x".to_vec()),
     };
-    assert!(files::write(&[link.clone()], &[], limits).is_ok());
+    assert!(files::write(std::slice::from_ref(&link), &[], limits).is_ok());
     assert_eq!(
         files::write(
             &[link],
@@ -123,15 +123,15 @@ fn cst_exact_limits_and_linkage() {
     };
     let encoded = [1, 0, 2, 0, 0x8d, 2, 1, 1, 118, 0];
     assert_eq!(
-        syntax::read(&encoded, &[file.clone()], &["a"], 2, limits),
+        syntax::read(&encoded, std::slice::from_ref(&file), &["a"], 2, limits),
         Ok(chunks.clone())
     );
     assert_eq!(
-        syntax::write(&chunks, &[file.clone()], &["a"], 2, limits),
+        syntax::write(&chunks, std::slice::from_ref(&file), &["a"], 2, limits),
         Ok(encoded.to_vec())
     );
     assert_eq!(
-        syntax::reconstruct(&chunks, &[file.clone()], &["a"], 2, limits),
+        syntax::reconstruct(&chunks, std::slice::from_ref(&file), &["a"], 2, limits),
         Ok(vec![b"a".to_vec()])
     );
     for narrow in [
@@ -150,11 +150,11 @@ fn cst_exact_limits_and_linkage() {
         },
     ] {
         assert_eq!(
-            syntax::read(&encoded, &[file.clone()], &["a"], 2, narrow),
+            syntax::read(&encoded, std::slice::from_ref(&file), &["a"], 2, narrow),
             Err(syntax::Error::Limit)
         );
         assert_eq!(
-            syntax::reconstruct(&chunks, &[file.clone()], &["a"], 2, narrow),
+            syntax::reconstruct(&chunks, std::slice::from_ref(&file), &["a"], 2, narrow),
             Err(syntax::Error::Limit)
         );
     }
@@ -172,7 +172,7 @@ fn cst_exact_limits_and_linkage() {
         Ok(vec![])
     );
     assert_eq!(
-        syntax::reconstruct(&[], &[file.clone()], &["a"], 2, limits),
+        syntax::reconstruct(&[], std::slice::from_ref(&file), &["a"], 2, limits),
         Err(syntax::Error::Missing)
     );
     let wrong = vec![syntax::Chunk {
@@ -183,7 +183,7 @@ fn cst_exact_limits_and_linkage() {
             .unwrap_or_default(),
     }];
     assert_eq!(
-        syntax::reconstruct(&wrong, &[file.clone()], &["a"], 2, limits),
+        syntax::reconstruct(&wrong, std::slice::from_ref(&file), &["a"], 2, limits),
         Err(syntax::Error::File)
     );
     assert_eq!(
