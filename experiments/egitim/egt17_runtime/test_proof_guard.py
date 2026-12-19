@@ -1,50 +1,90 @@
+import json
+import hashlib
+import tempfile
 import unittest
-from unittest.mock import Mock
+from pathlib import Path
+from unittest.mock import Mock, patch
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"egt05_runtime"))
+import preflight, synthetic_snapshot, runtime_safety
+from test_preflight import probe
 import proof_guard as g
 
+H="a"*64
+def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+def write(p,v): Path(p).write_text(json.dumps(v,sort_keys=True,separators=(",",":")))
 
-class Tests(unittest.TestCase):
-    def setUp(self):
-        self.h = {p: str(i) * 64 for i, p in enumerate(g.PHASES, 1)}
-        self.profile = {"name": "synthetic"}
-        self.kw = dict(safety=Mock(), preflight=Mock(), repo_root="repo", bundle_path="bundle", bundle_sha="a"*64,
-            lease_path="lease", lease_sha="b"*64, run_id="run", manifest_sha="c"*64,
-            runtime_root="runtime", model_root="model", model_index="index", profile=self.profile,
-            approval_path="approval", approval_sha="d"*64, phase_paths={p:p for p in g.PHASES},
-            phase_hashes=self.h, phase_seconds=60, predicted_bytes=4*1024**3)
-        s = self.kw["safety"]
-        s.profile_digest.return_value = "e"*64
-        s._sha.return_value = g.MODEL_INDEX
-        s.check_lease.return_value = {"free_bytes": 56*1024**3}
-        self.approval = {"schema":1, "decision":"accepted", "run_id":"run", "manifest_sha256":"c"*64,
-            "lease_sha256":"b"*64, "bundle_sha256":"a"*64, "profile_sha256":"e"*64,
-            "model_sha256":g.MODEL_INDEX, "phase_sha256":self.h}
-        self.phase = {k:self.approval[k] for k in ("run_id", "manifest_sha256", "lease_sha256", "bundle_sha256", "profile_sha256")}
-        s._read_json.side_effect = lambda path, digest: self.approval if path == "approval" else dict(self.phase, phase=path)
-        self.kw["preflight"].compare.return_value = {"result":"parity_pass"}
+class RealContracts(unittest.TestCase):
+    def make_fixture(self, root):
+        profile={"gpu_name":"A100","gpu_total_bytes":123,"compute_capability":[8,0],
+                 "driver_version":"1","allocation_family":"A100","torch_version":"2","cuda_version":"12.8",
+                 "python_version":"3.12.16","runtime_label":"2026.07","os_release_sha256":H,"lock_sha256":H}
+        identity={"run":"run","dataset":synthetic_snapshot.dataset_hash(4),"model":g.MODEL_INDEX,
+                  "tokenizer":H,"environment":H,"code":H}
+        src=root/"trainer";src.mkdir()
+        for name in ("adapter_model.safetensors","adapter_config.json","optimizer.pt","scheduler.pt","rng_state.pth"):
+            (src/name).write_bytes(b"fixture")
+        write(src/"trainer_state.json",{"global_step":2})
+        cp=root/"checkpoint-2"
+        synthetic_snapshot.publish(src,cp,identity,4,2)
+        cpsha=sha(cp/"manifest.json")
+        profsha=runtime_safety.profile_digest(profile)
+        ids=synthetic_snapshot.stream_order(4)
+        shared={"run_id":"run","manifest_sha256":H,"lease_sha256":H,"bundle_sha256":H,
+                "profile":profile,"profile_sha256":profsha}
+        final={k:H for k in ("adapter_sha256","optimizer_sha256","scheduler_sha256","cpu_rng_sha256","cuda_rng_sha256","logits_sha256")}
+        values={"continuous":{**shared,"phase":"continuous","global_step":4,"pid":10,"sample_ids":ids,"probe":probe(4),**final},
+                "split_first":{**shared,"phase":"split_first","global_step":2,"pid":11,"sample_ids":ids[:8],"probe":probe(2),"checkpoint_manifest_sha256":cpsha},
+                "resume":{**shared,"phase":"resume","global_step":4,"pid":12,"sample_ids":ids[8:],"probe":probe(4),**final}}
+        paths={k:str(root/(k+".json")) for k in g.PHASES}
+        for k in paths: write(paths[k],values[k])
+        hashes={k:sha(paths[k]) for k in paths}
+        approval={"schema":1,"decision":"accepted","run_id":"run","manifest_sha256":H,"lease_sha256":H,
+                  "bundle_sha256":H,"profile_sha256":profsha,"model_sha256":g.MODEL_INDEX,"phase_sha256":hashes}
+        ap=root/"approval.json";write(ap,approval)
+        model=root/"model";model.mkdir()
+        return dict(safety=runtime_safety,preflight=preflight,snapshot=synthetic_snapshot,model_files=Mock(),
+                    repo_root=str(root),bundle_path=str(root/"bundle"),bundle_sha=H,source_lease_sha=H,
+                    run_id="run",manifest_sha=H,model_root=str(model),profile=profile,
+                    approval_path=str(ap),approval_sha=sha(ap),phase_paths=paths,phase_hashes=hashes,
+                    checkpoint=str(cp),checkpoint_identity=identity),values,approval
 
-    def test_bound_proof(self):
-        result = g.verify(**self.kw)
-        self.assertEqual(result["eg07_parity_sha256"], "d"*64)
-        self.assertEqual(result["phase_sha256"], self.h)
-        self.kw["preflight"].compare.assert_called_once()
-        self.kw["safety"].check_lease.assert_called_once()
+    def verify(self,kw):
+        realsha=runtime_safety._sha
+        def fake_sha(p):
+            return g.MODEL_INDEX if Path(p).name=="model.safetensors.index.json" else realsha(p)
+        with patch.object(runtime_safety,"verify_bundle"), patch.object(runtime_safety,"_sha",side_effect=fake_sha):
+            return g.verify(**kw)
 
-    def test_denial(self):
-        self.approval["decision"] = "pending"
-        with self.assertRaises(ValueError): g.verify(**self.kw)
-        self.kw["preflight"].compare.assert_not_called()
+    def test_real_compare_checkpoint_and_distinct_historical_lease(self):
+        with tempfile.TemporaryDirectory() as d:
+            kw,_,_=self.make_fixture(Path(d))
+            result=self.verify(kw)
+            self.assertFalse(result["live_resources_checked"])
+            self.assertEqual(result["source_lease_sha256"],H)
+            kw["model_files"].verify.assert_called_once_with(kw["model_root"],g.REVISION)
 
-    def test_wrong_model_and_overlong(self):
-        self.kw["safety"]._sha.return_value = "0"*64
-        with self.assertRaises(ValueError): g.verify(**self.kw)
-        self.kw["phase_seconds"] = 301
-        with self.assertRaises(ValueError): g.verify(**self.kw)
+    def test_strict_live_style_divergence_and_nonreceipt_markers_fail(self):
+        with tempfile.TemporaryDirectory() as d:
+            kw,values,approval=self.make_fixture(Path(d))
+            for label in ("adapter_sha256","optimizer_sha256","logits_sha256"):
+                altered=dict(values["resume"]);altered[label]="b"*64
+                write(kw["phase_paths"]["resume"],altered)
+                hashes=dict(kw["phase_hashes"]);hashes["resume"]=sha(kw["phase_paths"]["resume"])
+                approval["phase_sha256"]=hashes;write(kw["approval_path"],approval)
+                bad=dict(kw,phase_hashes=hashes,approval_sha=sha(kw["approval_path"]))
+                with self.subTest(label=label),self.assertRaises(ValueError): self.verify(bad)
+            for marker in ({"status":"failed"},{"result":"parity_pass"},{"status":"complete"}):
+                write(kw["phase_paths"]["resume"],marker)
+                hashes=dict(kw["phase_hashes"]);hashes["resume"]=sha(kw["phase_paths"]["resume"])
+                approval["phase_sha256"]=hashes;write(kw["approval_path"],approval)
+                with self.assertRaises(ValueError): self.verify(dict(kw,phase_hashes=hashes,approval_sha=sha(kw["approval_path"])))
 
-    def test_bad_parity_and_lease(self):
-        self.kw["preflight"].compare.return_value = {"result":"fail"}
-        with self.assertRaises(ValueError): g.verify(**self.kw)
-        self.kw["safety"].check_lease.side_effect = ValueError("lease")
-        with self.assertRaises(ValueError): g.verify(**self.kw)
+    def test_checkpoint_corruption_or_wrong_provenance_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            kw,_,_=self.make_fixture(Path(d))
+            with self.assertRaises(ValueError): self.verify(dict(kw,source_lease_sha="b"*64))
+            (Path(kw["checkpoint"])/"optimizer.pt").write_bytes(b"tampered")
+            with self.assertRaises(ValueError): self.verify(kw)
 
-if __name__ == "__main__": unittest.main()
+if __name__=="__main__": unittest.main()
