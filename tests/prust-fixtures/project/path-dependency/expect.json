@@ -42,10 +42,68 @@
     }
   ],
   "files": "byte-identical on export",
-  "level": "non-Rust files L0; Rust files deepest verified L2, L1 or L0 with reported fallback",
-  "opacity": "as reported for source constructs; macro contents remain opaque",
-  "symbols_and_occurrences": "not asserted by this source-tree case",
   "error_class": null,
   "coverage": "local path dependency",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "non-Rust file",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "68656c706572",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "68656c7065722f436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "non-Rust file",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "68656c7065722f737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "68656c7065722f7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2 when verified lossless",
+      "opacity": "comment only",
+      "symbols": [],
+      "occurrences": [],
+      "spec_question": "§5 requires fallback on L2 verification failure; exact final level depends on validation"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2 when verified lossless",
+      "opacity": "comment only",
+      "symbols": [],
+      "occurrences": [],
+      "spec_question": "§5 requires fallback on L2 verification failure; exact final level depends on validation"
+    }
+  ],
+  "cargo_model_manual": "app and helper edition 2015; helper local path"
 }
