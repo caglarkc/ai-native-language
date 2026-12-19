@@ -1,6 +1,13 @@
 name: DN20 ordinary fixture CST
 on:
   pull_request:
+    paths:
+      - 'prust/prust-ra-adapter/**'
+      - 'prust/prust-format/**'
+      - 'prust/Cargo.toml'
+      - 'prust/Cargo.lock'
+      - 'scripts/dn20_fixture_check.py'
+      - '.github/workflows/dn20-fixtures.yml'
 permissions:
   contents: read
 jobs:
@@ -9,13 +16,34 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: 296636e47c6a557f1afaf2a926b5db9ceae46f6b
           path: independent-fixtures
-          sparse-checkout: tests/prust-fixtures
+          sparse-checkout: |
+            tests/prust-fixtures/bytes/bom
+            tests/prust-fixtures/bytes/bom-crlf
+            tests/prust-fixtures/bytes/crlf
+            tests/prust-fixtures/bytes/no-final-newline
+            tests/prust-fixtures/comments/line-basic
+            tests/prust-fixtures/comments/block-basic
+            tests/prust-fixtures/editions/2015-async-name
+            tests/prust-fixtures/editions/2018-async-function
+            tests/prust-fixtures/editions/2021-gen-identifier
+            tests/prust-fixtures/editions/2024-raw-gen
+            tests/prust-fixtures/items/named-struct
           persist-credentials: false
+      - name: Verify subject and fixture revisions
+        env:
+          SUBJECT_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          subject=$(git rev-parse HEAD)
+          fixture=$(git -C independent-fixtures rev-parse HEAD)
+          printf 'Subject: %s\nFixture: %s\n' "$subject" "$fixture"
+          test "$subject" = "$SUBJECT_SHA"
+          test "$fixture" = 296636e47c6a557f1afaf2a926b5db9ceae46f6b
       - name: Build ordinary CST example
         working-directory: prust
         run: cargo build --locked -p prust-ra-adapter --example dn20_fixture

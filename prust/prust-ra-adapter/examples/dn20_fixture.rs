@@ -103,8 +103,8 @@ fn main() {
     let value = container::Container {
         header: container::Header {
             minor: 2,
-            rustc: "rust".into(),
-            ra: "ra".into(),
+            rustc: "1.100.1".into(),
+            ra: "0.0.372".into(),
             kind_version: 1,
             tree_digest: tree,
             exclusions: vec![],

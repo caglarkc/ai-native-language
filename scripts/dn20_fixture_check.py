@@ -26,6 +26,7 @@ for case in CASES:
     assert content == bytes.fromhex(expect['expected_content_hex'])
     assert expect['level_expected'] == 'L2'
     edition = expect['edition']
+    assert recipe.get('edition', edition) == edition
     assert edition in (2015, 2018, 2021, 2024)
     digest = hashlib.sha256(content).digest()
     assert expect.get('source_sha256', digest.hex()) == digest.hex()
