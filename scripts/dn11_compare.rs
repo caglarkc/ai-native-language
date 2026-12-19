@@ -952,6 +952,88 @@ fn main() {
         Err(prust_format::scopes::Error::Reference)
     );
 
+    // Cache v1 section: four literal tags, and opaque future version.
+    let cache_strings = ["a", "b", "c", "d"];
+    let cache_ctx = prust_format::semantic_wire::Context {
+        files: &ctx_files,
+        strings: &cache_strings,
+        cst: &ctx_chunks,
+        tokens: &no_chunks,
+        contexts: 1,
+        max_records: 10,
+        max_bytes: 100,
+    };
+    let mut cache = vec![1];
+    cache.extend(rows(&[
+        &[0, 0, 0, 0, 1, 0],
+        &[0, 1, 0, 0, 1, 1],
+        &[0, 2, 0, 0, 1, 2],
+        &[0, 3, 0, 0, 1, 3],
+    ]));
+    assert_eq!(
+        cache,
+        unhex(
+            "01 04 06 00 00 00 00 01 00 06 00 01 00 00 01 01 06 00 02 00 00 01 02 06 00 03 00 00 01 03"
+        )
+    );
+    assert_eq!(
+        prust_format::scopes::cache(&cache, &cache_ctx, &ctx_contents),
+        Ok(())
+    );
+    assert_eq!(
+        prust_format::scopes::cache(&unhex("02 ff ff"), &cache_ctx, &ctx_contents),
+        Ok(())
+    );
+    assert_eq!(
+        prust_format::scopes::cache(
+            &unhex("01 02 06 00 00 00 00 01 00 06 00 00 00 00 01 00"),
+            &cache_ctx,
+            &ctx_contents
+        ),
+        Err(prust_format::scopes::Error::Order)
+    );
+    assert_eq!(
+        prust_format::scopes::cache(
+            &unhex("01 01 06 00 00 00 00 01 04"),
+            &cache_ctx,
+            &ctx_contents
+        ),
+        Err(prust_format::scopes::Error::Reference)
+    );
+    assert_eq!(
+        prust_format::scopes::cache(
+            &unhex("01 01 06 01 00 00 00 01 00"),
+            &cache_ctx,
+            &ctx_contents
+        ),
+        Err(prust_format::scopes::Error::Reference)
+    );
+    assert!(matches!(
+        prust_format::scopes::cache(
+            &unhex("01 01 07 00 00 00 00 01 00"),
+            &cache_ctx,
+            &ctx_contents
+        ),
+        Err(prust_format::scopes::Error::Wire(_))
+    ));
+    assert!(matches!(
+        prust_format::scopes::cache(&unhex("80 00"), &cache_ctx, &ctx_contents),
+        Err(prust_format::scopes::Error::Read(_))
+    ));
+
+    // Independent occurrence binding_tag=1 record, no semantic resolution claim.
+    let unresolved = rows(&[&[0, 0, 0, 0, 1, 1, 0, 16, 1]]);
+    assert_eq!(unresolved, unhex("01 09 00 00 00 00 01 01 00 10 01"));
+    assert_eq!(
+        prust_format::semantic_wire::occurrences(&unresolved, &ctx, &ids),
+        Ok(())
+    );
+    let invalid_reason = rows(&[&[0, 0, 0, 0, 1, 1, 10, 16, 1]]);
+    assert_eq!(
+        prust_format::semantic_wire::occurrences(&invalid_reason, &ctx, &ids),
+        Err(prust_format::semantic_wire::Error::Field)
+    );
+
     // Frozen single-byte corruption recipes, with the section digest repaired where specified.
     let original = unhex(&std::fs::read_to_string(format!("{vectors}/empty-rs-l2.hex")).unwrap());
     for (name, expected) in [
