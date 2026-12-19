@@ -8,7 +8,7 @@ Names below refer to `unicode/<name>` or `comments/<name>`. Each recipe supplies
 | Chinese, Arabic RTL | chinese-function, arabic-function |
 | combining marks and NFC/NFD | combining-sequence, nfc-identifier, nfd-identifier |
 | mixed script confusables | mixed-latin-cyrillic, mixed-latin-greek |
-| emoji string and comments | line-emoji, doc-comment-unicode; emoji string remains open |
+| emoji string and comments | comments/line-emoji, comments/doc-comment-unicode, literals/string-emoji |
 | additional identifier contexts | unicode-struct, unicode-enum, unicode-field, unicode-trait, unicode-type-alias, unicode-constant, unicode-local, unicode-parameter, unicode-lifetime |
 | nested block comments | block-nested, block-double-nested |
 | doc forms | outer-line-doc, inner-line-doc, outer-block-doc, inner-block-doc, doc-attribute, doc-include |

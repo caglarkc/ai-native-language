@@ -32,10 +32,22 @@
       ],
       "role": "read",
       "binding_or_reason": "x"
+    },
+    {
+      "spelling": "u8",
+      "byte_span": [
+        15,
+        17
+      ],
+      "role": "TypeRef",
+      "namespace": "type",
+      "binding_or_reason": "intrinsic primitive: TypeRef classification; binding representation requires spec/context clarification, never invent a symbol ID"
     }
   ],
   "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
   "level_expected": "L2",
   "opacity_expectation": "D14 opaque region: raw pointer type",
-  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable",
+  "semantic_scope": "Selected source occurrences; this list is not a claim of a complete OCCURRENCES graph. Every other detected occurrence must resolve or carry a spec-defined reason (§7.7); compiler inputs and context control resolution.",
+  "primitive_type_spec_question": "§7.7 defines TypeRef and requires binding or reason, but this fixture has not established how intrinsic primitive types map to symbol IDs in the selected analysis context."
 }
