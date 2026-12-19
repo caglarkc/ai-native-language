@@ -44,7 +44,7 @@ def create(path, value):
 
 
 class Exchange:
-    def __init__(self, directory, run, release, trusted_sha):
+    def __init__(self, directory, run, release, trusted_sha, summary_release, trusted_summary_sha):
         if not isinstance(run, str) or not NAME.fullmatch(run) or not isinstance(trusted_sha, str) or not SHA.fullmatch(trusted_sha):
             raise ValueError("run or digest")
         if not isinstance(release, dict) or set(release) != {"schema", "panel_commitment", "tasks"} or type(release["schema"]) is not int or release["schema"] != 1:
@@ -61,8 +61,16 @@ class Exchange:
         self.tasks = {t["id"]: json.loads(paired.canonical(t)) for t in tasks}
         if len(self.tasks) != paired.N:
             raise ValueError("duplicate task")
+        if not isinstance(trusted_summary_sha, str) or not SHA.fullmatch(trusted_summary_sha) or digest(summary_release) != trusted_summary_sha:
+            raise ValueError("summary release digest")
+        if not isinstance(summary_release, dict) or set(summary_release) != {"schema", "panel_commitment", "task_ids"} or type(summary_release["schema"]) is not int or summary_release["schema"] != 1:
+            raise ValueError("summary release schema")
+        ids = summary_release["task_ids"]
+        if not isinstance(ids, list) or len(ids) != paired.N or any(not isinstance(i, str) for i in ids) or len(set(ids)) != paired.N or set(ids) != set(self.tasks) or summary_release["panel_commitment"] != release["panel_commitment"]:
+            raise ValueError("release membership or commitment mismatch")
+        self.summary_sha = trusted_summary_sha
         self.directory, self.run, self.trusted_sha = directory, run, trusted_sha
-        binding = {"run": run, "release_sha256": trusted_sha}
+        binding = {"run": run, "release_sha256": trusted_sha, "summary_release_sha256": trusted_summary_sha}
         p = os.path.join(directory, run + ".binding.json")
         try:
             create(p, binding)
@@ -93,7 +101,7 @@ class Exchange:
             if paired.bridge_manifest(full, task) != action:
                 raise ValueError("action binding")
             request = {"schema": 1, "release_sha256": self.trusted_sha, "run": self.run,
-                       "task_id": task_id, "arm": arm, "turn": n,
+                       "summary_release_sha256": self.summary_sha, "task_id": task_id, "arm": arm, "turn": n,
                        "action_sha256": digest(action), "action": action}
             request_path = self.path(task_id, arm, n, "request")
             reply_path = self.path(task_id, arm, n, "reply")

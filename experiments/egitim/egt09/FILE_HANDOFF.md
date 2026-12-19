@@ -27,3 +27,5 @@ independently verify release, action, provenance and membership. CPU tests do
 not establish real isolation or identity.
 
 Run `cd experiments/egitim/egt09 && python3 -m unittest test_file_handoff`.
+
+The operator independently receives and authenticates both the task descriptor release and the paired summary release digests. Membership and sealed commitment must match exactly; both digests are journaled and each check request carries both. The synthetic end-to-end test supplies mock custodian outcomes only. Real custody, outcomes and verifier remain open.
