@@ -25,3 +25,9 @@ Remaining broader evidence: a nonempty full packet with linked 7–14 sections, 
 ## Additional record coverage
 
 `test_noncore_vectors.py::test_project_distinct_tags_and_refs` covers all six PROJECT_MODEL tag shapes and a missing target. `test_manifest_path_variants` covers Cargo.lock, both config and both toolchain path spellings and missing records. `test_symbol_l1_and_external` covers L1 token definitions and external definitions with an out-of-range token negative. `test_semantic_vectors.py::test_occurrence_l1_context_isolation` covers L1 context binding and wrong-context rejection. `test_scope_same_file_and_preorder` covers same-file containment and non-preorder descendants. These tests extend the table above where it says those record cases remain. They do not make a linked non-core full package or prove semantic equivalence.
+
+## Linked packet and finite depth
+
+`linked-noncore.hex` and `.md` fix one full packet containing sections 7–14, linked file/node/symbol/scope/occurrence/cache and import-report framing. Symbol ID 0 is deliberately a framing placeholder, not a verified semantic BLAKE3 identity; therefore it is not a fully semantic-valid golden. `test_linked_packet.py` checks the source tree and mutations: section 11 payload byte 8 binds nonexistent symbol 1, section 12 payload byte 10 names nonexistent symbol 1; only each changed section SHA is recomputed. A finite 2,048-node CST is tested iteratively with a lower record-limit negative.
+
+Still missing: complete packet with independently computed semantic identity, full PROJECT_MODEL tag combinations and cross-file references in one packet, all distinct negative section variants and bounded resource cases, and independent Rust/Python cross-engine T1 evidence. No T1 pass is claimed.
