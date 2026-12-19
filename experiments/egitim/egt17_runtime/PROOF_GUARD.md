@@ -10,3 +10,6 @@ checked here. The accepted record is independently authenticated externally;
 a hash or synthetic fixture is not evidence of human acceptance. Real EGT-07
 is blocked. #143's divergence and #151/#153/#156 CPU/diagnostic artifacts
 cannot by themselves satisfy this guard. No phase is launched.
+
+The archived manifest bytes are hash-verified and shape-validated without opening
+historical paths. Its run and four input hashes bind the checkpoint identity.

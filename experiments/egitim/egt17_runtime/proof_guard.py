@@ -7,8 +7,8 @@ MODEL_INDEX = "f14ac27ce39aa8652e83b8e3a9c59babba2831711e5b31512c1f96bfeeee09cf"
 REVISION = "04d8a90549d23fc6bd7f642064003592df51e9b3"
 PHASES = ("continuous","split_first","resume")
 
-def verify(*, safety, preflight, snapshot, model_files, repo_root, bundle_path,
-           bundle_sha, source_lease_sha, run_id, manifest_sha, model_root,
+def verify(*, safety, guard, preflight, snapshot, model_files, repo_root, bundle_path,
+           bundle_sha, source_lease_sha, run_id, manifest_sha, source_manifest_path, model_root,
            profile, approval_path, approval_sha, phase_paths, phase_hashes,
            checkpoint, checkpoint_identity):
     """Check archived evidence. Independent acceptance and active EGT-17 lease remain external."""
@@ -18,6 +18,13 @@ def verify(*, safety, preflight, snapshot, model_files, repo_root, bundle_path,
         raise ValueError("phase proof set")
     if any(not isinstance(x,str) or not SHA.fullmatch(x) for x in phase_hashes.values()):
         raise ValueError("phase digest")
+    archived=safety._read_json(source_manifest_path,manifest_sha)
+    guard.validate_document(archived,"synthetic_preflight")
+    if archived["run_id"]!=run_id or not isinstance(checkpoint_identity,dict):
+        raise ValueError("archived run identity")
+    for name in ("dataset","tokenizer","environment","code"):
+        if archived["inputs"][name]["sha256"] != checkpoint_identity.get(name):
+            raise ValueError("archived input identity")
     profile_sha=safety.profile_digest(profile)
     safety.verify_bundle(repo_root,bundle_path,bundle_sha)
     model_files.verify(model_root,REVISION)
