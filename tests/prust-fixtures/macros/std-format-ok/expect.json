@@ -3,9 +3,47 @@
   "expected_content_hex": "666e206628783a2069333229207b206c6574205f203d20666f726d61742128227b7d222c2078293b207d0a",
   "edition": 2024,
   "known_construct": "format expression list",
-  "opacity_expectation": "semi-opaque if expression parse succeeds",
-  "binding_expectation": "f,x",
-  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
-  "error_class": "parse error reported if source malformed; import remains lossless",
-  "runtime_evidence": "not run"
+  "opacity_expectation": "semi-opaque standard macro: arguments are valid Rust expression list",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        5,
+        6
+      ],
+      "role": "parameter-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        37,
+        38
+      ],
+      "role": "read",
+      "binding_or_reason": "parameter x"
+    }
+  ],
+  "opaque_regions": [
+    {
+      "byte_span": [
+        23,
+        39
+      ],
+      "class": "semi-opaque macro call"
+    }
+  ],
+  "source_parse_expectation": "valid source syntax; expression-list parse succeeds",
+  "level_expected": "L2",
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution"
 }

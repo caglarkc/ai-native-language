@@ -3,9 +3,54 @@
   "expected_content_hex": "6d6163726f5f72756c657321206d207b202824783a747429203d3e207b7d3b207d0a6d217b76616c75657d0a",
   "edition": 2024,
   "known_construct": "brace invocation delimiter",
-  "opacity_expectation": "opaque",
-  "binding_expectation": "m,x",
-  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
-  "error_class": "parse error reported if source malformed; import remains lossless",
-  "runtime_evidence": "not run"
+  "opacity_expectation": "opaque macro definition, invocation, or attribute as appropriate; do not expand",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "m",
+      "byte_span": [
+        13,
+        14
+      ],
+      "role": "macro-definition",
+      "binding_or_reason": "m"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        19,
+        20
+      ],
+      "role": "metavariable-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "m",
+      "byte_span": [
+        34,
+        35
+      ],
+      "role": "macro-call",
+      "binding_or_reason": "m"
+    }
+  ],
+  "opaque_regions": [
+    {
+      "byte_span": [
+        0,
+        33
+      ],
+      "class": "opaque macro_rules definition"
+    },
+    {
+      "byte_span": [
+        34,
+        43
+      ],
+      "class": "opaque macro invocation"
+    }
+  ],
+  "source_parse_expectation": "valid outer token-tree syntax; expansion and name resolution not assumed",
+  "level_expected": "L2",
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution"
 }

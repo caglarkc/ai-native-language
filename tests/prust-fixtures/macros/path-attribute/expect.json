@@ -3,9 +3,29 @@
   "expected_content_hex": "235b70617468203d2022616c7465726e6174652e7273225d0a6d6f6420696e6e65723b0a",
   "edition": 2024,
   "known_construct": "path attribute token source",
-  "opacity_expectation": "opaque attribute",
-  "binding_expectation": "inner; external module absent in this fixture",
-  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
-  "error_class": "parse error reported if source malformed; import remains lossless",
-  "runtime_evidence": "not run"
+  "opacity_expectation": "opaque macro definition, invocation, or attribute as appropriate; do not expand",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "inner",
+      "byte_span": [
+        29,
+        34
+      ],
+      "role": "module-definition",
+      "binding_or_reason": "inner; alternate.rs absent"
+    }
+  ],
+  "opaque_regions": [
+    {
+      "byte_span": [
+        0,
+        24
+      ],
+      "class": "opaque attribute"
+    }
+  ],
+  "source_parse_expectation": "valid outer token-tree syntax; expansion and name resolution not assumed",
+  "level_expected": "L2",
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution"
 }

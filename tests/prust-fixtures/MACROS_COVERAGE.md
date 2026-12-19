@@ -13,3 +13,5 @@ These are hand-authored expected inputs, not product test results. All recipe pa
 | conditional/path/include | cfg-attr, path-attribute, include-macro |
 
 Expression-list trailing-comma behavior is a SPEC-SORU; it is recorded conditionally rather than silently decided. Exact semantic links, parse fallback outcomes, and downstream conversion remain untested. Harness checks bytes and digest, not Rust semantics or macro execution.
+
+All 50 macro expectation files now specify nominal outer parse/L2 and manual binding or unresolved reasons; 49 include explicit opaque byte regions and source role spans, while fragment-ident includes role spans and textual opacity. Trailing comma remains conditional. These annotations have not been validated against converter output.

@@ -3,9 +3,63 @@
   "expected_content_hex": "6d6163726f5f72756c657321206d207b202829203d3e207b206c65742078203d20313b207d3b207d0a666e20662829207b206d2128293b206c65742078203d20323b207d0a",
   "edition": 2024,
   "known_construct": "macro hygiene boundary",
-  "opacity_expectation": "opaque",
-  "binding_expectation": "m,f,x outside macro; expansion not assumed",
-  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
-  "error_class": "parse error reported if source malformed; import remains lossless",
-  "runtime_evidence": "not run"
+  "opacity_expectation": "opaque macro definition, invocation, or attribute as appropriate; do not expand",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "m",
+      "byte_span": [
+        13,
+        14
+      ],
+      "role": "macro-definition",
+      "binding_or_reason": "m"
+    },
+    {
+      "spelling": "m",
+      "byte_span": [
+        50,
+        51
+      ],
+      "role": "macro-call",
+      "binding_or_reason": "m"
+    },
+    {
+      "spelling": "f",
+      "byte_span": [
+        44,
+        45
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        60,
+        61
+      ],
+      "role": "local-definition",
+      "binding_or_reason": "outer x"
+    }
+  ],
+  "opaque_regions": [
+    {
+      "byte_span": [
+        0,
+        40
+      ],
+      "class": "opaque macro_rules definition"
+    },
+    {
+      "byte_span": [
+        50,
+        68
+      ],
+      "class": "opaque macro invocation"
+    }
+  ],
+  "source_parse_expectation": "valid outer token-tree syntax; expansion and name resolution not assumed",
+  "level_expected": "L2",
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution"
 }

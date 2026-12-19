@@ -3,9 +3,29 @@
   "expected_content_hex": "666e20662829207b207072696e746c6e2128227b7d222c20293b207d0a",
   "edition": 2024,
   "known_construct": "trailing comma expression-list boundary",
-  "opacity_expectation": "conditional: semi-opaque if list grammar allows trailing comma, otherwise opaque",
-  "binding_expectation": "f; spec question trailing comma",
-  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
-  "error_class": "parse error reported if source malformed; import remains lossless",
-  "runtime_evidence": "not run"
+  "opacity_expectation": "SPEC-SORU: semi-opaque if trailing comma permitted in expression-list grammar, otherwise opaque",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    }
+  ],
+  "opaque_regions": [
+    {
+      "byte_span": [
+        9,
+        25
+      ],
+      "class": "conditional macro call"
+    }
+  ],
+  "source_parse_expectation": "outer macro token tree valid; trailing-comma grammar unresolved",
+  "level_expected": "L2",
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution"
 }

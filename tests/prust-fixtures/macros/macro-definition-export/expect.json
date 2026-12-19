@@ -3,9 +3,36 @@
   "expected_content_hex": "235b6d6163726f5f6578706f72745d0a6d6163726f5f72756c657321206d207b202829203d3e207b7d3b207d0a",
   "edition": 2024,
   "known_construct": "export attribute on definition",
-  "opacity_expectation": "opaque",
-  "binding_expectation": "m",
-  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
-  "error_class": "parse error reported if source malformed; import remains lossless",
-  "runtime_evidence": "not run"
+  "opacity_expectation": "opaque macro definition, invocation, or attribute as appropriate; do not expand",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "m",
+      "byte_span": [
+        29,
+        30
+      ],
+      "role": "macro-definition",
+      "binding_or_reason": "m"
+    }
+  ],
+  "opaque_regions": [
+    {
+      "byte_span": [
+        16,
+        44
+      ],
+      "class": "opaque macro_rules definition"
+    },
+    {
+      "byte_span": [
+        0,
+        15
+      ],
+      "class": "opaque attribute"
+    }
+  ],
+  "source_parse_expectation": "valid outer token-tree syntax; expansion and name resolution not assumed",
+  "level_expected": "L2",
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution"
 }

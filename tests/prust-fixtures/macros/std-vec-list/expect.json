@@ -3,9 +3,29 @@
   "expected_content_hex": "666e20662829207b206c6574205f203d20766563215b312c20322c20335d3b207d0a",
   "edition": 2024,
   "known_construct": "vec expression list",
-  "opacity_expectation": "semi-opaque if expression parse succeeds",
-  "binding_expectation": "f",
-  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
-  "error_class": "parse error reported if source malformed; import remains lossless",
-  "runtime_evidence": "not run"
+  "opacity_expectation": "semi-opaque standard macro: arguments are valid Rust expression list",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    }
+  ],
+  "opaque_regions": [
+    {
+      "byte_span": [
+        17,
+        30
+      ],
+      "class": "semi-opaque macro call"
+    }
+  ],
+  "source_parse_expectation": "valid source syntax; expression-list parse succeeds",
+  "level_expected": "L2",
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution"
 }
