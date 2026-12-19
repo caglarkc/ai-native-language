@@ -1,0 +1,23 @@
+name: DN20 ordinary fixture CST
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 296636e47c6a557f1afaf2a926b5db9ceae46f6b
+          path: independent-fixtures
+          sparse-checkout: tests/prust-fixtures
+          persist-credentials: false
+      - name: Build ordinary CST example
+        working-directory: prust
+        run: cargo build --locked -p prust-ra-adapter --example dn20_fixture
+      - name: Compare pinned fixture bytes and package roundtrip
+        run: python3 scripts/dn20_fixture_check.py independent-fixtures prust/target/debug/examples/dn20_fixture
