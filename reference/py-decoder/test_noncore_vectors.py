@@ -28,6 +28,41 @@ class NoncoreRecords(unittest.TestCase):
         validate_symbols(self.symbol, self.files, self.pool, [0], self.cst, {})
         validate_scopes(self.scope, self.files, [0], {(0,0):0})
 
+    def test_project_distinct_tags_and_refs(self):
+        # Package 0, lib target 0, feature 0, path dependency 0,
+        # file/module membership 0, and mod link 0.
+        data = hx("06 06 00 00 00 00 00 01 07 01 00 00 00 00 00 01 "
+                  "06 02 00 00 00 01 00 06 03 00 00 00 01 00 "
+                  "05 04 00 00 00 00 08 05 00 00 00 01 00 01 00")
+        groups = validate_project(data,self.files,self.pool)
+        self.assertEqual([len(g) for g in groups],[1,1,1,1,1,1])
+        # Same tag 4, target 1 rather than existing target 0.
+        bad = hx("03 06 00 00 00 00 00 01 07 01 00 00 00 00 00 01 05 04 00 00 01 00")
+        with self.assertRaisesRegex(FormatError,"target reference"):
+            validate_project(bad,self.files,self.pool)
+
+    def test_manifest_path_variants(self):
+        for path, kind in [(b"Cargo.lock",1),(b".cargo/config",2),
+                           (b".cargo/config.toml",2),(b"rust-toolchain",3),
+                           (b"rust-toolchain.toml",3)]:
+            entries=[{"kind":0,"path":path,"level":0,"content":b""}]
+            record=bytes([1,3,0,kind,0])
+            with self.subTest(path=path):
+                validate_manifests(record,entries,self.pool)
+                validate_manifest_coverage(record,entries)
+                with self.assertRaises(FormatError): validate_manifest_coverage(hx("00"),entries)
+
+    def test_symbol_l1_and_external(self):
+        entries=[{"kind":0,"level":1,"path":b"a.rs","content":b"a"}]
+        # L1 token ordinal 0, no scope, syntactic origin.
+        l1=hx("01 0c 00 00 00 00 00 01 01 00 00 00 00 01")
+        # external has no local definition, origin=2.
+        external=hx("01 0c 00 01 26 00 00 00 00 00 00 00 00 02")
+        validate_symbols(l1,entries,self.pool,[0],{}, {0:1})
+        validate_symbols(external,entries,self.pool,[0],{}, {0:1})
+        with self.assertRaisesRegex(FormatError,"token definition"):
+            validate_symbols(l1,entries,self.pool,[0],{}, {0:0})
+
     def test_invalid_ancestry(self):
         orphan = hx("01 06 00 01 00 01 0d 00")
         with self.assertRaisesRegex(FormatError, "without owner"):
