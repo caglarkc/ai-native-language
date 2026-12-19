@@ -1,6 +1,6 @@
 import math
 import unittest
-from capacity import estimate_seconds, validate_receipt
+from capacity import estimate_seconds, validate_receipt, assess_disk, DISK_CAP, MIN_FREE, MIN_RESERVE
 
 
 def receipt():
@@ -37,6 +37,18 @@ class CapacityTests(unittest.TestCase):
         self.assertTrue(result["within_remaining"])
         data = inputs(); data["remaining_seconds"] = 74
         self.assertFalse(estimate_seconds(**data)["within_remaining"])
+    def test_disk_projection(self):
+        good=assess_disk(owned_bytes=DISK_CAP-MIN_RESERVE-1, free_bytes=MIN_FREE+1,
+                         growth_bytes=1, reserve_bytes=MIN_RESERVE)
+        self.assertTrue(all(good.values()))
+        bad=assess_disk(owned_bytes=DISK_CAP-MIN_RESERVE, free_bytes=MIN_FREE,
+                        growth_bytes=1, reserve_bytes=MIN_RESERVE)
+        self.assertFalse(any(bad.values()))
+        with self.assertRaises(ValueError):
+            assess_disk(owned_bytes=0,free_bytes=MIN_FREE,growth_bytes=0,reserve_bytes=MIN_RESERVE-1)
+        with self.assertRaises(ValueError):
+            assess_disk(owned_bytes=True,free_bytes=MIN_FREE,growth_bytes=0,reserve_bytes=MIN_RESERVE)
+
     def test_invalid_scenarios(self):
         for name, value in (("safety_factor", 0.9), ("training_updates", True),
                             ("overhead_seconds", float("inf")), ("download_bytes", -1)):

@@ -10,7 +10,11 @@ _KEYS = {"schema", "profile_sha256", "model_sha256", "bundle_sha256",
 
 
 def _number(value, name):
-    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+    try:
+        valid = type(value) in (int, float) and math.isfinite(value) and value > 0
+    except OverflowError:
+        valid = False
+    if not valid:
         raise ValueError("invalid " + name)
     return value
 
@@ -36,7 +40,9 @@ def validate_receipt(receipt):
         raise ValueError("generation cap must be 384")
     if receipt["generated_tokens"] > receipt["max_new_tokens"]:
         raise ValueError("generation exceeds cap")
-    return {"generated_tokens_per_second": receipt["generated_tokens"] / receipt["generation_seconds"],
+    rate = receipt["generated_tokens"] / receipt["generation_seconds"]
+    _number(rate, "generation rate")
+    return {"generated_tokens_per_second": rate,
             "peak_cuda_bytes": receipt["peak_cuda_bytes"]}
 
 
@@ -66,3 +72,18 @@ def estimate_seconds(*, download_bytes, download_bytes_per_second,
         raise ValueError("nonfinite estimate")
     return {"estimated_seconds": seconds, "remaining_seconds": remaining_seconds,
             "within_remaining": seconds <= remaining_seconds}
+
+
+DISK_CAP = 48 * 1024**3
+MIN_FREE = 56 * 1024**3
+MIN_RESERVE = 4 * 1024**3
+
+def assess_disk(*, owned_bytes, free_bytes, growth_bytes, reserve_bytes):
+    """Conservative future disk scenario; inputs require fresh real measurement."""
+    for value, name in ((owned_bytes,"owned"),(free_bytes,"free"),
+                        (growth_bytes,"growth"),(reserve_bytes,"reserve")):
+        _count(value, name, 0)
+    if reserve_bytes < MIN_RESERVE:
+        raise ValueError("insufficient reserve")
+    return {"within_owned_cap": owned_bytes + growth_bytes + reserve_bytes <= DISK_CAP,
+            "free_after_growth_sufficient": free_bytes >= MIN_FREE + growth_bytes}
