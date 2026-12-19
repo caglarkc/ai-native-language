@@ -28,3 +28,9 @@ Prior 164/164 fixture evidence: run 50428991409, subject `489f3330d0e00a16f46de9
 Prior 166/166 fixture evidence: run 50429894996, subject `c630981847cd47a30d6559455ce6cb18ecf881d8`, fixture pin `246eff766ac0ed1fbadcfa4dce0eaa664a77a1f5`. It is separate from this 171-case candidate.
 
 Prior 171/171 fixture evidence: run 50430911223, subject `6a46007e7c27e482c3d49652dcf2c50aee521730`, fixture pin `8293b17ec67c1183aff2fe7311fb67bbfdc1d7d6`. This is separate from the 229-case candidate.
+
+Separate from the 229 nominal cases, this CI measures the `app/src/lib.rs` entry of `project/virtual-workspace` as a single `lib.rs` L2 source projection, using only its explicit recipe entry, independently specified expected bytes and edition-2021 analysis profile. It does not check project paths, Cargo metadata or the full tree. Two further conditional observations, `bytes/bare-cr` and `bytes/mixed-newlines`, use their independent source bytes and edition 2024. Their catalog L2-if-lossless classification is unchanged; outcomes are reported separately and no fallback is claimed. The [Rust Reference comment grammar](https://doc.rust-lang.org/reference/comments.html) and [input-format rules](https://doc.rust-lang.org/reference/input-format.html) describe the relevant ordinary syntax.
+
+Outstanding group 2 includes seven edition parse-error cases, 25 malformed and 28 conditional opaque cases (DN-21/DN-22). Group 3 contains 44 semantic and three resource/size cases needing owner profiles. The other 60 conditional project per-file projections remain outside this observation. No gate is closed.
+
+Earlier 229/229 evidence: run 50432297259, subject `944e7d598e00266c933aa88465b4d26d69b587fc`, fixture pin `8293b17ec67c1183aff2fe7311fb67bbfdc1d7d6`.

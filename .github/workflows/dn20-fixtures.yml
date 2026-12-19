@@ -7,6 +7,7 @@ on:
       - 'prust/Cargo.toml'
       - 'prust/Cargo.lock'
       - 'scripts/dn20_fixture_check.py'
+      - 'scripts/dn20_additional_projections.py'
       - 'scripts/dn20_fixture_allowlist.txt'
       - '.github/workflows/dn20-fixtures.yml'
 permissions:
@@ -24,6 +25,7 @@ jobs:
         run: |
           echo 'paths<<EOF' >> "$GITHUB_OUTPUT"
           sed 's|^|tests/prust-fixtures/|' scripts/dn20_fixture_allowlist.txt >> "$GITHUB_OUTPUT"
+          printf '%s\n' tests/prust-fixtures/bytes/bare-cr tests/prust-fixtures/bytes/mixed-newlines tests/prust-fixtures/project/virtual-workspace >> "$GITHUB_OUTPUT"
           echo EOF >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -45,3 +47,5 @@ jobs:
         run: cargo build --locked -p prust-ra-adapter --example dn20_fixture
       - name: Compare pinned fixture bytes and package roundtrip
         run: python3 scripts/dn20_fixture_check.py independent-fixtures prust/target/debug/examples/dn20_fixture
+      - name: Compare separate source projections
+        run: python3 scripts/dn20_additional_projections.py independent-fixtures prust/target/debug/examples/dn20_fixture
