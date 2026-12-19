@@ -45,3 +45,11 @@ hash/order/cursor sampler.json into the EGT-03 verified publisher; it never
 unpickles those files. Its CPU test uses fake bytes only. Trainer sampling and
 fresh-process continuation must still be wired and proven; an asserted sampler
 manifest is not evidence that Trainer used that order.
+
+synthetic_builder.build is an explicit manager-callable Trainer constructor for
+2-8 synthetic updates on an already authorized local BF16 profile. It checks
+manifest fingerprints and the complete local model/profile first and creates
+an ordered 2048-token synthetic dataset with a final partial accumulation group.
+It does not call train(). Do not invoke this constructor until the user gates and
+independent review are complete. Trainer callback, restart, telemetry, and
+checkpoint parity are untested on an actual model; no launch command is provided.
