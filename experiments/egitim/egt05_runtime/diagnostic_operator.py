@@ -144,7 +144,9 @@ def _allocation_remaining(plan, wall_ns, boot_ns, boot_id):
     boot_elapsed=boot_ns-allocation["boot_start_ns"]
     if min(wall_elapsed,boot_elapsed)<0:
         raise ValueError("clock rollback")
-    remaining=min(1800*10**9-max(wall_elapsed,boot_elapsed),allocation["deadline_wall_ns"]-wall_ns)
+    elapsed=max(wall_elapsed,boot_elapsed)
+    remaining=min(1800*10**9-elapsed, allocation["deadline_wall_ns"]-wall_ns,
+                  safety.MAX_WALL_NS-allocation["historic_ns"]-elapsed)
     required=plan["phase_seconds"]*10**9+allocation["close_reserve_ns"]
     if remaining<required:
         raise ValueError("allocation deadline")
