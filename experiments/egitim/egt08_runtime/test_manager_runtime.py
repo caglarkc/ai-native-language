@@ -50,7 +50,7 @@ class Tests(unittest.TestCase):
             status.write_text(json.dumps(status_doc))
             doc["supervisor_sha256"]=hashlib.sha256(status.read_bytes()).hexdigest()
             witness.write_text(json.dumps(doc)); ref["sha256"]=hashlib.sha256(witness.read_bytes()).hexdigest()
-            with self.assertRaises(ValueError): runtime.verify_interruption(ref,"r",{"profile":"c"*64})
+            with self.assertRaises(ValueError): runtime.verify_interruption(ref,"r",{"profile":"c"*64},"e"*64)
 
     def test_manager_through_verified_fake_supervisor_receipt(self):
         with tempfile.TemporaryDirectory() as d:
