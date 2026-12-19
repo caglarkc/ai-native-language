@@ -86,3 +86,67 @@ pub fn validate_edit(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn run(original: &str, old: &str, replacement: &str, kind: SlotKind) -> Result<(), SlotError> {
+        let start = original.find(old).ok_or(SlotError::Slot)?;
+        let candidate = original.replacen(old, replacement, 1);
+        validate_edit(
+            original,
+            &candidate,
+            start,
+            start + old.len(),
+            start + replacement.len(),
+            kind,
+        )
+    }
+    #[test]
+    fn expr_and_body_and_precedence() {
+        assert_eq!(
+            run(
+                "fn f()->i32 { let x = a*g(); x }",
+                "g()",
+                "(b+c)",
+                SlotKind::Expression
+            ),
+            Ok(())
+        );
+        assert!(
+            run(
+                "fn f()->i32 { let x = a*g(); x }",
+                "g()",
+                "b+c",
+                SlotKind::Expression
+            )
+            .is_err()
+        );
+        assert_eq!(
+            run(
+                "fn f()->i32 { 1 }",
+                "{ 1 }",
+                "{ 2 }",
+                SlotKind::FunctionBody
+            ),
+            Ok(())
+        );
+        assert!(run("fn f()->i32 { 1 }", "{ 1 }", "2", SlotKind::FunctionBody).is_err());
+    }
+    #[test]
+    fn unsafe_and_macros_are_closed() {
+        assert_eq!(
+            run("fn f(){ foo!(); }", "foo!()", "x", SlotKind::Expression),
+            Err(SlotError::Unsupported)
+        );
+        assert_eq!(
+            run(
+                "fn f(){ unsafe { x() } }",
+                "x()",
+                "y()",
+                SlotKind::Expression
+            ),
+            Err(SlotError::Unsupported)
+        );
+    }
+}
