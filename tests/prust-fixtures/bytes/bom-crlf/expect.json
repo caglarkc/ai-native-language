@@ -1,0 +1,11 @@
+{
+  "source": "manual PLAN §9.3 bytes and v0.2 §4–5",
+  "expected_content_hex": "efbbbf2f2f20780d0a",
+  "known_construct": "BOM with CRLF",
+  "edition": 2024,
+  "level": "deepest verified L2 else L1 else L0 with recorded fallback",
+  "opacity": "none unless parse error reported",
+  "identifiers": [],
+  "occurrences": [],
+  "runtime_evidence": "not run"
+}

@@ -1,0 +1,11 @@
+{
+  "source": "manual PLAN §9.3 bytes and v0.2 §4–5",
+  "expected_content_hex": "23212f7573722f62696e2f656e760972757374780a",
+  "known_construct": "tab inside shebang",
+  "edition": 2024,
+  "level": "deepest verified L2 else L1 else L0 with recorded fallback",
+  "opacity": "none unless parse error reported",
+  "identifiers": [],
+  "occurrences": [],
+  "runtime_evidence": "not run"
+}

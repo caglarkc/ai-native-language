@@ -1,0 +1,11 @@
+{
+  "source": "manual PLAN §9.3 bytes and v0.2 §4–5",
+  "expected_content_hex": "2009200a09",
+  "known_construct": "mixed tabs and spaces",
+  "edition": 2024,
+  "level": "deepest verified L2 else L1 else L0 with recorded fallback",
+  "opacity": "none unless parse error reported",
+  "identifiers": [],
+  "occurrences": [],
+  "runtime_evidence": "not run"
+}
