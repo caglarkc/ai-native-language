@@ -1,0 +1,35 @@
+# EGT-05/07 staged Colab guard
+
+This is a runnable CPU-only input gate, not a trainer, notebook, checkpoint
+bridge, or completed EGT-05/07. Nothing runs on import, makes a network request,
+connects a runtime, downloads weights or creates an adapter.
+
+Manager supplies a separately approved local JSON manifest and its externally
+verified SHA-256. Each evidence and input entry has {path, sha256}. Evidence
+keys: egt00, egt01, egt02, egt03, egt04, egt06, egt18, f00; single_sft also
+requires egt07 and egt17. Inputs: code, dataset, tokenizer, environment. Resource
+keys: elapsed_seconds (includes prior 600-second reserve), planned_seconds,
+project_disk_bytes, free_disk_bytes, new_spend=false. schema=1, mode is
+synthetic_preflight or single_sft, and run_id is alphanumeric/underscore/hyphen.
+
+In an already authorized, manager-controlled Colab runtime, after independent
+approval and preparing the local manifest:
+
+```sh
+python experiments/egitim/egt05_runtime/guard.py --manifest MANIFEST \\
+  --manifest-sha256 APPROVED_SHA256 --mode synthetic_preflight
+```
+
+This is a fingerprint and budget-shape check, not evidence authentication,
+permission to download, proof of balance, GPU fit, or a resource decision.
+After separate resource permission, the optional --verify-existing-model DIR
+--lock requirements.lock verifies local EGT-03 profile and all model shards. It
+does not download files. Disk values must come from a fresh measurement.
+
+Still needed before running: trusted evidence verification, Colab resource and
+runtime ownership; real synthetic trainer loop with 2-8 updates, first/second
+gradient and parameter checks, representative context/VRAM/throughput,
+deterministic IDs/partial batch, EGT-03 complete snapshot with sampler, fresh
+process restore versus continuous parity; one-run SFT ledger and final save.
+This stage intentionally contains no train command. EGT-02/18, EGT-07 and
+EGT-17 remain open. Qwen and model evaluation are out of scope.
