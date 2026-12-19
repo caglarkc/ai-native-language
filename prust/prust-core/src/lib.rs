@@ -1,5 +1,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
+pub mod editor_context;
+
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
