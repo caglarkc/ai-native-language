@@ -379,7 +379,8 @@ mod tests {
 
     #[test]
     fn captures_files_directories_and_symlinks() -> Result<(), Box<dyn std::error::Error>> {
-        let root = std::env::temp_dir().join(format!("prust-capture-{}", std::process::id()));
+        let root = std::fs::canonicalize(std::env::temp_dir())?
+            .join(format!("prust-capture-{}", std::process::id()));
         fs::create_dir(&root)?;
         fs::create_dir(root.join("empty"))?;
         fs::write(root.join("a"), b"hello")?;
