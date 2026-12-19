@@ -824,6 +824,7 @@ version = "0.1.0"
 name = "prust-core"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "serde",
  "serde_json",
 ]

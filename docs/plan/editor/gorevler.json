@@ -80,14 +80,19 @@
       "deps": [
         "EDT-00"
       ],
-      "status": "planned",
+      "status": "done",
       "outputs": [
         "Tek sorgu, bütçe, trim, rol/injection ve pinli grammar mock kanıtlandı"
       ],
       "acceptance": [
         "Tek sorgu, bütçe, trim, rol/injection ve pinli grammar mock kanıtlandı"
       ],
-      "evidence": []
+      "evidence": [
+        "https://github.com/caglarkc/ai-native-language/issues/83",
+        "https://github.com/caglarkc/ai-native-language/pull/84",
+        "https://github.com/caglarkc/ai-native-language/actions/runs/50412872865",
+        "https://github.com/caglarkc/ai-native-language/commit/d353e8b22ddf98af4cc32fc94c5128683f65242a"
+      ]
     },
     {
       "id": "EDT-04",
