@@ -9,5 +9,8 @@
   ],
   "edition": 2024,
   "environment": {},
-  "materialization": "isolated root; do not execute"
+  "materialization": "isolated root; do not execute",
+  "analysis_context": {
+    "features": []
+  }
 }
