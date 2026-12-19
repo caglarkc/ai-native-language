@@ -16,7 +16,7 @@ pub enum Error {
     Limit,
     Worker,
     Sentinel,
-    NonLossless,
+    NonLossless { first_difference: usize },
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Record {
@@ -132,8 +132,8 @@ fn parse_inner(text: &str, edition: Edition, limits: Limits) -> Result<Parsed, E
             }
         }
     }
-    if rebuilt.as_bytes() != text.as_bytes() {
-        return Err(Error::NonLossless);
+    if let Some(first_difference) = first_difference(text.as_bytes(), rebuilt.as_bytes()) {
+        return Err(Error::NonLossless { first_difference });
     }
     Ok(Parsed {
         records,
@@ -141,9 +141,23 @@ fn parse_inner(text: &str, edition: Edition, limits: Limits) -> Result<Parsed, E
     })
 }
 
+fn first_difference(original: &[u8], rebuilt: &[u8]) -> Option<usize> {
+    original
+        .iter()
+        .zip(rebuilt)
+        .position(|(a, b)| a != b)
+        .or_else(|| {
+            if original.len() == rebuilt.len() {
+                None
+            } else {
+                Some(original.len().min(rebuilt.len()))
+            }
+        })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Error, Limits, Record, parse};
+    use super::{Error, Limits, Record, first_difference, parse};
     const LIMITS: Limits = Limits {
         input_bytes: 1024,
         records: 1024,
@@ -193,6 +207,12 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn reports_first_difference_including_truncation() {
+        assert_eq!(first_difference(b"abc", b"axc"), Some(1));
+        assert_eq!(first_difference(b"abc", b"ab"), Some(2));
+        assert_eq!(first_difference(b"abc", b"abc"), None);
     }
     #[test]
     fn rejects_invalid_inputs() {
