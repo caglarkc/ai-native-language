@@ -134,19 +134,19 @@ def diagnostic_publication(snapshot, checkpoint, identity, guard):
             "scheduler_file_sha256":files["scheduler.pt"],
             "rng_file_sha256":files["rng_state.pth"]}
 
-def diagnostic_envelope(result, stages, prior_sha256):
+def diagnostic_envelope(result, stages, prior_sha256, checkpoint_sha256=None):
     data = json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
     return {"schema":1, "run_id":result["run_id"], "phase":result["phase"],
             "manifest_sha256":result["manifest_sha256"], "lease_sha256":result["lease_sha256"],
             "bundle_sha256":result["bundle_sha256"], "profile_sha256":result["profile_sha256"],
             "prior_receipt_sha256":prior_sha256, "result_sha256":hashlib.sha256(data).hexdigest(),
-            "checkpoint_manifest_sha256":result.get("checkpoint_manifest_sha256"), "stages":stages}
+            "checkpoint_manifest_sha256":checkpoint_sha256, "stages":stages}
 
-def verify_diagnostics(result, envelope, prior_sha256):
+def verify_diagnostics(result, envelope, prior_sha256, checkpoint_sha256=None):
     if not isinstance(envelope, dict) or "stages" not in envelope:
         raise ValueError("diagnostic envelope")
     stages = envelope["stages"]
-    if not isinstance(stages, dict) or envelope != diagnostic_envelope(result, stages, prior_sha256):
+    if not isinstance(stages, dict) or envelope != diagnostic_envelope(result, stages, prior_sha256, checkpoint_sha256):
         raise ValueError("diagnostic binding")
     phase = result["phase"]
     expected = {"run_start", "first_backward", "step2"}
@@ -160,8 +160,23 @@ def verify_diagnostics(result, envelope, prior_sha256):
         raise ValueError("restore stage")
     if phase != "resume" and (stages["step2"].get("global_step") != 2 or stages["step2"].get("microbatches") != 8):
         raise ValueError("step2 stage")
-    if phase == "split_first" and stages["published"].get("manifest_sha256") != result.get("checkpoint_manifest_sha256"):
+    if phase == "split_first" and (stages["published"].get("manifest_sha256") != result.get("checkpoint_manifest_sha256") or checkpoint_sha256 != result.get("checkpoint_manifest_sha256")):
         raise ValueError("publication binding")
+    keys = {"adapter", "gradient", "optimizer", "scheduler", "torch_rng", "python_rng", "numpy_rng", "cuda_rng", "microbatches", "global_step"}
+    for name, values in stages.items():
+        if name == "published":
+            expected = {"manifest_sha256", "adapter_file_sha256", "optimizer_file_sha256", "scheduler_file_sha256", "rng_file_sha256"}
+            if not isinstance(values, dict) or set(values) != expected:
+                raise ValueError("published hashes")
+            hashes = list(values.values())
+        else:
+            if not isinstance(values, dict) or set(values) != keys:
+                raise ValueError("stage hashes")
+            hashes = [values[k] for k in keys - {"microbatches", "global_step", "cuda_rng"}]
+            if values["cuda_rng"] is not None:
+                hashes.append(values["cuda_rng"])
+        if any(not isinstance(h, str) or len(h) != 64 or any(c not in "0123456789abcdef" for c in h) for h in hashes):
+            raise ValueError("invalid stage hash")
     return True
 
 def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
@@ -308,8 +323,9 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
         result["logits_sha256"] = _digest(logits, torch)
     _set_stage("final_receipt")
     if diagnostic:
-        sidecar = diagnostic_envelope(result, diagnostics, prior_sha256)
-        verify_diagnostics(result, sidecar, prior_sha256)
+        checkpoint_hash = previous.get("checkpoint_manifest_sha256") if previous else result.get("checkpoint_manifest_sha256")
+        sidecar = diagnostic_envelope(result, diagnostics, prior_sha256, checkpoint_hash)
+        verify_diagnostics(result, sidecar, prior_sha256, checkpoint_hash)
         resource_check()
         _exclusive(root / (phase + ".diagnostics.json"), sidecar)
         resource_check()
@@ -379,7 +395,15 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
     result = json.loads((root / (phase + ".result.json")).read_text(encoding="utf-8"))
     if diagnostic:
         sidecar = json.loads((root / (phase + ".diagnostics.json")).read_text(encoding="utf-8"))
-        verify_diagnostics(result, sidecar, prior_sha256)
+        checkpoint_hash = result.get("checkpoint_manifest_sha256")
+        if phase == "resume":
+            if guard.sha_file(prior_result) != prior_sha256:
+                raise ValueError("prior receipt hash")
+            prior = json.loads(Path(prior_result).read_text(encoding="utf-8"))
+            checkpoint_hash = prior["checkpoint_manifest_sha256"]
+            if guard.sha_file(Path(checkpoint) / "manifest.json") != checkpoint_hash:
+                raise ValueError("prior checkpoint hash")
+        verify_diagnostics(result, sidecar, prior_sha256, checkpoint_hash)
     return result
 
 def compare(continuous, first, resumed):
