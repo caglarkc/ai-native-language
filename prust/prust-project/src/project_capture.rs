@@ -129,7 +129,22 @@ mod unix {
                 if !same(&frame.before, &fs::fstat(&frame.fd)?) {
                     return Err(Error::Changed(root.to_path_buf()));
                 }
-                stack.pop();
+                let completed = stack.pop().ok_or(Error::Limit)?;
+                if let Some(parent) = stack.last() {
+                    let name = completed
+                        .prefix
+                        .rsplit(|b| *b == b'/')
+                        .next()
+                        .ok_or(Error::Limit)?;
+                    let current = fs::statat(
+                        &parent.fd,
+                        OsStr::from_bytes(name),
+                        AtFlags::SYMLINK_NOFOLLOW,
+                    )?;
+                    if !same(&completed.before, &current) {
+                        return Err(Error::Changed(root.to_path_buf()));
+                    }
+                }
                 continue;
             };
             let child = child?;
@@ -143,6 +158,10 @@ mod unix {
                 return Err(Error::Limit);
             }
             let relative = join(&frame.prefix, OsStr::from_bytes(name_bytes));
+            total = total.checked_add(relative.len()).ok_or(Error::Limit)?;
+            if total > limits.max_total_bytes {
+                return Err(Error::Limit);
+            }
             let metadata = fs::statat(&frame.fd, name, AtFlags::SYMLINK_NOFOLLOW)?;
             let kind = FileType::from_raw_mode(metadata.st_mode);
             let default_dir = frame.prefix.is_empty()
