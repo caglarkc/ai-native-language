@@ -169,6 +169,108 @@ fn main() {
             ),
             _ => unreachable!(),
         };
+        // Construct all core payloads and header from the independently specified inputs.
+        let strings: Vec<&str> = if name == "mixed-core-l1" {
+            vec![
+                "\n", "\r\n", " ", "(", ")", "// hi", "fn", "main", "{", "}", "\u{feff}",
+            ]
+        } else {
+            vec![]
+        };
+        let pool_wire = prust_format::write_string_pool(&strings).unwrap();
+        let blob_refs: Vec<&[u8]> = blobs.iter().map(|v| v.as_slice()).collect();
+        let blob_wire = blob::write(&blob_refs, lim().blobs).unwrap();
+        let cst_chunks = if name == "empty-rs-l2" {
+            vec![syntax::Chunk {
+                file: 0,
+                records: vec![syntax::Record::Node {
+                    kind: 269,
+                    children: 0,
+                }],
+            }]
+        } else {
+            vec![]
+        };
+        let token_chunks = if name == "mixed-core-l1" {
+            vec![
+                (0, vec![(335, 10)]),
+                (1, vec![(63, 5), (327, 0)]),
+                (2, vec![(327, 1)]),
+                (
+                    3,
+                    vec![
+                        (103, 6),
+                        (327, 2),
+                        (118, 7),
+                        (157, 3),
+                        (254, 4),
+                        (156, 8),
+                        (253, 9),
+                    ],
+                ),
+            ]
+            .into_iter()
+            .map(|(file, items)| syntax::Chunk {
+                file,
+                records: items
+                    .into_iter()
+                    .map(|(kind, string)| syntax::Record::Token { kind, string })
+                    .collect(),
+            })
+            .collect()
+        } else {
+            vec![]
+        };
+        let cst_wire =
+            syntax::write(&cst_chunks, &expected_entries, &strings, 2, lim().syntax).unwrap();
+        let token_wire =
+            syntax::write(&token_chunks, &expected_entries, &strings, 1, lim().syntax).unwrap();
+        let typed_table = files::write(&expected_entries, &blobs, lim().files).unwrap();
+        let empty = [0u8];
+        let payloads: Vec<(u64, &[u8])> = vec![
+            (2, &pool_wire),
+            (3, &blob_wire),
+            (4, &typed_table),
+            (5, &cst_wire),
+            (6, &token_wire),
+            (7, &empty),
+            (8, &empty),
+            (9, &empty),
+            (10, &empty),
+            (11, &empty),
+            (12, &empty),
+            (14, &empty),
+        ];
+        let header = container::Header {
+            minor: 2,
+            rustc: "1".into(),
+            ra: "1".into(),
+            kind_version: 1,
+            tree_digest: files::tree_digest(&expected_entries),
+            exclusions: vec![],
+            contexts: vec![container::Context {
+                target: "x86_64-unknown-linux-gnu".into(),
+                flags: 0,
+                features: vec![],
+                cfg: vec![],
+            }],
+        };
+        let typed = container::Container {
+            header,
+            sections: payloads
+                .into_iter()
+                .map(|(kind, data)| container::Section {
+                    kind,
+                    critical: true,
+                    data,
+                })
+                .collect(),
+        };
+        assert_eq!(
+            package::encode(&typed, lim()).unwrap(),
+            bytes,
+            "{name} independent typed full encoding"
+        );
         let file_wire = files::write(&expected_entries, &blobs, lim().files).unwrap();
         let section = d.container.sections.iter().find(|s| s.kind == 4).unwrap();
         assert_eq!(
