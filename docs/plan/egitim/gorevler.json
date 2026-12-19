@@ -168,7 +168,7 @@
       "acceptance": [
         "Yalnız ayrık atılacak sentetik örneklerle gradyan, gerçek update, template mask ve tam restore kanıtlandı. Bu adapter ve optimizer eğitime taşınmadı"
       ],
-      "blocker": "Sentetik bölünmüş koşuda yerel checkpoint-2 oluştu ancak yayın ve split receipt başarısız; taze restore ve parite denenmedi."
+      "blocker": "Sentetik bölünmüş koşuda yerel checkpoint-2 oluştu ancak checkpoint yayımlanmadı ve split receipt oluşmadı; taze restore ve parite denenmedi."
     },
     {
       "id": "EGT-08",
