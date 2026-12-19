@@ -31,7 +31,7 @@ pub struct Diagnostic {
     pub end: usize,
 }
 pub enum CheckFailure {
-    Local(Diagnostic),
+    Local(Box<Diagnostic>),
     StatusOnly,
     Terminal(Reject),
 }
@@ -120,18 +120,27 @@ pub enum Error {
     PinChanged,
 }
 /// `request` and pinned tokenizer/runtime/mask must come from the trusted host.
+pub struct RunInput<'a, 'b, 'c> {
+    pub bound: &'a Bound<'b>,
+    pub store: &'a MemoryStore,
+    pub request: &'a Request<'c>,
+    pub edition: RustEdition,
+}
 pub fn run<M, E: ConstraintEngine<Mask = M>, T: Tokenizer, G: Generator<M>, C: LocalChecks>(
-    bound: &Bound<'_>,
-    store: &MemoryStore,
-    request: &Request<'_>,
+    input: RunInput<'_, '_, '_>,
     scope: &mut impl ScopeProvider,
     tokenizer: &T,
     engine: &E,
     generator: &mut G,
     formatter: &impl Formatter,
     checks: &C,
-    edition: RustEdition,
 ) -> Result<String, Error> {
+    let RunInput {
+        bound,
+        store,
+        request,
+        edition,
+    } = input;
     let (original, start, end) = store
         .preflight(bound.binding())
         .map_err(Error::Transaction)?;
@@ -305,7 +314,7 @@ mod tests {
                     return Err(CheckFailure::StatusOnly);
                 }
                 let rep = if self.check.get() == 1 { "2" } else { "3" };
-                return Err(CheckFailure::Local(Diagnostic {
+                return Err(CheckFailure::Local(Box::new(Diagnostic {
                     origin: match self.mode {
                         Mode::Macro => Origin::Macro,
                         Mode::Build => Origin::Build,
@@ -335,7 +344,7 @@ mod tests {
                     } else {
                         1
                     },
-                }));
+                })));
             }
             Ok(())
         }
@@ -407,16 +416,18 @@ mod tests {
                 test: Cell::new(0),
             };
             let result = run(
-                &bound,
-                &store,
-                &req,
+                RunInput {
+                    bound: &bound,
+                    store: &store,
+                    request: &req,
+                    edition: RustEdition::E2024,
+                },
                 &mut scope,
                 &Tok,
                 &Engine,
                 &mut model,
                 &Fmt,
                 &checks,
-                RustEdition::E2024,
             );
             let Ok((revision, output)) = store.snapshot() else {
                 panic!("snapshot")
@@ -565,7 +576,7 @@ mod tests {
                     .apply(&action, RustEdition::E2024, &Fmt, &Success)
                     .is_ok()
             );
-            Err(CheckFailure::Local(Diagnostic {
+            Err(CheckFailure::Local(Box::new(Diagnostic {
                 origin: Origin::LocalCompiler,
                 code: Code::TypeMismatch,
                 run: "r".into(),
@@ -576,7 +587,7 @@ mod tests {
                 replacement_digest: hash("2"),
                 start: 0,
                 end: 1,
-            }))
+            })))
         }
         fn test(&self, _: &str) -> Result<(), Reject> {
             panic!("test must not run")
@@ -623,9 +634,12 @@ mod tests {
         };
         assert_eq!(
             run(
-                &bound,
-                &store,
-                &req,
+                RunInput {
+                    bound: &bound,
+                    store: &store,
+                    request: &req,
+                    edition: RustEdition::E2024
+                },
                 &mut scope,
                 &Tok,
                 &Engine,
@@ -634,8 +648,7 @@ mod tests {
                 &Competing {
                     store: &store,
                     hash: &h
-                },
-                RustEdition::E2024
+                }
             ),
             Err(Error::Transaction(Reject::StaleRevision))
         );
