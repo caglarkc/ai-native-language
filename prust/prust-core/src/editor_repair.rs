@@ -480,4 +480,170 @@ mod tests {
         d.candidate_digest = "SECRET-CANARY".into();
         assert!(sanitized(&bound, "ü", "ü", "x", 0, 1, &d).is_none());
     }
+    #[test]
+    fn formatter_shift_and_mismatched_target_never_sanitize() {
+        let h = hash("1");
+        let b = Binding {
+            authorized: true,
+            run_id: "r",
+            file_id: "f",
+            item_path: "i",
+            node_path: "n",
+            revision: "v",
+            expected_hash: &h,
+            target_id: "T",
+            op: Op::ReplaceExpr,
+            kind: TargetKind::Expression,
+        };
+        let Ok(bound) = bind(&b, "v", &h) else {
+            panic!("bind")
+        };
+        let mut d = Diagnostic {
+            origin: Origin::LocalCompiler,
+            code: Code::TypeMismatch,
+            run: "r".into(),
+            file: "f".into(),
+            item: "i".into(),
+            node: "n".into(),
+            candidate_digest: hash(" 2 "),
+            replacement_digest: hash("2"),
+            start: 0,
+            end: 1,
+        };
+        assert!(sanitized(&bound, "2", " 2 ", "1", 0, 1, &d).is_none());
+        d.candidate_digest = hash("2");
+        assert!(sanitized(&bound, "2", "2", "1", 0, 1, &d).is_some());
+        d.item = "wrong".into();
+        assert!(sanitized(&bound, "2", "2", "1", 0, 1, &d).is_none());
+        d.item = "i".into();
+        d.node = "wrong".into();
+        assert!(sanitized(&bound, "2", "2", "1", 0, 1, &d).is_none());
+    }
+    struct Success;
+    impl CandidateChecks for Success {
+        fn baseline(&self, _: &str) -> Result<(), Reject> {
+            Ok(())
+        }
+        fn check(&self, _: &str) -> Result<(), Reject> {
+            Ok(())
+        }
+        fn test(&self, _: &str) -> Result<(), Reject> {
+            Ok(())
+        }
+    }
+    struct Competing<'a> {
+        store: &'a MemoryStore,
+        hash: &'a str,
+    }
+    impl LocalChecks for Competing<'_> {
+        fn baseline(&self, _: &str) -> Result<(), Reject> {
+            Ok(())
+        }
+        fn check(&self, candidate: &str) -> Result<(), CheckFailure> {
+            let b = Binding {
+                authorized: true,
+                run_id: "rival",
+                file_id: "file",
+                item_path: "item",
+                node_path: "node",
+                revision: "r1",
+                expected_hash: self.hash,
+                target_id: "T",
+                op: Op::ReplaceExpr,
+                kind: TargetKind::Expression,
+            };
+            let Ok(bound) = bind(&b, "r1", self.hash) else {
+                panic!("bind")
+            };
+            let msg =
+                br#"{"schema_version":1,"op":"replace_expr","target_id":"T","replacement":"4"}"#;
+            let Ok(action) = accept_model_action(&bound, "assistant", msg) else {
+                panic!("action")
+            };
+            assert!(
+                self.store
+                    .apply(&action, RustEdition::E2024, &Fmt, &Success)
+                    .is_ok()
+            );
+            Err(CheckFailure::Local(Diagnostic {
+                origin: Origin::LocalCompiler,
+                code: Code::TypeMismatch,
+                run: "r".into(),
+                file: "file".into(),
+                item: "item".into(),
+                node: "node".into(),
+                candidate_digest: hash(candidate),
+                replacement_digest: hash("2"),
+                start: 0,
+                end: 1,
+            }))
+        }
+        fn test(&self, _: &str) -> Result<(), Reject> {
+            panic!("test must not run")
+        }
+    }
+    #[test]
+    fn competing_revision_stops_before_repair_generation() {
+        let source = "fn f() -> i32 { 1 }";
+        let Some(start) = source.find('1') else {
+            panic!("fixture")
+        };
+        let h = hash("1");
+        let b = Binding {
+            authorized: true,
+            run_id: "r",
+            file_id: "file",
+            item_path: "item",
+            node_path: "node",
+            revision: "r1",
+            expected_hash: &h,
+            target_id: "T",
+            op: Op::ReplaceExpr,
+            kind: TargetKind::Expression,
+        };
+        let Ok(bound) = bind(&b, "r1", &h) else {
+            panic!("bind")
+        };
+        let Ok(store) = MemoryStore::new(&b, source, start, start + 1) else {
+            panic!("store")
+        };
+        let req = Request {
+            task: "change",
+            source,
+            signature: "fn f",
+            examples: vec![],
+            neighbors: vec![],
+            runtime_revision: "v",
+            repair: None,
+        };
+        let mut scope = Scope(Cell::new(0));
+        let mut model = Model {
+            calls: 0,
+            leak: false,
+        };
+        assert_eq!(
+            run(
+                &bound,
+                &store,
+                &req,
+                &mut scope,
+                &Tok,
+                &Engine,
+                &mut model,
+                &Fmt,
+                &Competing {
+                    store: &store,
+                    hash: &h
+                },
+                RustEdition::E2024
+            ),
+            Err(Error::Transaction(Reject::StaleRevision))
+        );
+        assert_eq!(model.calls, 1);
+        assert_eq!(scope.0.get(), 1);
+        let Ok((_, value)) = store.snapshot() else {
+            panic!("snapshot")
+        };
+        assert_eq!(value, source.replacen('1', "4", 1));
+    }
 }
