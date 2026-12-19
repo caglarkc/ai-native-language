@@ -308,7 +308,7 @@ class _Ledger:
     def __init__(self, root):
         self.root=Path(root)
     def record(self, phase, status):
-        if phase not in ("admission","baseline_a","baseline_b","split","resume") or status!="failed":
+        if phase not in ("admission","baseline_a","baseline_b","split","resume","finalize") or status!="failed":
             raise ValueError("ledger event")
         _exclusive(self.root/"diagnostic-operator-failed.json",{"schema":1,"phase":phase,"status":status})
 
@@ -322,9 +322,14 @@ def run_plan(plan_path, approved_plan_sha):
     result=matrix(backend,plan["profile"],{"bundle_sha256":plan["bundle_sha256"]},
                   backend.snapshot.stream_order(4),time.time_ns,plan["allocation"]["deadline_wall_ns"],
                   plan["allocation"]["close_reserve_ns"],_Ledger(root))
-    backend._time(reserve_only=True)
-    _exclusive(root/"diagnostic-operator-result.json",{"schema":1,"status":result["status"],
-                                                       "plan_sha256":approved_plan_sha})
+    try:
+        backend._time(reserve_only=True)
+        _exclusive(root/"diagnostic-operator-result.json",{"schema":1,"status":result["status"],
+                                                           "plan_sha256":approved_plan_sha})
+    except Exception:
+        try: _Ledger(root).record("finalize","failed")
+        except Exception: pass
+        raise ValueError("diagnostic stopped") from None
     return result
 
 
