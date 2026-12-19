@@ -1,0 +1,38 @@
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
+import production_worker as w
+
+def rows(split,n): return [{"metadata":{"fixture_id":f"{split}-{i}","split":split}} for i in range(n)]
+class Trainer:
+    def __init__(self, data):
+        self.train_dataset=data; self.data_collator=lambda batch: batch
+        self.args=SimpleNamespace(num_train_epochs=1,gradient_accumulation_steps=4,per_device_train_batch_size=1,save_steps=16,save_only_model=False,load_best_model_at_end=False,bf16=True,fp16=False,output_dir="/fake")
+        self.state=SimpleNamespace(global_step=0,max_steps=32); self.cb=None; self.resume=None
+    def add_callback(self,cb): self.cb=cb
+    def train(self,resume_from_checkpoint=None):
+        self.resume=resume_from_checkpoint
+        start=64 if self.resume else 0
+        for i in range(start,128):
+            self.data_collator([self.train_dataset[i]])
+            if (i+1)%64==0:
+                self.state.global_step=(i+1)//4; self.cb.on_save(self.args,self.state,None)
+class Tests(unittest.TestCase):
+    def test_train_and_resume_call(self):
+        for resume in (None,"/same-run-checkpoint"):
+            train=rows("train",128); dev=rows("dev",16); trainer=Trainer(train); guard=Mock()
+            guard.verify_resume_checkpoint.return_value={"step":16,"order_prefix":[r["metadata"]["fixture_id"] for r in train[:64]]}
+            builder=Mock(); builder.build_trainer.return_value=trainer; bridge=Mock(); ident={k:"a"*64 for k in ("dataset","model","tokenizer","environment","code")}
+            gates={k:"b"*64 for k in ("egt02","egt03","egt04","egt06","egt18")}
+            with tempfile.TemporaryDirectory() as root:
+                result=w.run(guard=guard,builder=builder,bridge=bridge,callback_type=object,sequential_sampler=lambda x:x,tokenizer=None,train_rows=train,dev_rows=dev,model_directory="/model",output_dir="/out",checkpoint_root=root,identity=ident,gates=gates,run_id="r",resume=resume)
+            self.assertEqual(result["global_step"],32); self.assertEqual(trainer.resume,resume)
+            self.assertEqual(bridge.publish.call_count,1 if resume else 2)
+    def test_bad_resume_stops_before_train(self):
+        train=rows("train",128); trainer=Trainer(train); builder=Mock(); builder.build_trainer.return_value=trainer; guard=Mock()
+        guard.verify_resume_checkpoint.return_value={"step":16,"order_prefix":[]}
+        ident={k:"a"*64 for k in ("dataset","model","tokenizer","environment","code")}; gates={k:"b"*64 for k in ("egt02","egt03","egt04","egt06","egt18")}
+        with self.assertRaises(ValueError): w.run(guard=guard,builder=builder,bridge=Mock(),callback_type=object,sequential_sampler=lambda x:x,tokenizer=None,train_rows=train,dev_rows=rows("dev",16),model_directory="/model",output_dir="/out",checkpoint_root="/fake",identity=ident,gates=gates,run_id="r",resume="/bad")
+        self.assertIsNone(trainer.resume)
+if __name__ == "__main__": unittest.main()
