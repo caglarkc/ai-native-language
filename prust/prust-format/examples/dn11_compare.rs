@@ -181,4 +181,87 @@ fn main() {
             "{name} decoded-derived encoding"
         );
     }
+    // Linked section records: framing only, not a semantic identity assertion.
+    let vectors = std::env::var("DN11_VECTORS").unwrap();
+    let linked = unhex(&std::fs::read_to_string(format!("{vectors}/linked-noncore.hex")).unwrap());
+    let decoded = package::decode(&linked, lim()).expect("linked framing vector");
+    assert_eq!(decoded.files[0].path, b"a.rs");
+    assert_eq!(decoded.contents[0].1, b"a");
+    assert_eq!(package::encode(&decoded.container, lim()).unwrap(), linked);
+    // Independently construct large raw-file packets from the fixed recipe.
+    for (n, expected_size, expected_hash) in [
+        (
+            1048576,
+            1049240,
+            "cca0462980cad0d75fa6a06c385724999ccec4359083a035e5a6acc59742fa3c",
+        ),
+        (
+            1048577,
+            1049274,
+            "ba8e88a50b37949de16b294f6d3b0dc6770a72ed56709c88d6a64253c15a42f6",
+        ),
+    ] {
+        let data = vec![b'x'; n];
+        let blobs = vec![data.clone()];
+        let entries = vec![files::Entry {
+            path: b"large.bin".to_vec(),
+            mode: 0,
+            payload: files::Payload::File {
+                level: 0,
+                edition: 0,
+                content_ref: 0,
+                content_hash: Sha256::digest(&data).into(),
+            },
+        }];
+        let mut limits = lim();
+        limits.blobs.total_bytes = 4 << 20;
+        limits.syntax.output_bytes = 4 << 20;
+        limits.container.bytes = 4 << 20;
+        let blob_wire = blob::write(&[&data], limits.blobs).unwrap();
+        let table = files::write(&entries, &blobs, limits.files).unwrap();
+        let empty = [0u8];
+        let payloads: Vec<(u64, &[u8])> = vec![
+            (2, &empty),
+            (3, &blob_wire),
+            (4, &table),
+            (5, &empty),
+            (6, &empty),
+            (7, &empty),
+            (8, &empty),
+            (9, &empty),
+            (10, &empty),
+            (11, &empty),
+            (12, &empty),
+            (14, &empty),
+        ];
+        let header = container::Header {
+            minor: 2,
+            rustc: "1".into(),
+            ra: "1".into(),
+            kind_version: 1,
+            tree_digest: files::tree_digest(&entries),
+            exclusions: vec![],
+            contexts: vec![container::Context {
+                target: "x86_64-unknown-linux-gnu".into(),
+                flags: 0,
+                features: vec![],
+                cfg: vec![],
+            }],
+        };
+        let c = container::Container {
+            header,
+            sections: payloads
+                .into_iter()
+                .map(|(kind, data)| container::Section {
+                    kind,
+                    critical: true,
+                    data,
+                })
+                .collect(),
+        };
+        let bytes = package::encode(&c, limits).unwrap();
+        assert_eq!(bytes.len(), expected_size);
+        assert_eq!(format!("{:x}", Sha256::digest(&bytes)), expected_hash);
+        assert_eq!(package::decode(&bytes, limits).unwrap().contents[0].1, data);
+    }
 }
