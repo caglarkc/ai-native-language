@@ -322,7 +322,13 @@ mod tests {
                 if matches!(self.mode, Mode::Unavailable) {
                     return Err(CheckFailure::Terminal(Reject::VerifierUnavailable));
                 }
-                let rep = if self.check.get() == 1 { "2" } else { "3" };
+                let rep = if matches!(self.mode, Mode::FormatShift) {
+                    "2+0"
+                } else if self.check.get() == 1 {
+                    "2"
+                } else {
+                    "3"
+                };
                 return Err(CheckFailure::Local(Box::new(Diagnostic {
                     origin: match self.mode {
                         Mode::Macro => Origin::Macro,
