@@ -18,5 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Public synthetic parser and transport tests
         run: python3 -W error::ResourceWarning scripts/egt18/test_manifest.py
+      - name: Optimized interpreter fail-closed tests
+        run: python3 -O -W error::ResourceWarning scripts/egt18/test_manifest.py
       - name: Shell syntax
         run: bash -n scripts/egt18/prepare-trusted-assets.sh scripts/egt18/trusted-smoke-init.sh scripts/egt18/blackbox-init.sh

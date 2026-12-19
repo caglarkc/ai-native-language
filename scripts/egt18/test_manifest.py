@@ -4,9 +4,11 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import subprocess
+import sys
 from unittest.mock import patch
 import gzip
-from blackbox import compare_output, make_overlay, parse_check
+from blackbox import compare_output, make_overlay, parse_check, DRIVER, DRIVER_SHA
 from manifest import apply_manifest
 from overlay import build_overlay
 from result import parse_result
@@ -72,10 +74,14 @@ class ManifestTests(unittest.TestCase):
         check = gzip.decompress(make_overlay(raw, nonce, 'fixed', 'v1', self.base, 'check', ()))
         self.assertNotIn(b'input/cases\0', check)
         self.assertNotIn(b'input/driver.rs\0', check)
-        final = gzip.decompress(make_overlay(raw, nonce, 'fixed', 'v1', self.base, 'final', [('one', 2, 3)]))
+        final = gzip.decompress(make_overlay(raw, nonce, 'fixed', 'v1', self.base, 'final', [('one', 2, 3)], DRIVER, DRIVER_SHA))
         self.assertIn(b'one,2,3\n', final)
         self.assertNotIn(b'secret-expected-canary', final)
         self.assertNotIn(b'4294967279', final)
+        with self.assertRaises(ValueError):
+            make_overlay(raw, nonce, 'fixed', 'v1', self.base, 'final', [('one', 2, 3)], DRIVER, '0' * 64)
+        with self.assertRaises(ValueError):
+            make_overlay(raw, nonce, 'fixed', 'v1', self.base, 'check', (), DRIVER, DRIVER_SHA)
         prefix = b'EGT18_CASE:' + nonce.encode() + b':one:5\n'
         status = b'EGT18_RESULT:' + nonce.encode() + b':PASS:PASS\n'
         self.assertEqual(compare_output(prefix + status, nonce, {'one': 5}), ('PASS', 'PASS'))
@@ -107,6 +113,17 @@ class ManifestTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         run_trusted(launcher, 'unused', 'unused', nonce, timeout=1)
+
+    def test_optimized_mode_rejects_invalid_kernel_and_budget(self):
+        directory = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as tmp:
+            source, output = Path(tmp) / 'invalid', Path(tmp) / 'Image'
+            source.write_bytes(b'not a kernel')
+            bad_kernel = subprocess.run([sys.executable, '-O', str(directory / 'unpack-kernel.py'), str(source), str(output)], capture_output=True)
+            self.assertNotEqual(bad_kernel.returncode, 0)
+            self.assertFalse(output.exists())
+            bad_budget = subprocess.run([sys.executable, '-O', str(directory / 'disk_budget.py'), 'bytes', str(5 * 1024**3)], capture_output=True)
+            self.assertNotEqual(bad_budget.returncode, 0)
 
 
 if __name__ == '__main__':

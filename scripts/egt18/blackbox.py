@@ -22,7 +22,7 @@ fn main() {
 DRIVER_SHA = 'a6c43bd9ab45bc2bd796ac7230ba3d858451fc5eab32478ac1c4dd6fc44017e9'
 
 
-def make_overlay(raw, nonce, fixture, revision, base, mode, inputs):
+def make_overlay(raw, nonce, fixture, revision, base, mode, inputs, driver=None, driver_sha=None):
     if not re.fullmatch(r'[0-9a-f]{32}', nonce) or mode not in ('check', 'final'):
         raise ValueError('nonce or mode')
     edited = apply_manifest(raw, base, fixture, revision)
@@ -31,10 +31,13 @@ def make_overlay(raw, nonce, fixture, revision, base, mode, inputs):
     entries += _entry('input/nonce', nonce.encode(), 0o100444, 3)
     entries += _entry('input/mode', mode.encode(), 0o100444, 4)
     if mode == 'check':
-        if inputs:
-            raise ValueError('check cannot contain cases')
+        if inputs or driver is not None or driver_sha is not None:
+            raise ValueError('check cannot contain cases or driver')
     else:
-        if hashlib.sha256(DRIVER).hexdigest() != DRIVER_SHA:
+        if not isinstance(driver, bytes) or not 0 < len(driver) <= 32768:
+            raise ValueError('driver size')
+        driver.decode('utf-8', 'strict')
+        if not isinstance(driver_sha, str) or not re.fullmatch(r'[0-9a-f]{64}', driver_sha) or hashlib.sha256(driver).hexdigest() != driver_sha:
             raise ValueError('driver hash')
         if not 1 <= len(inputs) <= 32:
             raise ValueError('case count')
@@ -46,7 +49,7 @@ def make_overlay(raw, nonce, fixture, revision, base, mode, inputs):
                 raise ValueError('case value')
             ids.add(ident)
             lines.append(f'{ident},{a},{b}\n')
-        entries += _entry('input/driver.rs', DRIVER, 0o100444, 5)
+        entries += _entry('input/driver.rs', driver, 0o100444, 5)
         entries += _entry('input/cases', ''.join(lines).encode(), 0o100444, 6)
     return gzip.compress(entries + _entry('TRAILER!!!', b'', 0, 7), mtime=0)
 

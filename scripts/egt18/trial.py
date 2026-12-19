@@ -8,6 +8,7 @@ import tempfile
 
 from overlay import build_overlay
 from blackbox import make_overlay, compare_output, parse_check
+from disk_budget import reserve, START_FREE, OWNED
 from runner import run_trusted
 
 KERNEL_SHA = '9704c5270982d8e4fabf85a9aa3a0457c130c582be47ec1b8396e784486a779a'
@@ -34,14 +35,16 @@ def run_trial(raw, assets, launcher, trusted_base_sha, trusted_launcher_sha,
     nonce = secrets.token_hex(16)
     overlay = build_overlay(raw, nonce, fixture, revision, base, oracle)  # Reject before any process starts.
     assets = Path(assets).resolve(strict=True)
+    if assets not in OWNED or Path(launcher).resolve(strict=True).parent != assets:
+        raise ValueError('assets must be in an owned directory')
     kernel, base = assets / 'Image', assets / 'base.gz'
+    if any(path.is_symlink() for path in (kernel, base, Path(launcher))):
+        raise ValueError('symlink asset')
     if base.stat().st_size > 1024 ** 3 or digest(base) != trusted_base_sha:
         raise ValueError('untrusted base')
     if digest(kernel) != KERNEL_SHA or digest(launcher) != trusted_launcher_sha:
         raise ValueError('untrusted launcher or kernel')
-    stat = os.statvfs(assets)
-    if stat.f_bavail * stat.f_frsize < 6442450944:
-        raise ValueError('insufficient free space')
+    reserve(base.stat().st_size + len(overlay), START_FREE)
     name = None
     try:
         with tempfile.NamedTemporaryFile(prefix='trial-', suffix='.gz', dir=assets, delete=False) as output:
@@ -59,7 +62,8 @@ def run_trial(raw, assets, launcher, trusted_base_sha, trusted_launcher_sha,
 
 
 def run_blackbox(raw, assets, launcher, trusted_base_sha, trusted_launcher_sha,
-                 fixture, revision, base, trusted_fixture_sha, mode, inputs=(), expected=None):
+                 fixture, revision, base, trusted_fixture_sha, mode, inputs=(), expected=None,
+                 driver=None, trusted_driver_sha=None):
     if hashlib.sha256(base).hexdigest() != trusted_fixture_sha:
         raise ValueError('untrusted fixture')
     if mode == 'check' and (inputs or expected is not None):
@@ -70,16 +74,18 @@ def run_blackbox(raw, assets, launcher, trusted_base_sha, trusted_launcher_sha,
         if any(type(v) is not int or not 0 <= v <= 4294967295 for v in expected.values()):
             raise ValueError('expected values')
     nonce = secrets.token_hex(16)
-    overlay = make_overlay(raw, nonce, fixture, revision, base, mode, inputs)
+    overlay = make_overlay(raw, nonce, fixture, revision, base, mode, inputs, driver, trusted_driver_sha)
     assets = Path(assets).resolve(strict=True)
+    if assets not in OWNED or Path(launcher).resolve(strict=True).parent != assets:
+        raise ValueError('assets must be in an owned directory')
     kernel, image = assets / 'Image', assets / 'base.gz'
+    if any(path.is_symlink() for path in (kernel, image, Path(launcher))):
+        raise ValueError('symlink asset')
     if image.stat().st_size > 1024 ** 3 or digest(image) != trusted_base_sha:
         raise ValueError('untrusted base')
     if digest(kernel) != KERNEL_SHA or digest(launcher) != trusted_launcher_sha:
         raise ValueError('untrusted launcher or kernel')
-    stat = os.statvfs(assets)
-    if stat.f_bavail * stat.f_frsize < 6442450944:
-        raise ValueError('insufficient free space')
+    reserve(image.stat().st_size + len(overlay), START_FREE)
     name = None
     try:
         with tempfile.NamedTemporaryFile(prefix='trial-', suffix='.gz', dir=assets, delete=False) as output:
