@@ -68,4 +68,37 @@ class Tests(unittest.TestCase):
             finally:
                 os.killpg(sibling.pid,signal.SIGKILL);sibling.wait(timeout=5)
 
+    def test_real_archived_proof_rejects_bad_approval_before_spawn(self):
+        import guard, proof_guard, synthetic_snapshot
+        from test_proof_guard import RealContracts
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); fixture,_,_=RealContracts().make_fixture(root)
+            repo=Path(fixture["repo_root"])
+            status=repo/"docs/plan/egitim/gorevler.json";status.parent.mkdir(parents=True)
+            status.write_text(json.dumps({"tasks":[{"id":"EGT-07","status":"done"}]}))
+            request=root/"request.json";request.write_text("{}")
+            active={"manifest_path":"m","manifest_sha":H,"lease_path":"l","lease_sha":H,
+                    "run_id":"active","runtime_root":str(root),"model_root":fixture["model_root"],
+                    "auth_path":"a","auth_sha":H,"phase_seconds":15,"predicted_bytes":4*1024**3,
+                    "profile":fixture["profile"],"lock_path":"lock"}
+            keys=("bundle_path","bundle_sha","source_lease_sha","run_id","manifest_sha","source_manifest_path",
+                  "approval_path","approval_sha","phase_paths","phase_hashes","checkpoint","checkpoint_identity")
+            proof={k:fixture[k] for k in keys};proof["approval_sha"]="b"*64
+            cfg={"status_path":str(status),"status_sha256":sha(status),"active":active,"proof":proof}
+            manifest={"run_id":"active","inputs":{"code":{"sha256":proof["bundle_sha"]},
+                                                  "environment":{"path":"lock"}}}
+            original_sha=runtime_safety._sha
+            def fake_sha(p):
+                return proof_guard.MODEL_INDEX if Path(p).name=="model.safetensors.index.json" else original_sha(p)
+            with (patch.object(launcher,"_REPO",repo),patch.object(launcher,"_bootstrap",return_value=cfg),
+                  patch.object(launcher,"guard",guard),patch.object(launcher,"proof_guard",proof_guard),
+                  patch.object(launcher,"synthetic_snapshot",synthetic_snapshot),
+                  patch.object(launcher,"model_files",fixture["model_files"]),
+                  patch.object(launcher,"_lease"),patch.object(guard,"inspect",return_value=manifest),
+                  patch.object(runtime_safety,"check_authorization",return_value={"profile":active["profile"]}),
+                  patch.object(runtime_safety,"_sha",side_effect=fake_sha),
+                  patch.object(launcher.preflight,"_watch") as watch):
+                with self.assertRaises(ValueError): launcher.launch(str(request),H)
+                watch.assert_not_called()
+
 if __name__=="__main__": unittest.main()
