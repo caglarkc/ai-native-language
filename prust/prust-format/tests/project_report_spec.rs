@@ -208,3 +208,105 @@ fn report_required_unknown_and_l0_records() {
     assert!(check(vec![l0.clone(), row(&[6, 0, 1, 1, 1])], true, 2).is_err());
     assert!(check(vec![l0, unknown], true, 1).is_err());
 }
+
+#[test]
+fn project_eof_and_exact_record_budget() {
+    let files = [file(b"Cargo.toml", 0), file(b"src.rs", 0)];
+    let contents = [(0, b"abc".to_vec()), (1, b"xyz".to_vec())];
+    let strings = ["a", "b"];
+    let pkg = row(&[0, 0, 0, 1, 0, 4]);
+    let feature = row(&[2, 0, 0, 0, 2, 0, 1]);
+    let data = pack(&[pkg.clone(), feature]);
+    assert_eq!(
+        project_model::validate(&data, &files, &strings, &contents, 2, 100),
+        Ok(())
+    );
+    assert_eq!(
+        project_model::validate(&data, &files, &strings, &contents, 1, 100),
+        Err(project_model::Error::Limit)
+    );
+    let eof = row(&[5, 0, 1, 3, 3, 0, 0, 0]);
+    assert!(project_model::validate(&pack(&[eof]), &files, &strings, &contents, 2, 100).is_ok());
+    let beyond = row(&[5, 0, 1, 3, 4, 0, 0, 0]);
+    assert!(
+        project_model::validate(&pack(&[beyond]), &files, &strings, &contents, 2, 100).is_err()
+    );
+    let t0 = row(&[1, 0, 0, 0, 0, 1, 1]);
+    let t1 = row(&[1, 1, 0, 1, 0, 1, 1]);
+    assert!(
+        project_model::validate(
+            &pack(&[pkg.clone(), t0, t1]),
+            &files,
+            &strings,
+            &contents,
+            3,
+            100
+        )
+        .is_ok()
+    );
+    let t1_first = row(&[1, 0, 0, 1, 0, 1, 1]);
+    let t0_second = row(&[1, 1, 0, 0, 0, 1, 1]);
+    assert_eq!(
+        project_model::validate(
+            &pack(&[pkg, t1_first, t0_second]),
+            &files,
+            &strings,
+            &contents,
+            3,
+            100
+        ),
+        Err(project_model::Error::Order)
+    );
+}
+
+#[test]
+fn report_unknown_cst_node_and_l0_rust_requirement() {
+    let files = [
+        file(b"a.rs", 2),
+        file(b"b.rs", 0),
+        file(b"c.txt", 0),
+        file(b"d.rs", 1),
+    ];
+    let chunks = [Chunk {
+        file: 0,
+        records: vec![Record::Node {
+            kind: 334,
+            children: 0,
+        }],
+    }];
+    let check = |records: Vec<Vec<u8>>, sema| {
+        import_report::validate(
+            &pack(&records),
+            Context {
+                files: &files,
+                contents: &[],
+                strings: &[],
+                cst: &chunks,
+                tokens: &[],
+                sema,
+                max_records: 10,
+                max_bytes: 100,
+            },
+        )
+    };
+    let unknown = row(&[6, 0, 2, 0, 0]);
+    let l0 = row(&[5, 1, 7]);
+    assert_eq!(check(vec![l0.clone(), unknown.clone()], true), Ok(()));
+    assert_eq!(
+        check(vec![unknown.clone()], true),
+        Err(import_report::Error::Missing)
+    );
+    assert_eq!(
+        check(vec![l0.clone(), row(&[6, 0, 2, 0, 1])], true),
+        Err(import_report::Error::Reference)
+    );
+    assert_eq!(
+        check(vec![row(&[5, 2, 7]), unknown.clone()], true),
+        Err(import_report::Error::Field)
+    );
+    assert_eq!(
+        check(vec![row(&[5, 3, 7]), unknown.clone()], true),
+        Err(import_report::Error::Field)
+    );
+    assert_eq!(check(vec![unknown], false), Ok(()));
+}

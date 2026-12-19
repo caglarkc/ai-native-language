@@ -169,3 +169,108 @@ fn blob_counts_bytes_chunks_and_hashes() {
     let encoded = blob::write(&[&data], limits).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(blob::read(&encoded, limits), Ok(vec![data]));
 }
+
+#[test]
+fn context_canonical_order_and_shared_flags() {
+    let limits = container::Limits {
+        items: 20,
+        bytes: 64,
+    };
+    let make = |target: &str, flags| container::Context {
+        target: target.into(),
+        flags,
+        features: vec![],
+        cfg: vec![],
+    };
+    let check = |contexts| {
+        let mut value = sample();
+        value.header.contexts = contexts;
+        container::write(&value, limits)
+    };
+    for target in ["x86_64-linux", "x-linux"] {
+        assert!(check(vec![make(target, 0)]).is_ok());
+    }
+    for target in ["x--linux", "X-linux", "x-!"] {
+        assert_eq!(check(vec![make(target, 0)]), Err(container::Error::Context));
+    }
+    for flags in [0, 1, 4] {
+        assert!(check(vec![make("a", flags)]).is_ok());
+    }
+    assert_eq!(check(vec![make("a", 32)]), Err(container::Error::Context));
+    for flags in [0, 2] {
+        assert!(check(vec![make("a", flags), make("b", flags)]).is_ok());
+    }
+    for (a, b) in [(0, 2), (2, 0)] {
+        assert_eq!(
+            check(vec![make("a", a), make("b", b)]),
+            Err(container::Error::Context)
+        );
+    }
+    assert_eq!(
+        check(vec![make("b", 0), make("a", 0)]),
+        Err(container::Error::Order)
+    );
+    // Encoded text lengths precede bytes: "z" sorts before "aa".
+    assert!(check(vec![make("z", 0), make("aa", 0)]).is_ok());
+    assert_eq!(
+        check(vec![make("aa", 0), make("z", 0)]),
+        Err(container::Error::Order)
+    );
+    for cfg in [false, true] {
+        let mut context = make("a", 0);
+        if cfg {
+            context.cfg = vec!["a".into(), "b".into()];
+        } else {
+            context.features = vec!["a".into(), "b".into()];
+        }
+        assert!(check(vec![context.clone()]).is_ok());
+        for invalid in [
+            vec!["".into()],
+            vec!["a".into(), "a".into()],
+            vec!["b".into(), "a".into()],
+        ] {
+            let mut bad = context.clone();
+            if cfg {
+                bad.cfg = invalid;
+            } else {
+                bad.features = invalid;
+            }
+            assert_eq!(check(vec![bad]), Err(container::Error::Order));
+        }
+    }
+}
+
+#[test]
+fn blob_reader_requires_canonical_distinct_order() {
+    use sha2::{Digest, Sha256};
+    fn record(data: &[u8]) -> Vec<u8> {
+        let hash = Sha256::digest(data);
+        let mut out = hash.to_vec();
+        out.extend([1, 1]);
+        out.extend(hash);
+        out.push(1);
+        out.extend(data);
+        out
+    }
+    let mut records = [record(b"a"), record(b"b")];
+    records.sort();
+    let wire = |a: &[u8], b: &[u8]| {
+        let mut out = vec![2];
+        out.extend(a);
+        out.extend(b);
+        out
+    };
+    let limits = blob::Limits {
+        blobs: 2,
+        total_bytes: 2,
+    };
+    assert!(blob::read(&wire(&records[0], &records[1]), limits).is_ok());
+    assert_eq!(
+        blob::read(&wire(&records[1], &records[0]), limits),
+        Err(blob::Error::Order)
+    );
+    assert_eq!(
+        blob::read(&wire(&records[0], &records[0]), limits),
+        Err(blob::Error::Order)
+    );
+}

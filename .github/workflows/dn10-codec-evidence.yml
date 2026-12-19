@@ -1,6 +1,7 @@
 name: DN-10 codec evidence
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'prust/prust-format/**'
       - 'prust/fuzz/**'
@@ -25,6 +26,7 @@ jobs:
       - run: cargo clippy --locked -p prust-format --all-targets -- -D warnings
       - run: cargo test --locked -p prust-format
   inventory:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -50,6 +52,7 @@ jobs:
             prust/inventory-sha.txt
           if-no-files-found: warn
   fuzz-smoke:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -71,6 +74,7 @@ jobs:
           path: prust/fuzz/artifacts/
           if-no-files-found: ignore
   mutation:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -105,9 +109,45 @@ jobs:
             prust/mutation-sha.txt
             prust/mutation-exit.txt
           if-no-files-found: warn
+  feedback:
+    if: ${{ github.event_name == 'pull_request' && github.event.action != 'ready_for_review' && github.event.pull_request.draft }}
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [3, 4, 6, 7]
+    defaults:
+      run:
+        working-directory: prust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: cargo test --locked -p prust-format
+      - run: cargo install --locked cargo-mutants --version 27.1.0
+      - name: Run complete shard
+        run: |
+          git rev-parse HEAD > mutation-sha.txt
+          set +e
+          cargo mutants --package prust-format --no-shuffle --shard ${{ matrix.shard }}/8 --baseline=skip --in-place --timeout 30
+          result=$?
+          echo "$result" > mutation-exit.txt
+          case "$result" in 0|2|3) exit 0 ;; *) exit "$result" ;; esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dn10-feedback-${{ matrix.shard }}
+          path: |
+            prust/mutants.out/
+            prust/mutation-sha.txt
+            prust/mutation-exit.txt
+          if-no-files-found: warn
   mutation-summary:
-    if: always()
-    needs: [inventory, mutation]
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && needs.preflight.result == 'success' }}
+    needs: [preflight, inventory, mutation]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
