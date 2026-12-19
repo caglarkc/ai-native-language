@@ -16,22 +16,37 @@ class Tests(unittest.TestCase):
             calls=[]
             def check(a,t):
                 calls.append(1); return ("FAIL","NOT_RUN") if len(calls)==1 else ("PASS","NOT_RUN")
-            self.assertEqual(p.evaluate(task, shots,g,lambda a,t:a,check,Tokenizer(),arm)["status"],"check_pass")
+            result = p.evaluate(task, shots,g,lambda a,t:a,check,Tokenizer(),arm)
+            self.assertEqual(result["status"],"check_pass")
+            self.assertEqual((result["task_id"], result["arm"], result["private_action"]), ("x",arm,"action"))
         self.assertEqual(g.calls[0][0],g.calls[2][0]); self.assertEqual(g.calls[1][0],g.calls[3][0])
         self.assertEqual(g.calls[0][1]["max_new_tokens"],384)
         with self.assertRaises(ValueError): p.bind_shots(rows,["0","0"],hashlib.sha256(p.canonical(rows).encode()).hexdigest())
     def test_outcome(self):
         rows=[{"task_id":str(i),"baseline":False,"sft":i<4} for i in range(40)]
-        result=p.summarize(rows,True)
+        release={"schema":1,"panel_commitment":"a"*64,"task_ids":[str(i) for i in range(40)]}
+        digest=hashlib.sha256(p.canonical(release).encode()).hexdigest()
+        gates={"action_integrity":True,"safety":True,"required_tests":True}
+        result=p.summarize(rows,release,digest,gates)
         self.assertEqual((result["outcome"],result["b"],result["c"]),("pass",4,0))
         self.assertEqual(result["mcnemar_exact_two_sided"],0.125)
-        self.assertEqual(p.summarize(rows[:-1],True)["outcome"],"inconclusive")
-        self.assertEqual(p.summarize(rows,False)["outcome"],"fail")
+        self.assertEqual(p.summarize(rows[:-1],release,digest,gates)["outcome"],"inconclusive")
+        self.assertEqual(p.summarize(rows,release,digest,{**gates,"safety":False})["outcome"],"fail")
+        altered = [dict(row) for row in rows]
+        altered[-1]["task_id"] = "not-in-panel"
+        with self.assertRaises(ValueError): p.summarize(altered,release,digest,gates)
+        with self.assertRaises(ValueError): p.summarize(rows,release,"0"*64,gates)
+        with self.assertRaises(ValueError): p.summarize(rows,release,digest,{})
         rows[1]["task_id"]=rows[0]["task_id"]
-        with self.assertRaises(ValueError): p.summarize(rows,True)
+        with self.assertRaises(ValueError): p.summarize(rows,release,digest,gates)
     def test_failures_count(self):
         task={"id":"x","before":"a","instruction":"b","revision":"1"}
         g=Generator()
-        result=p.evaluate(task,((1,),(2,)),g,lambda a,t:a,lambda a,t:("PASS","PASS"),Tokenizer(),"baseline")
+        with self.assertRaises(ValueError):
+            p.evaluate(task,((1,),(2,)),g,lambda a,t:a,lambda a,t:("PASS","PASS"),Tokenizer(),"baseline")
+        rows=[{"id":str(i),"split":"train","before":"a","instruction":"b","after":"c"} for i in range(2)]
+        shots=p.bind_shots(rows,["0","1"],hashlib.sha256(p.canonical(rows).encode()).hexdigest())
+        with self.assertRaises(AttributeError): shots._shots=()
+        result=p.evaluate(task,shots,g,lambda a,t:a,lambda a,t:("PASS","PASS"),Tokenizer(),"baseline")
         self.assertEqual(result["status"],"runtime_failure")
 if __name__ == "__main__": unittest.main()
