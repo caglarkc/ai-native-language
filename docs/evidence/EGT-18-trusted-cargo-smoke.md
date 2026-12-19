@@ -1,6 +1,6 @@
 # EGT-18 — güvenilir guest Cargo denemeleri
 
-İş #73. Bu denemeler model çıktısı içermez; dar, tek kaynaklı sentetik setup/self-smoke kanıtıdır. EGT-18 bağımsız inceleme için `in_review`; EGT-02 bağımsız yalıtım kabulü değildir.
+İş #73. Bu denemeler model çıktısı içermez; dar, tek kaynaklı sentetik setup/self-smoke kanıtıdır. Bağımsız Terra/high ajan incelemesi `9657e25a16aa37cd6e97aa38b21396d3e0079687` üzerinde bu kapsamı kabul etti; aynı hesaptan ajan incelemesi insan onayı değildir. EGT-02 bağımsız yalıtım kabulü ayrıdır.
 
 Alpine 3.25.1 ARM64 ISO ve minirootfs yayın imzaları, yayın sayfasındaki `0482D84022F52DF1C4E7CD43293ACD0907D9495A` anahtar parmak iziyle doğrulandı. Minirootfs SHA-256 `ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964`. Rust 1.100.1 aarch64-unknown-linux-musl bileşenleri resmi 2026-11-27 manifestine göre hash doğrulandı: rustc `eeda24a5c2077d3e9377ee223ac93810d1fe27e5b8e6b6e3475a4158dfa709d4`, cargo `cbafeb3969e4a2de9ed81bcbca267f5a4a52b104410cf4fff074abcc2e471a44`, std `af15016b12ee0e63c54c6142c4dd141a6cdbd98cba2ccecbc1e1ab22eadc7353`. İmzalı ISO'dan çıkarılan ham kernel hash'i önceki probe kaydındadır.
 

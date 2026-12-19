@@ -345,7 +345,7 @@
       "deps": [
         "EGT-01"
       ],
-      "status": "in_review",
+      "status": "done",
       "evidence": [
         "docs/evidence/EGT-18-vz-probe.md",
         "docs/evidence/EGT-18-trusted-cargo-smoke.md"
