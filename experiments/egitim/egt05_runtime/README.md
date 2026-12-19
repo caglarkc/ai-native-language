@@ -93,3 +93,10 @@ idle after child exit, service disconnects or uninterruptible host failures
 remain the manager's responsibility; no purchase or runtime shutdown occurs.
 Synthetic checkpoints save every two updates, retaining at most two internal
 Trainer checkpoints; the separately published checkpoint is preserved.
+
+Each fresh phase approval includes a canonical profile: GPU name and total
+VRAM, compute capability, driver, torch and CUDA versions, Python version,
+operator-attested published Colab runtime label, OS-release file hash and EGT-03
+lock hash. The worker independently observes every field except the label. Split
+resume and all three parity results require identical profiles; a changed profile
+requires a new approved short preflight. No GPU serial or account data is recorded.

@@ -131,9 +131,33 @@ def check_lease(lease_path, lease_sha256, run_id, manifest_sha256, runtime_root,
         raise ValueError("insufficient project disk budget")
     return {"used_bytes":used,"free_bytes":free,"remaining_ns":remaining,"elapsed_ns":elapsed}
 
+PROFILE_KEYS = {"gpu_name", "gpu_total_bytes", "compute_capability", "driver_version",
+                "torch_version", "cuda_version", "python_version", "runtime_label",
+                "os_release_sha256", "lock_sha256"}
+
+def validate_profile(profile):
+    if not isinstance(profile, dict) or set(profile) != PROFILE_KEYS:
+        raise ValueError("hardware profile schema")
+    if type(profile["gpu_total_bytes"]) is not int or profile["gpu_total_bytes"] <= 0:
+        raise ValueError("GPU memory")
+    cap = profile["compute_capability"]
+    if not isinstance(cap, list) or len(cap) != 2 or any(type(x) is not int or x < 0 for x in cap):
+        raise ValueError("compute capability")
+    for key in PROFILE_KEYS - {"gpu_total_bytes", "compute_capability", "os_release_sha256", "lock_sha256"}:
+        if not isinstance(profile[key], str) or not profile[key]:
+            raise ValueError("missing profile value: " + key)
+    for key in ("os_release_sha256", "lock_sha256"):
+        digest = profile[key]
+        if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            raise ValueError("invalid profile digest")
+
+def profile_digest(profile):
+    validate_profile(profile)
+    return hashlib.sha256(json.dumps(profile, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
 def check_authorization(path, digest, run_id, phase, now_ns=None):
     value = _read_json(path, digest)
-    keys = {"schema","run_id","phase","issued_ns","expires_ns","gpu_name","gpu_total_bytes"}
+    keys = {"schema","run_id","phase","issued_ns","expires_ns","profile"}
     if not isinstance(value, dict) or set(value) != keys or value["schema"] != 1:
         raise ValueError("phase authorization schema")
     if value["run_id"] != run_id or value["phase"] != phase:
@@ -143,6 +167,5 @@ def check_authorization(path, digest, run_id, phase, now_ns=None):
     now = time.time_ns() if now_ns is None else now_ns
     if value["issued_ns"] > now or value["expires_ns"] < now or value["expires_ns"] - value["issued_ns"] > 300*10**9:
         raise ValueError("phase authorization stale")
-    if not isinstance(value["gpu_name"], str) or not value["gpu_name"] or type(value["gpu_total_bytes"]) is not int or value["gpu_total_bytes"] <= 0:
-        raise ValueError("phase hardware profile")
+    validate_profile(value["profile"])
     return value

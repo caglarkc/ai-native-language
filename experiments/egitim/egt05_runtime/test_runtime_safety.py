@@ -52,8 +52,12 @@ class TestRuntimeSafety(unittest.TestCase):
                     now_wall_ns=20*10**9,now_boot_ns=60*10**9)
 
     def test_fresh_authorization(self):
+        profile={"gpu_name":"A100","gpu_total_bytes":123,"compute_capability":[8,0],
+                 "driver_version":"1","torch_version":"2","cuda_version":"12.8",
+                 "python_version":"3.12.13","runtime_label":"2026.07",
+                 "os_release_sha256":"a"*64,"lock_sha256":"b"*64}
         doc={"schema":1,"run_id":"run","phase":"continuous","issued_ns":10,
-             "expires_ns":20,"gpu_name":"A100","gpu_total_bytes":123}
+             "expires_ns":20,"profile":profile}
         self.path.write_text(json.dumps(doc))
         digest=hashlib.sha256(self.path.read_bytes()).hexdigest()
         safety.check_authorization(self.path,digest,"run","continuous",now_ns=15)

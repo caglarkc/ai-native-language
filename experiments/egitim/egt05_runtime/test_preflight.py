@@ -4,6 +4,7 @@ import sys
 import preflight
 import synthetic_snapshot
 import synthetic_builder
+import runtime_safety
 
 def probe(count):
     return {"schema":1, "kind":"synthetic_gradient_probe",
@@ -22,7 +23,12 @@ class TestPreflight(unittest.TestCase):
 
     def test_compare_rejects_mismatch(self):
         ids = synthetic_snapshot.stream_order(4)
-        shared = {"run_id":"one","manifest_sha256":"a"*64,"lease_sha256":"c"*64,"bundle_sha256":"d"*64}
+        profile = {"gpu_name":"A100","gpu_total_bytes":123,"compute_capability":[8,0],
+                   "driver_version":"1","torch_version":"2","cuda_version":"12.8",
+                   "python_version":"3.12.13","runtime_label":"2026.07",
+                   "os_release_sha256":"a"*64,"lock_sha256":"b"*64}
+        shared = {"run_id":"one","manifest_sha256":"a"*64,"lease_sha256":"c"*64,"bundle_sha256":"d"*64,
+                  "profile":profile,"profile_sha256":runtime_safety.profile_digest(profile)}
         keys = ("adapter_sha256","optimizer_sha256","scheduler_sha256",
                 "cpu_rng_sha256","cuda_rng_sha256","logits_sha256")
         continuous = {**shared,"phase":"continuous","global_step":4,"pid":10,"sample_ids":ids,
@@ -34,6 +40,10 @@ class TestPreflight(unittest.TestCase):
         self.assertEqual(preflight.compare(continuous, first, resumed)["result"], "parity_pass")
         altered = copy.deepcopy(resumed)
         altered["optimizer_sha256"] = "c"*64
+        with self.assertRaises(ValueError): preflight.compare(continuous, first, altered)
+        altered = copy.deepcopy(resumed)
+        altered["profile"]["driver_version"] = "different"
+        altered["profile_sha256"] = runtime_safety.profile_digest(altered["profile"])
         with self.assertRaises(ValueError): preflight.compare(continuous, first, altered)
         altered = copy.deepcopy(resumed)
         altered["pid"] = first["pid"]

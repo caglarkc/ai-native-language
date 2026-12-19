@@ -12,6 +12,7 @@ import uuid
 import sys
 import signal
 import subprocess
+import platform
 from pathlib import Path
 
 def _module(filename, name):
@@ -97,10 +98,25 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
     import torch
     if not torch.cuda.is_available():
         raise ValueError("GPU unavailable")
-    gpu_name = torch.cuda.get_device_name(0)
-    gpu_total = torch.cuda.get_device_properties(0).total_memory
-    if gpu_name != authorization["gpu_name"] or gpu_total != authorization["gpu_total_bytes"]:
-        raise ValueError("GPU profile differs from approved observation")
+    if torch.cuda.device_count() != 1:
+        raise ValueError("exactly one visible GPU required")
+    smi = subprocess.run(["nvidia-smi", "--query-gpu=driver_version",
+                          "--format=csv,noheader,nounits"], check=True,
+                         capture_output=True, text=True, timeout=10)
+    drivers = [line.strip() for line in smi.stdout.splitlines() if line.strip()]
+    if len(drivers) != 1:
+        raise ValueError("exactly one observed GPU driver required")
+    observed = {"gpu_name":torch.cuda.get_device_name(0),
+                "gpu_total_bytes":torch.cuda.get_device_properties(0).total_memory,
+                "compute_capability":list(torch.cuda.get_device_capability(0)),
+                "driver_version":drivers[0], "torch_version":torch.__version__,
+                "cuda_version":torch.version.cuda, "python_version":platform.python_version(),
+                "runtime_label":authorization["profile"]["runtime_label"],
+                "os_release_sha256":hashlib.sha256(Path("/etc/os-release").read_bytes()).hexdigest(),
+                "lock_sha256":guard.sha_file(Path(lock_path))}
+    safety.validate_profile(observed)
+    if observed != authorization["profile"]:
+        raise ValueError("worker profile differs from approved observation")
     previous = None
     if phase == "resume":
         if checkpoint is None or prior_result is None or prior_sha256 is None:
@@ -110,6 +126,8 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
         previous = json.loads(Path(prior_result).read_text(encoding="utf-8"))
         if previous.get("phase") != "split_first" or previous.get("manifest_sha256") != manifest_sha256:
             raise ValueError("wrong prior transcript")
+        if previous.get("profile") != observed or previous.get("profile_sha256") != safety.profile_digest(observed):
+            raise ValueError("split/resume profile differs; fresh preflight required")
         info = snapshot.verify_resume(checkpoint, identity, 4)
         if info["global_step"] != 2 or previous.get("checkpoint_manifest_sha256") != guard.sha_file(Path(checkpoint) / "manifest.json"):
             raise ValueError("resume checkpoint mismatch")
@@ -148,7 +166,7 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
               "elapsed_seconds":seconds, "nonpadding_tokens":len(seen)*2048,
               "tokens_per_second":len(seen)*2048/seconds,
               "peak_cuda_bytes":torch.cuda.max_memory_allocated(),
-              "gpu_name":gpu_name, "gpu_total_bytes":gpu_total,
+              "profile":observed, "profile_sha256":safety.profile_digest(observed),
               "lease_sha256":lease_sha256, "bundle_sha256":bundle_sha256,
               "authorization_sha256":authorization_sha256, "resources":resource_check()}
     if phase == "split_first":
@@ -230,9 +248,13 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
 def compare(continuous, first, resumed):
     if [continuous.get("phase"), first.get("phase"), resumed.get("phase")] != ["continuous", "split_first", "resume"]:
         raise ValueError("phase mismatch")
-    for key in ("manifest_sha256", "lease_sha256", "bundle_sha256"):
+    for key in ("manifest_sha256", "lease_sha256", "bundle_sha256", "profile_sha256"):
         if len({r.get(key) for r in (continuous, first, resumed)}) != 1 or not continuous.get(key):
             raise ValueError("run provenance mismatch: " + key)
+    safety = _module("runtime_safety.py", "egt05_compare_safety")
+    for result in (continuous, first, resumed):
+        if result.get("profile_sha256") != safety.profile_digest(result.get("profile")):
+            raise ValueError("profile digest mismatch")
     if [r.get("global_step") for r in (continuous, first, resumed)] != [4, 2, 4]:
         raise ValueError("step count mismatch")
     if len({r.get("run_id") for r in (continuous, first, resumed)}) != 1:
