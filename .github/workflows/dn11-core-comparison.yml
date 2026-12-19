@@ -19,7 +19,7 @@ jobs:
           path: code
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: fe9acee5573f6c94979e1176a4aaf23bf8fd2330
+          ref: 2da976c840ac74ebd1bea79d40c2b145a4490760
           sparse-checkout: docs/spec/vectors
           persist-credentials: false
           path: comparison-vectors
@@ -35,8 +35,8 @@ jobs:
           cp code/scripts/dn11_compare.rs subject/prust/prust-format/examples/dn11_compare.rs
       - name: Verify vector checkout
         run: |
-          test "$(git -C comparison-vectors rev-parse HEAD)" = fe9acee5573f6c94979e1176a4aaf23bf8fd2330
-          for name in empty-project empty-rs-l2 raw-dir-symlink mixed-core-l1 linked-noncore; do test -f "$GITHUB_WORKSPACE/comparison-vectors/docs/spec/vectors/$name.hex"; done
+          test "$(git -C comparison-vectors rev-parse HEAD)" = 2da976c840ac74ebd1bea79d40c2b145a4490760
+          for name in empty-project empty-rs-l2 raw-dir-symlink mixed-core-l1 linked-noncore prep-multiproject prep-manifest-family prep-nested-manifest; do test -f "$GITHUB_WORKSPACE/comparison-vectors/docs/spec/vectors/$name.hex"; done
       - name: Compare four frozen core vectors
         working-directory: subject/prust
         env:
