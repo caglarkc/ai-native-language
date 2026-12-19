@@ -1,0 +1,33 @@
+# Manifest family full packet
+
+Original synthetic inputs independently selected from approved v0.2, not Rust/oracle output. All six regular files are empty L0 references to empty blob ID 0; `.cargo` is an empty-mode directory. Both config forms and both toolchain forms are represented as distinct captured files; this is a filesystem representation fixture, not a claim about effective Cargo config precedence. SHA-256 and ULEB/offset arithmetic use Python stdlib.
+
+Tree preimage `50 52 55 53 54 2d 54 52 45 45 2d 30 32 00 07 06 2e 63 61 72 67 6f 01 00 0d 2e 63 61 72 67 6f 2f 63 6f 6e 66 69 67 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 12 2e 63 61 72 67 6f 2f 63 6f 6e 66 69 67 2e 74 6f 6d 6c 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 0a 43 61 72 67 6f 2e 6c 6f 63 6b 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 0a 43 61 72 67 6f 2e 74 6f 6d 6c 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 0e 72 75 73 74 2d 74 6f 6f 6c 63 68 61 69 6e 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 13 72 75 73 74 2d 74 6f 6f 6c 63 68 61 69 6e 2e 74 6f 6d 6c 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55`, digest `6bca25763199516c2ba25e48059d84abc6a4446e16758d87464b374298c3bd1a`. Packet length 914, SHA-256 `eb49bee6a784fdfa1465f72a4acdc9e315fbf95a54032fe986616f0b02811ed8`. Header [0,78); directory [78,523).
+
+| File ID | raw path | type | MANIFEST kind |
+|---:|---|---|---:|
+| 0 | `.cargo` | directory | — |
+| 1 | `.cargo/config` | L0 file | 2 |
+| 2 | `.cargo/config.toml` | L0 file | 2 |
+| 3 | `Cargo.lock` | L0 file | 1 |
+| 4 | `Cargo.toml` | L0 file | 0 |
+| 5 | `rust-toolchain` | L0 file | 3 |
+| 6 | `rust-toolchain.toml` | L0 file | 3 |
+
+Section 9 payload: `06 03 01 02 00 03 02 02 00 03 03 01 00 03 04 00 00 03 05 03 00 03 06 03 00`; count `06`, then each four-byte record `03 F kind 00` (length=3, zero indexed entries). Negative cases: remove F1 record and update count/directory offsets and SHA; or change F1 kind 2→1 with section SHA repaired. Both require `manifest missing or kind mismatch`.
+
+Directory entry bytes and payload offsets:
+- Section 2: dir `02 01 8b 04 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [523,524) `00`, SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- Section 3: dir `03 01 8c 04 23 d5 3e e9 d8 68 f1 72 74 29 c0 87 fe 62 ea fb 5a c9 38 2f e5 6b 2d 71 bd 91 26 30 d4 2f e0 63 fb`; payload [524,559) `01 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 00 00`, SHA-256 `d53ee9d868f1727429c087fe62eafb5ac9382fe56b2d71bd912630d42fe063fb`.
+- Section 4: dir `04 01 af 04 c2 02 6a e1 ee 2b ba bb d2 b8 13 b4 3f 95 3f 0a be 83 8e f9 c5 7a f0 98 1b 34 38 51 03 d4 19 00 3a f8`; payload [559,881) `07 06 2e 63 61 72 67 6f 01 00 0d 2e 63 61 72 67 6f 2f 63 6f 6e 66 69 67 00 00 00 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 12 2e 63 61 72 67 6f 2f 63 6f 6e 66 69 67 2e 74 6f 6d 6c 00 00 00 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 0a 43 61 72 67 6f 2e 6c 6f 63 6b 00 00 00 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 0a 43 61 72 67 6f 2e 74 6f 6d 6c 00 00 00 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 0e 72 75 73 74 2d 74 6f 6f 6c 63 68 61 69 6e 00 00 00 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55 13 72 75 73 74 2d 74 6f 6f 6c 63 68 61 69 6e 2e 74 6f 6d 6c 00 00 00 00 00 e3 b0 c4 42 98 fc 1c 14 9a fb f4 c8 99 6f b9 24 27 ae 41 e4 64 9b 93 4c a4 95 99 1b 78 52 b8 55`, SHA-256 `6ae1ee2bbabbd2b813b43f953f0abe838ef9c57af0981b34385103d419003af8`.
+- Section 5: dir `05 01 f1 06 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [881,882) `00`, SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- Section 6: dir `06 01 f2 06 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [882,883) `00`, SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- Section 7: dir `07 01 f3 06 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [883,884) `00`, SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- Section 8: dir `08 01 f4 06 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [884,885) `00`, SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- Section 9: dir `09 01 f5 06 19 bd 30 4d fb 40 71 b2 95 54 28 f0 33 3e bd 6f f4 d3 13 22 c0 82 b8 4b d7 1f 55 14 0b b9 35 6c 65`; payload [885,910) `06 03 01 02 00 03 02 02 00 03 03 01 00 03 04 00 00 03 05 03 00 03 06 03 00`, SHA-256 `bd304dfb4071b2955428f0333ebd6ff4d31322c082b84bd71f55140bb9356c65`.
+- Section 10: dir `0a 01 8e 07 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [910,911) `00`, SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- Section 11: dir `0b 01 8f 07 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [911,912) `00`, SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- Section 12: dir `0c 01 90 07 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [912,913) `00`, SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- Section 14: dir `0e 01 91 07 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [913,914) `00`, SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+
+Packet Git text SHA-256 `1b686cb7aacef42b4cae44b6fac1558bbd6ca24af87ea12d389b87721c361e44`; test source SHA-256 `dd8c41ddbc51223b800cb18a6d675669530a2da943316eec53abeb5d679f7d75`. Synthetic contribution; repository license applies, no separate license grant. Coverage is limited to these manifest families, not all §7.5 inputs or T1.
