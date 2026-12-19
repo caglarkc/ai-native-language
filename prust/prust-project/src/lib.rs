@@ -3,3 +3,5 @@
 pub mod manifest;
 
 pub mod project;
+
+pub mod metadata;
