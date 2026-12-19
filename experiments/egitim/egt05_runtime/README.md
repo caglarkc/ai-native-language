@@ -1,7 +1,6 @@
 # EGT-05/07 staged Colab guard
 
-This is a runnable CPU-only input gate, not a trainer, notebook, checkpoint
-bridge, or completed EGT-05/07. Nothing runs on import, makes a network request,
+This is a runnable CPU-only input gate, not a notebook or completed EGT-05/07. Nothing runs on import, makes a network request,
 connects a runtime, downloads weights or creates an adapter.
 
 Manager supplies a separately approved local JSON manifest and its externally
@@ -27,18 +26,16 @@ After separate resource permission, the optional --verify-existing-model DIR
 does not download files. Disk values must come from a fresh measurement.
 
 Still needed before running: trusted evidence verification, Colab resource and
-runtime ownership; real synthetic trainer loop with 2-8 updates, first/second
-gradient and parameter checks, representative context/VRAM/throughput,
-deterministic IDs/partial batch, EGT-03 complete snapshot with sampler, fresh
-process restore versus continuous parity; one-run SFT ledger and final save.
-This stage intentionally contains no train command. EGT-02/18, EGT-07 and
+runtime ownership, independent review and actual validation of the synthetic
+Trainer/gradient, VRAM, checkpoint and fresh-process parity paths. A one-run SFT
+ledger and final save remain unimplemented. No execution command is supplied. EGT-02/18, EGT-07 and
 EGT-17 remain open. Qwen and model evaluation are out of scope.
 
 The gradient_probe.make_callback() helper is real Trainer callback
 instrumentation, but has only mock tests: it is not a synthetic preflight
 runner. It checks frozen gradients, finite LoRA gradients, first B/second A
 nonzero gradients and corresponding parameter changes. Real training,
-throughput, VRAM, resume and sampler proof remain unimplemented.
+throughput, VRAM, resume and sampler proof remain unverified.
 
 checkpoint_bridge stages actual Trainer-format files plus an explicit dataset
 hash/order/cursor sampler.json into the EGT-03 verified publisher; it never
@@ -50,7 +47,7 @@ synthetic_builder.build is an explicit manager-callable Trainer constructor for
 2-8 synthetic updates on an already authorized local BF16 profile. It checks
 manifest fingerprints and the complete local model/profile first and creates
 an ordered 2048-token synthetic dataset with a final partial accumulation group.
-It does not call train(). Do not invoke this constructor until the user gates and
+The constructor itself does not call train(). Do not invoke this constructor until the user gates and
 independent review are complete. Trainer callback, restart, telemetry, and
 checkpoint parity are untested on an actual model; no launch command is provided.
 
@@ -59,3 +56,13 @@ global_step, derives the partial-batch cursor and uses the EGT-03 publisher.
 It validates files before returning a resume path but never deserializes pickle
 or invokes Trainer resume. Real fresh-process parity and callback state across
 interruption are not implemented or proven.
+
+preflight.run_phase contains explicit manager-invoked continuous, split-first,
+and fresh-process resume training calls for a fixed four-update synthetic
+configuration. It claims each phase once, stores probe evidence and verifies a
+published checkpoint before resume. compare checks sample order and exact adapter,
+optimizer, scheduler, RNG and fixed-logit digests. These paths have NOT been run
+on a real model, Trainer or GPU; mock tests cannot prove parity, fit or runtime.
+No command is supplied until independent review and EGT-02/06/18/F00 approval.
+Phase claims must use one persistent trusted root per run; they do not establish
+a global account-level lock. Interrupted claims require manager investigation.

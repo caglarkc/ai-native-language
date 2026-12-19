@@ -4,13 +4,35 @@ Attach the returned callback to an authorized synthetic Trainer. Evidence is
 incomplete until real EGT-07 execution, checkpoint and fresh-process parity.
 """
 
-def make_callback():
+def validate_transcript(value, count):
+    if not isinstance(value, dict) or set(value) != {"schema", "kind", "updates"} or value["schema"] != 1 or value["kind"] != "synthetic_gradient_probe":
+        raise ValueError("invalid probe transcript")
+    updates = value["updates"]
+    if not isinstance(updates, list) or len(updates) != count or not 2 <= count <= 8:
+        raise ValueError("invalid probe update count")
+    for index, update in enumerate(updates, 1):
+        if not isinstance(update, dict) or set(update) != {"update", "nonzero_gradient_elements", "changed_tensors"} or update["update"] != index:
+            raise ValueError("invalid probe update")
+        for key in ("nonzero_gradient_elements", "changed_tensors"):
+            counts = update[key]
+            if not isinstance(counts, dict) or set(counts) != {"A", "B"} or any(type(x) is not int or x < 0 for x in counts.values()):
+                raise ValueError("invalid probe counts")
+    if not updates[0]["nonzero_gradient_elements"]["B"] or not updates[0]["changed_tensors"]["B"]:
+        raise ValueError("first B evidence absent")
+    if not updates[1]["nonzero_gradient_elements"]["A"] or not updates[1]["changed_tensors"]["A"]:
+        raise ValueError("second A evidence absent")
+
+def make_callback(previous=None):
     import torch
     from transformers import TrainerCallback
 
     class GradientProbe(TrainerCallback):
         def __init__(self):
-            self.steps = []
+            if previous is None:
+                self.steps = []
+            else:
+                validate_transcript(previous, 2)
+                self.steps = list(previous["updates"])
             self.pending = None
 
         def on_pre_optimizer_step(self, args, state, control, model=None, **kwargs):

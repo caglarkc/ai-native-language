@@ -16,11 +16,14 @@ def stream_order(updates):
         raise ValueError("synthetic updates")
     return [f"egtsyn-{i:02}" for i in range(4 * updates - 1)]
 
-def dataset_hash(updates):
+def dataset_spec_bytes(updates):
     spec = {"schema":1, "order":stream_order(updates), "input_ids":[1] + [1082]*1663 + [1616]*383 + [2],
             "labels":[-100]*1664 + [1616]*383 + [2], "attention_mask":[1]*2048}
     body = json.dumps(spec, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(body).hexdigest()
+    return body
+
+def dataset_hash(updates):
+    return hashlib.sha256(dataset_spec_bytes(updates)).hexdigest()
 
 def sampler(updates, step):
     order = stream_order(updates)
