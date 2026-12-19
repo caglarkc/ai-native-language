@@ -7,6 +7,7 @@ on:
       - 'prust/Cargo.toml'
       - 'prust/Cargo.lock'
       - 'scripts/dn20_fixture_check.py'
+      - 'scripts/dn20_fixture_allowlist.txt'
       - '.github/workflows/dn20-fixtures.yml'
 permissions:
   contents: read
@@ -18,22 +19,17 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Prepare fixture paths
+        id: fixture-paths
+        run: |
+          echo 'paths<<EOF' >> "$GITHUB_OUTPUT"
+          sed 's|^|tests/prust-fixtures/|' scripts/dn20_fixture_allowlist.txt >> "$GITHUB_OUTPUT"
+          echo EOF >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: 296636e47c6a557f1afaf2a926b5db9ceae46f6b
           path: independent-fixtures
-          sparse-checkout: |
-            tests/prust-fixtures/bytes/bom
-            tests/prust-fixtures/bytes/bom-crlf
-            tests/prust-fixtures/bytes/crlf
-            tests/prust-fixtures/bytes/no-final-newline
-            tests/prust-fixtures/comments/line-basic
-            tests/prust-fixtures/comments/block-basic
-            tests/prust-fixtures/editions/2015-async-name
-            tests/prust-fixtures/editions/2018-async-function
-            tests/prust-fixtures/editions/2021-gen-identifier
-            tests/prust-fixtures/editions/2024-raw-gen
-            tests/prust-fixtures/items/named-struct
+          sparse-checkout: ${{ steps.fixture-paths.outputs.paths }}
           persist-credentials: false
       - name: Verify subject and fixture revisions
         env:
