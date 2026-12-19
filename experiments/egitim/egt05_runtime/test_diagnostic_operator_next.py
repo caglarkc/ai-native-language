@@ -162,4 +162,5 @@ class TestRealBackendRoute(unittest.TestCase):
         for mismatch, count in ((None,4),("missing",1),("baseline",2),("split",3)):
             with self.subTest(mismatch=mismatch):
                 self.assertEqual(len(self.exercise(mismatch)),count)
-\nif __name__=="__main__": unittest.main()\n
+
+if __name__=="__main__": unittest.main()
