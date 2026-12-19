@@ -404,7 +404,10 @@ mod tests {
             panic!("fixture")
         };
         let end = original.len() - 1;
-        let hash = digest(&original[start..end]);
+        let Some(target) = original.get(start..end) else {
+            panic!("fixture")
+        };
+        let hash = digest(target);
         let mut b = binding("body", &hash);
         b.kind = TargetKind::FunctionBody;
         b.op = Op::ReplaceFnBody;
@@ -423,5 +426,99 @@ mod tests {
                 .apply(&action, RustEdition::E2024, &Rustfmt, &Checks(true))
                 .is_ok()
         );
+    }
+    struct StepChecks {
+        fail: usize,
+        calls: std::cell::Cell<usize>,
+    }
+    impl CandidateChecks for StepChecks {
+        fn baseline(&self, _: &str) -> Result<(), Reject> {
+            self.calls.set(self.calls.get() + 1);
+            if self.fail == 1 {
+                Err(Reject::BaselineFailed)
+            } else {
+                Ok(())
+            }
+        }
+        fn check(&self, _: &str) -> Result<(), Reject> {
+            self.calls.set(self.calls.get() + 1);
+            if self.fail == 2 {
+                Err(Reject::CheckFailed)
+            } else {
+                Ok(())
+            }
+        }
+        fn test(&self, _: &str) -> Result<(), Reject> {
+            self.calls.set(self.calls.get() + 1);
+            if self.fail == 3 {
+                Err(Reject::TestFailed)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    #[test]
+    fn check_failures_never_publish_or_continue() {
+        let original = "fn f() -> i32 { 1 }";
+        let Some(start) = original.find('1') else {
+            panic!("fixture")
+        };
+        let hash = digest("1");
+        let b = binding("r", &hash);
+        let Ok(bound) = bind(&b, "r1", &hash) else {
+            panic!("bind")
+        };
+        let msg = message("2");
+        let Ok(action) = accept_model_action(&bound, "assistant", &msg) else {
+            panic!("action")
+        };
+        for (fail, expected) in [
+            (1, Reject::BaselineFailed),
+            (2, Reject::CheckFailed),
+            (3, Reject::TestFailed),
+        ] {
+            let Ok(store) = MemoryStore::new(&b, original, start, start + 1) else {
+                panic!("store")
+            };
+            let checks = StepChecks {
+                fail,
+                calls: std::cell::Cell::new(0),
+            };
+            assert_eq!(
+                store.apply(&action, RustEdition::E2024, &Identity, &checks),
+                Err(expected)
+            );
+            assert_eq!(checks.calls.get(), fail);
+            assert_eq!(store.snapshot(), Ok(("r1".into(), original.into())));
+        }
+    }
+    #[test]
+    fn real_formatter_outside_span_never_publishes() {
+        let original = "fn f( )->i32 {\n    1\n}\n";
+        let Some(start) = original.find('1') else {
+            panic!("fixture")
+        };
+        let hash = digest("1");
+        let b = binding("r", &hash);
+        let Ok(bound) = bind(&b, "r1", &hash) else {
+            panic!("bind")
+        };
+        let msg = message("2");
+        let Ok(action) = accept_model_action(&bound, "assistant", &msg) else {
+            panic!("action")
+        };
+        let Ok(store) = MemoryStore::new(&b, original, start, start + 1) else {
+            panic!("store")
+        };
+        let checks = StepChecks {
+            fail: 0,
+            calls: std::cell::Cell::new(0),
+        };
+        assert_eq!(
+            store.apply(&action, RustEdition::E2024, &Rustfmt, &checks),
+            Err(Reject::FormatOutsideSpan)
+        );
+        assert_eq!(checks.calls.get(), 0);
+        assert_eq!(store.snapshot(), Ok(("r1".into(), original.into())));
     }
 }
