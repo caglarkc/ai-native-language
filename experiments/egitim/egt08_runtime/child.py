@@ -103,7 +103,10 @@ def execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridg
         raise ValueError("model identity")
     binding=hashlib.sha256((files["production_bundle"]["sha256"]+files["shared_bundle"]["sha256"]).encode()).hexdigest()
     if identity["code"]!=binding: raise ValueError("combined source identity")
-    if Path(paths["output_root"]).exists(): raise ValueError("output root already exists")
+    output_base=Path(paths["output_root"])
+    if output_base.is_symlink() or not output_base.is_dir(): raise ValueError("unsafe output root")
+    scratch=output_base/("start" if request["phase"]=="start" else "resume")
+    if scratch.exists() or scratch.is_symlink(): raise ValueError("phase scratch already exists")
     profile=observed_profile(torch,files["lock"]["path"],auth)
     if profile!=auth["profile"] or safety.profile_digest(profile)!=identity["profile"]:
         raise ValueError("observed profile mismatch")
@@ -122,7 +125,7 @@ def execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridg
             return safety.check_lease(files["lease"]["path"],files["lease"]["sha256"],run_id,
                 files["manifest"]["sha256"],paths["runtime_root"],paths["model_root"],1,config["predicted_bytes"])
         def verify_before_worker(self, actual_run, actual_identity, gates, model_dir, output_dir):
-            if actual_run!=run_id or actual_identity!=identity or gates!=config["gates"] or str(model_dir)!=paths["model_root"] or str(output_dir)!=paths["output_root"]:
+            if actual_run!=run_id or actual_identity!=identity or gates!=config["gates"] or str(model_dir)!=paths["model_root"] or Path(output_dir)!=scratch:
                 raise ValueError("worker identity")
             self.check_live_resources()
         def _item(self,path,step):
@@ -149,7 +152,7 @@ def execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridg
     guard=LocalGuard()
     result=worker.run(guard=guard,builder=builder,bridge=bridge,callback_type=callback_type,
         sequential_sampler=torch.utils.data.SequentialSampler,tokenizer=tokenizer,train_rows=train,dev_rows=dev,
-        model_directory=paths["model_root"],output_dir=paths["output_root"],checkpoint_root=checkpoint_root,
+        model_directory=paths["model_root"],output_dir=scratch,checkpoint_root=checkpoint_root,
         identity=identity,gates=config["gates"],run_id=run_id,resume=request["resume"])
     return {"run_id":run_id,"status":result["status"],"checkpoint":result["final_checkpoint"]}
 

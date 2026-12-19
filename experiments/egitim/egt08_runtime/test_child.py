@@ -40,6 +40,47 @@ class Tests(unittest.TestCase):
                     child.prepare(request,hashlib.sha256(request.read_bytes()).hexdigest(),
                                   worker_envelope,safety,gate,shared,bundle)
 
+    def test_existing_output_root_uses_separate_resume_scratch(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve(); output=root/"output"; output.mkdir()
+            checkpoint_root=root/"checkpoints"; checkpoint_root.mkdir()
+            cp=checkpoint_root/"checkpoint-16"; cp.mkdir()
+            order=["train-"+str(i) for i in range(128)]
+            (cp/"manifest.json").write_text("{}"); (cp/"rng_state.pth").write_text("fake")
+            (cp/"sampler.json").write_text(json.dumps({"order":order}))
+            bundle_sha="a"*64; shared_sha="b"*64
+            identity={"dataset":DATA,"model":MODEL,
+                      "code":hashlib.sha256((bundle_sha+shared_sha).encode()).hexdigest(),
+                      "profile":"c"*64,"tokenizer":"d"*64,"environment":"e"*64}
+            files={"production_bundle":{"sha256":bundle_sha},"shared_bundle":{"sha256":shared_sha},
+                   "lock":{"path":str(root/"lock")},"lease":{"path":"lease","sha256":"f"*64},
+                   "manifest":{"sha256":"9"*64}}
+            paths={"runtime_root":str(root),"model_root":str(root/"model"),"output_root":str(output),
+                   "checkpoint_root":str(checkpoint_root)}
+            config={"paths":paths,"files":files,"identity":identity,"run_id":"r","gates":{},
+                    "predicted_bytes":4*1024**3}
+            request={"phase":"resume","resume":str(cp)}; profile={"sample":"value"}
+            safety=Mock(); safety.profile_digest.return_value=identity["profile"]
+            safety._read_json.return_value={"roots":{"environment":str(Path(sys.prefix).resolve())}}
+            shared=Mock(); gate=Mock(); bridge=Mock(); harness=Mock(); builder=Mock()
+            fixtures=Mock(); fixtures.records.return_value=[]; fixtures.validate.return_value=DATA
+            fake_torch=SimpleNamespace(utils=SimpleNamespace(data=SimpleNamespace(SequentialSampler=object)))
+            train=[{"metadata":{"fixture_id":value}} for value in order]
+            integration=SimpleNamespace(prepare_data=lambda *args:(train,[{"metadata":{"fixture_id":"dev"}}]))
+            worker=Mock()
+            def run(**kwargs):
+                self.assertEqual(kwargs["output_dir"],output/"resume")
+                kwargs["guard"].verify_before_worker("r",identity,{},paths["model_root"],output/"resume")
+                info=kwargs["guard"].verify_resume_checkpoint(kwargs["resume"],"r",identity,order)
+                self.assertEqual(info["order_prefix"],order[:64])
+                return {"status":"complete","final_checkpoint":str(checkpoint_root/"checkpoint-32")}
+            worker.run.side_effect=run
+            with patch.object(child,"observed_profile",return_value=profile), patch.object(child,"_load",return_value=integration):
+                self.assertEqual(child.execute(request,config,{"profile":profile},safety,shared,gate,worker,bridge,harness,builder,fixtures,fake_torch,object)["status"],"complete")
+                request["resume"]=str(root/"wrong")
+                with self.assertRaises(ValueError):
+                    child.execute(request,config,{"profile":profile},safety,shared,gate,worker,bridge,harness,builder,fixtures,fake_torch,object)
+
     def test_composed_worker_and_profile_rejection(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve()
@@ -54,7 +95,8 @@ class Tests(unittest.TestCase):
                    "checkpoint_root":str(root/"checkpoints")}
             config={"paths":paths,"files":files,"identity":identity,"run_id":"r","gates":{},
                     "predicted_bytes":4*1024**3}
-            request={"resume":None}; profile={"sample":"value"}; auth={"profile":profile}
+            (root/"output").mkdir()
+            request={"phase":"start","resume":None}; profile={"sample":"value"}; auth={"profile":profile}
             safety=Mock(); safety.profile_digest.return_value=identity["profile"]
             safety._read_json.return_value={"roots":{"environment":str(Path(sys.prefix).resolve())}}
             shared=Mock(); gate=Mock(); bridge=Mock(); harness=Mock(); builder=Mock()

@@ -4,6 +4,7 @@ No model or GPU work on import. The operator must independently authenticate
 and approve all capsules/gate evidence before invoking these APIs.
 """
 import json
+import time
 from pathlib import Path
 
 DATASET = "40f83c2f9dfb647e0cb3da2e2702bd4abfaf52108af18b36e6793e7a69abdc42"
@@ -63,6 +64,48 @@ class Runtime:
                                   identity,self.config["run_id"],item["step"])
         if item!=expected: raise ValueError("checkpoint fingerprint mismatch")
 
+    def verify_interruption(self,witness,run_id,identity,start_request_sha):
+        if self.phase!="resume" or not isinstance(witness,dict) or set(witness)!={"path","sha256"}:
+            raise ValueError("separate resume witness required")
+        path=Path(witness["path"])
+        if not path.is_absolute() or path.is_symlink() or path.resolve()!=path or path.parent!=self.root or not path.is_file() or path.stat().st_size>65536:
+            raise ValueError("unsafe witness")
+        if self.checkpoint_gate.digest_file(path)!=witness["sha256"]:
+            raise ValueError("witness fingerprint")
+        data=json.loads(path.read_text(),object_pairs_hook=self.envelope._unique)
+        fields={"schema","run_id","reason","issued_ns","expires_ns","approved",
+                "profile_sha256","lease_sha256","supervisor_sha256","checkpoint_manifest_sha256"}
+        if not isinstance(data,dict) or set(data)!=fields or data["schema"]!=1 or data["run_id"]!=run_id or data["approved"] is not True:
+            raise ValueError("witness scope")
+        if data["reason"] not in ("watchdog_timeout","runtime_preempted","transport_lost"):
+            raise ValueError("unapproved environmental classification")
+        now=time.time_ns()
+        if type(data["issued_ns"]) is not int or type(data["expires_ns"]) is not int or not data["issued_ns"]<=now<=data["expires_ns"] or not 0<data["expires_ns"]-data["issued_ns"]<=300_000_000_000:
+            raise ValueError("stale witness")
+        if data["profile_sha256"]!=identity["profile"] or data["lease_sha256"]!=self.files["lease"]["sha256"]:
+            raise ValueError("witness identity")
+        auth=self.safety.check_authorization(self.files["authorization"]["path"],self.files["authorization"]["sha256"],run_id,"resume")
+        if self.safety.profile_digest(auth["profile"])!=identity["profile"]:
+            raise ValueError("resume profile identity")
+        status_path=self.root/(run_id+".start.supervisor-result.json")
+        if self.checkpoint_gate.digest_file(status_path)!=data["supervisor_sha256"]:
+            raise ValueError("supervisor witness mismatch")
+        status=json.loads(status_path.read_text(),object_pairs_hook=self.envelope._unique)
+        status_fields={"schema","run_id","phase","outcome","reaped","returncode","lease_sha256","request_sha256"}
+        if not isinstance(status,dict) or set(status)!=status_fields or status["schema"]!=1 or status["run_id"]!=run_id or status["phase"]!="start" or status["reaped"] is not True or type(status["returncode"]) is not int or status["returncode"]==0 or status["lease_sha256"]!=data["lease_sha256"] or status["request_sha256"]!=start_request_sha:
+            raise ValueError("owned worker not proven stopped")
+        if status["outcome"] not in ("failure","watchdog_timeout") or (data["reason"]=="watchdog_timeout" and status["outcome"]!="watchdog_timeout"):
+            raise ValueError("supervisor outcome mismatch")
+        checkpoint_root=Path(self.paths["checkpoint_root"])
+        if (checkpoint_root/"checkpoint-32").exists() or (checkpoint_root/"checkpoint-32").is_symlink():
+            raise ValueError("later completed checkpoint exists")
+        checkpoint=checkpoint_root/"checkpoint-16"
+        if self.request["resume"]!=str(checkpoint): raise ValueError("resume request checkpoint")
+        item=self._checkpoint(checkpoint,identity,run_id,16)
+        if item["manifest_sha256"]!=data["checkpoint_manifest_sha256"]:
+            raise ValueError("witness checkpoint mismatch")
+        return item
+
     def execute_owned_phase(self,run_id,identity,checkpoint):
         self.verify_authorization(run_id,self.config["gates"],identity)
         if checkpoint is None:
@@ -107,3 +150,8 @@ def resume(run_root, run_id, runtime, single_run):
     if runtime.phase!="resume": raise ValueError("separate resume approval required")
     if Path(run_root)!=Path(runtime.paths["runtime_root"])/"sft-ledger": raise ValueError("ledger root")
     return single_run.SingleRun(run_root,run_id).execute(runtime)
+
+def authorize_resume(run_root, run_id, runtime, witness, single_run):
+    if runtime.phase!="resume": raise ValueError("separate resume approval required")
+    if Path(run_root)!=Path(runtime.paths["runtime_root"])/"sft-ledger": raise ValueError("ledger root")
+    return single_run.SingleRun(run_root,run_id).accept_interruption(witness,runtime)

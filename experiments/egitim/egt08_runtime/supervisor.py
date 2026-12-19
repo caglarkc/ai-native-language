@@ -71,8 +71,9 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
     env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"})
     # Pass an owned, pinned file rather than blocking on an unread child stdin.
     proc=subprocess.Popen([os.sys.executable,str(worker),str(request_file),request_sha],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT,start_new_session=True,env=env)
+                          stderr=subprocess.STDOUT,start_new_session=True,env=env,cwd=config["paths"]["repo_root"])
     selector=selectors.DefaultSelector(); data=bytearray(); deadline=time.monotonic()+phase_seconds-5
+    outcome="failure"
     try:
         selector.register(proc.stdout,selectors.EVENT_READ)
         while True:
@@ -89,7 +90,11 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
             raise ValueError("invalid worker receipt")
         # Trusted verifier checks same-run/dataset full checkpoint, status and cursor.
         verify_receipt(result,request)
+        outcome="complete"
         return result
+    except TimeoutError:
+        outcome="watchdog_timeout"
+        raise
     finally:
         selector.close()
         if proc.poll() is None:
@@ -98,3 +103,12 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
             try: proc.wait(timeout=5)
             except subprocess.TimeoutExpired as exc: raise RuntimeError("termination uncertain") from exc
         if proc.stdout: proc.stdout.close()
+        status_path=root/(run_id+"."+phase+".supervisor-result.json")
+        with status_path.open("x",encoding="utf-8") as f:
+            json.dump({"schema":1,"run_id":run_id,"phase":phase,"outcome":outcome,
+                       "reaped":proc.poll() is not None,"returncode":proc.returncode,
+                       "lease_sha256":lease_sha,"request_sha256":request_sha},f,sort_keys=True)
+            f.flush(); os.fsync(f.fileno())
+        fd=os.open(root,os.O_RDONLY)
+        try: os.fsync(fd)
+        finally: os.close(fd)

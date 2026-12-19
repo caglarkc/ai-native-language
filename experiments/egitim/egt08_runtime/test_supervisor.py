@@ -32,7 +32,7 @@ class Tests(unittest.TestCase):
     def test_receipt_verified_and_bounded(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve(); worker=root/"worker.py"
-            worker.write_text('import json,sys; json.load(open(sys.argv[1])); print(json.dumps({"run_id":"r","status":"complete","checkpoint":"cp"}))')
+            worker.write_text('import json,sys,os; assert os.getcwd()=='+repr(str(root))+'; json.load(open(sys.argv[1])); print(json.dumps({"run_id":"r","status":"complete","checkpoint":"cp"}))')
             request=create_request(root); receipt=Mock(); kw=dict(phase="start",run_id="r",root=root,model_dir=root,lease_path=root/"evidence",lease_sha=hashlib.sha256((root/"evidence").read_bytes()).hexdigest(),manifest_sha=hashlib.sha256((root/"evidence").read_bytes()).hexdigest(),authorization_path=root/"evidence",authorization_sha=hashlib.sha256((root/"evidence").read_bytes()).hexdigest(),phase_seconds=10,predicted_bytes=4*1024**3,worker_path=worker,worker_sha=hashlib.sha256(worker.read_bytes()).hexdigest(),request_path=request,request_sha=hashlib.sha256(request.read_bytes()).hexdigest(),safety=Mock(),verify_bundles=Mock(),verify_capsule=Mock(),verify_receipt=receipt)
             self.assertEqual(supervisor.launch(**kw)["status"],"complete")
             receipt.assert_called_once()

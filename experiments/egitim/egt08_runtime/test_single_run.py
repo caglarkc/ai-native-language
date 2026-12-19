@@ -4,7 +4,7 @@ from pathlib import Path
 from single_run import SingleRun, EnvironmentalInterruption, GATES, IDENTITY
 
 class Runtime:
-    def __init__(self, interruption=False): self.interruption=interruption; self.seen=[]
+    def __init__(self, interruption=False): self.interruption=interruption; self.seen=[]; self.request_sha="c"*64
     def verify_authorization(self,*args): pass
     def verify_dataset(self,identity): return (128,16)
     def verify_checkpoint(self,item,identity): self.seen.append(item)
@@ -52,6 +52,19 @@ class TestRun(unittest.TestCase):
             rt.execute_owned_phase=lambda run,ident,checkpoint:{"status":"complete","step":31,"checkpoint":cp(run,ident,31)}
             r.begin(gates,identity,rt)
             with self.assertRaises(ValueError): r.execute(rt)
+    def test_explicit_environmental_witness_only_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            r=SingleRun(Path(d),"one"); identity={k:"a"*64 for k in IDENTITY}; gates={k:"b"*64 for k in GATES}; rt=Runtime()
+            r.begin(gates,identity,rt)
+            rt.execute_owned_phase=lambda *args: (_ for _ in ()).throw(RuntimeError("unknown"))
+            with self.assertRaises(RuntimeError): r.execute(rt)
+            rt.verify_interruption=lambda witness,run,ident,start_sha: cp(run,ident,16) if witness=="approved" else (_ for _ in ()).throw(ValueError("no proof"))
+            with self.assertRaises(ValueError): r.accept_interruption("unknown",rt)
+            self.assertEqual(r.accept_interruption("approved",rt),"resumable")
+            with self.assertRaises(ValueError): r.accept_interruption("approved",rt)
+            rt.execute_owned_phase=lambda run,ident,checkpoint:{"status":"complete","step":32,"checkpoint":cp(run,ident,32)}
+            self.assertEqual(r.execute(rt),"complete")
+
     def test_cross_run_and_dataset_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             r=SingleRun(Path(d),"one"); identity={k:"a"*64 for k in IDENTITY}; rt=Runtime()

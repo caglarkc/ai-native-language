@@ -22,3 +22,11 @@ unproven. The approved bootstrap/source hashes must be checked before importing
 the manager adapter. No executable training command is supplied until independent
 review, CI and the live gates have passed. integration.start_production remains
 closed and is not the entry point for this candidate.
+
+An unknown worker failure never triggers recovery. A manager may explicitly
+supply a short-lived, independently authenticated environmental witness only
+after the owned supervisor records a reaped failed child and the last published
+step16 checkpoint passes EGT-03, run identity, RNG and sampler checks. A separate
+resume-phase capsule and profile are required; accept_interruption marks the
+single retry resumable without automatically starting it. Start and resume use
+separate fresh scratch directories under the same approved output root.

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -16,6 +17,41 @@ class Fixtures:
     def validate(self,rows): return m.DATASET
 
 class Tests(unittest.TestCase):
+    def test_witness_requires_fresh_approved_reaped_step16(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve()
+            runtime=object.__new__(m.Runtime)
+            runtime.root=root; runtime.phase="resume"; runtime.envelope=e
+            runtime.paths={"checkpoint_root":str(root)}
+            cp=root/"checkpoint-16"; cp.mkdir()
+            runtime.request={"resume":str(cp)}
+            runtime.files={"lease":{"sha256":"a"*64},
+                           "authorization":{"path":"unused","sha256":"b"*64}}
+            runtime.checkpoint_gate=Mock()
+            runtime.checkpoint_gate.digest_file.side_effect=lambda p:hashlib.sha256(Path(p).read_bytes()).hexdigest()
+            runtime.safety=Mock()
+            runtime.safety.check_authorization.return_value={"profile":{}}
+            runtime.safety.profile_digest.return_value="c"*64
+            item={"step":16,"manifest_sha256":"d"*64}
+            runtime._checkpoint=Mock(return_value=item)
+            status=root/"r.start.supervisor-result.json"
+            status.write_text(json.dumps({"schema":1,"run_id":"r","phase":"start","outcome":"watchdog_timeout",
+                "reaped":True,"returncode":-9,"lease_sha256":"a"*64,"request_sha256":"e"*64}))
+            now=time.time_ns()
+            witness=root/"witness.json"
+            doc={"schema":1,"run_id":"r","reason":"watchdog_timeout","issued_ns":now-1_000_000,
+                 "expires_ns":now+60_000_000_000,"approved":True,"profile_sha256":"c"*64,
+                 "lease_sha256":"a"*64,"supervisor_sha256":hashlib.sha256(status.read_bytes()).hexdigest(),
+                 "checkpoint_manifest_sha256":"d"*64}
+            witness.write_text(json.dumps(doc))
+            ref={"path":str(witness),"sha256":hashlib.sha256(witness.read_bytes()).hexdigest()}
+            self.assertEqual(runtime.verify_interruption(ref,"r",{"profile":"c"*64},"e"*64),item)
+            status_doc=json.loads(status.read_text()); status_doc["reaped"]=False
+            status.write_text(json.dumps(status_doc))
+            doc["supervisor_sha256"]=hashlib.sha256(status.read_bytes()).hexdigest()
+            witness.write_text(json.dumps(doc)); ref["sha256"]=hashlib.sha256(witness.read_bytes()).hexdigest()
+            with self.assertRaises(ValueError): runtime.verify_interruption(ref,"r",{"profile":"c"*64})
+
     def test_manager_through_verified_fake_supervisor_receipt(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve()

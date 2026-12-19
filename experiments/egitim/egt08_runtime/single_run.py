@@ -53,6 +53,9 @@ class SingleRun:
             raise ValueError("missing evidence fingerprints")
         if not isinstance(identity, dict) or set(identity) != IDENTITY or any(not isinstance(x, str) or not HEX.fullmatch(x) for x in identity.values()):
             raise ValueError("identity")
+        request_sha = getattr(runtime, "request_sha", None)
+        if not isinstance(request_sha, str) or not HEX.fullmatch(request_sha):
+            raise ValueError("start request fingerprint")
         runtime.verify_authorization(self.run_id, gates, identity)
         if runtime.verify_dataset(identity) != (128, 16):
             raise ValueError("dataset counts")
@@ -70,7 +73,7 @@ class SingleRun:
         try: os.fsync(fd)
         finally: os.close(fd)
         self._write({"schema":1, "run_id":self.run_id, "identity":identity, "gates":gates,
-                     "status":"ready", "retries":0, "checkpoint":None})
+                     "status":"ready", "retries":0, "checkpoint":None, "start_request_sha256":request_sha})
 
     def execute(self, runtime: VerifiedRuntime):
         if self.claim.is_symlink() or not self.claim.is_dir():
@@ -113,6 +116,24 @@ class SingleRun:
             state.update(status="complete", checkpoint=result["checkpoint"])
             self._write(state)
             return "complete"
+
+    def accept_interruption(self, witness, runtime):
+        """Manager-classified, separately approved same-run recovery; never automatic."""
+        if self.claim.is_symlink() or not self.claim.is_dir():
+            raise ValueError("run not claimed")
+        with self._lock() as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            state = json.loads((self.claim / "state.json").read_text())
+            if state.get("run_id") != self.run_id or state.get("status") not in ("failed", "running") or state.get("retries") != 0:
+                raise ValueError("interruption unavailable")
+            runtime.verify_authorization(self.run_id, state["gates"], state["identity"])
+            candidate = runtime.verify_interruption(witness, self.run_id, state["identity"], state.get("start_request_sha256"))
+            self._checkpoint(candidate, state["identity"], runtime)
+            if candidate["step"] != 16:
+                raise ValueError("only the last full step16 may resume")
+            state.update(status="resumable", retries=1, checkpoint=candidate)
+            self._write(state)
+            return "resumable"
 
     def _checkpoint(self, item, identity, runtime):
         keys = {"run_id", "step", "manifest_sha256", "dataset_sha256", "sampler_sha256", "rng_sha256", "kind"}
