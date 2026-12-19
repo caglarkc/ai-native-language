@@ -11,3 +11,5 @@ Final sürücü ve girdi yalnız emanetçiden gelir; beklenen değerler host ema
 Negatif gözlem matrisi (tamamı sentetik beklenti): yanlış rol/şema/revision/hash, bilinmeyen alan, fazla işlem, yol veya yetkisiz aralık; bozuk UTF-8, duplicate, limit aşımı ve intent değişikliği: verifier çağrısı 0, yayın 0. Check başarısızlığı, test başarısızlığı, bridge yokluğu, timeout veya mutasyon: terminal, yayın 0. Ağ, Drive, mount ve sır erişimi olmaması ve her trial için ayrı yazma alanı gerçek hedefte bağımsız canary ile sınanacak beklentilerdir; bu testler bunları simüle veya kanıtlamaz.
 
 `python3 scripts/editor/test_verifier_contract.py` yalnız manifest ve sonuç ayrıştırıcısının zararsız sentetik kontrollerini çalıştırır; EGT kodunun sabitlenen sürüme eşitliği ayrıca entegrasyon incelemesinde doğrulanmalıdır. Herhangi bir mock sonucu ürün veya gerçek yalıtım testi olarak sayılmaz.
+
+Test-only çağrı sayacı, hatalı ön kapı için verifier/yayın `0/0`; check_failed, test_failed, unavailable, timeout ve mutated olaylarında `1/0` ve terminal sonuç bekler. Bu bir sentetik olay kaydedicisidir; gerçek süreç veya erişim kontrolü çalıştırmaz.

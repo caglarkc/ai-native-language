@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "egt18"))
 from manifest import apply_manifest  # noqa: E402
+from result import parse_result  # noqa: E402
 from blackbox import compare_output, parse_check, make_overlay  # noqa: E402
 
 BASE = b"pub fn add(a: u32, b: u32) -> u32 { a + b }\n"
@@ -109,6 +110,38 @@ class Contract(unittest.TestCase):
         self.assertNotIn(b"host_expected_canary", final)
         with self.assertRaises(ValueError):
             make_overlay(raw, TOKEN, "addition-v1", "1", BASE, "check", (("case", 1, 2),))
+
+    def test_terminal_mock_call_counts(self):
+        # Test-only recorder; it does not execute an isolation boundary.
+        def run(raw, event):
+            calls = {"verifier": 0, "publish": 0}
+            try:
+                bridge(raw)
+            except (ValueError, UnicodeError):
+                return "invalid", calls
+            calls["verifier"] += 1
+            if event in ("check_failed", "test_failed", "unavailable", "timeout", "mutated"):
+                return event, calls
+            raise AssertionError("unlisted mock event")
+        code, calls = run(b"bad", "check_failed")
+        self.assertEqual((code, calls), ("invalid", {"verifier": 0, "publish": 0}))
+        for event in ("check_failed", "test_failed", "unavailable", "timeout", "mutated"):
+            with self.subTest(event=event):
+                self.assertEqual(run(host_build("b + a"), event),
+                                 (event, {"verifier": 1, "publish": 0}))
+
+    def test_pure_parser_boundaries(self):
+        base = "é".encode()
+        doc = {"schema_version": 1, "fixture_id": "x", "revision": "1",
+               "base_sha256": hashlib.sha256(base).hexdigest(),
+               "operations": [{"path": "src/lib.rs", "start": 1, "end": 2, "replacement": "x"}]}
+        with self.assertRaises(UnicodeError):
+            apply_manifest(json.dumps(doc).encode(), base, "x", "1")
+        result = f"EGT18_RESULT:{TOKEN}:PASS:NOT_RUN\n".encode()
+        prefix = b"x" * (128 * 1024 - len(result) - 1) + b"\n"
+        self.assertEqual(parse_result(prefix + result, TOKEN), ("PASS", "NOT_RUN"))
+        with self.assertRaises(ValueError):
+            parse_result(b"x" + prefix + result, TOKEN)
 
     def test_pinned_dependencies(self):
         hashes = {"manifest.py": "e36c50a100f133c4733cf4d58a3aa0f18de9634e",

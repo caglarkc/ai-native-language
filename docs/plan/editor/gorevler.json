@@ -126,14 +126,19 @@
         "EDT-00",
         "EDT-01"
       ],
-      "status": "planned",
+      "status": "done",
       "outputs": [
         "Dış eğitim verifier sözleşmesine uygun offline bridge ve yalıtım testleri bağımsız tanımlandı"
       ],
       "acceptance": [
         "Dış eğitim verifier sözleşmesine uygun offline bridge ve yalıtım testleri bağımsız tanımlandı"
       ],
-      "evidence": []
+      "evidence": [
+        "docs/plan/editor/verifier-fixtures.md",
+        "https://github.com/caglarkc/ai-native-language/issues/104",
+        "https://github.com/caglarkc/ai-native-language/pull/106",
+        "https://github.com/caglarkc/ai-native-language/actions/runs/50422539966"
+      ]
     },
     {
       "id": "EDT-06",
