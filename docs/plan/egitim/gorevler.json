@@ -160,7 +160,8 @@
       ],
       "status": "blocked",
       "evidence": [
-        "docs/operations/2026-12-19-egt06-07-ikinci-tahsis.md"
+        "docs/operations/2026-12-19-egt06-07-ikinci-tahsis.md",
+        "docs/operations/2026-12-19-egt07-parite-sonucu.md"
       ],
       "outputs": [
         "Kısa profilde sonlu gradyan, gerçek update, tam restore ve parite doğrulandı"
@@ -168,7 +169,7 @@
       "acceptance": [
         "Yalnız ayrık atılacak sentetik örneklerle gradyan, gerçek update, template mask ve tam restore kanıtlandı. Bu adapter ve optimizer eğitime taşınmadı"
       ],
-      "blocker": "Sentetik bölünmüş koşuda yerel checkpoint-2 oluştu ancak checkpoint yayımlanmadı ve split receipt oluşmadı; taze restore ve parite denenmedi."
+      "blocker": "Son yetkili sentetik restore denemesinde adapter, optimizer ve sabit logit strict paritesi başarısız; kök neden kanıtlanmadı. Yeni GPU koşusu yetkisi yok."
     },
     {
       "id": "EGT-08",
