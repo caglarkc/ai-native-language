@@ -81,8 +81,15 @@ fn manifest_kind(path: &[u8]) -> Option<u64> {
     match name {
         b"Cargo.toml" => Some(0),
         b"Cargo.lock" => Some(1),
-        b"config" if path == b".cargo/config" || path.ends_with(b"/.cargo/config") => Some(2),
-        b"rust-toolchain" => Some(3),
+        b"config" | b"config.toml"
+            if path == b".cargo/config"
+                || path.ends_with(b"/.cargo/config")
+                || path == b".cargo/config.toml"
+                || path.ends_with(b"/.cargo/config.toml") =>
+        {
+            Some(2)
+        }
+        b"rust-toolchain" | b"rust-toolchain.toml" => Some(3),
         _ => None,
     }
 }
@@ -377,7 +384,7 @@ pub fn encode(container: &container::Container<'_>, limits: Limits) -> Result<Ve
 
 #[cfg(test)]
 mod tests {
-    use super::{Limits, decode, encode, noncore};
+    use super::{Limits, decode, encode, manifest_kind, noncore};
     use crate::{
         blob,
         container::{self, Container, Context, Header, Section},
@@ -417,6 +424,32 @@ mod tests {
         #[test]
         fn arbitrary_input_never_panics(input in proptest::collection::vec(proptest::num::u8::ANY, 0..4096)) {
             let _ = decode(&input, limits());
+        }
+    }
+    #[test]
+    fn manifest_aliases_match_only_expected_paths() {
+        for path in [
+            b".cargo/config".as_slice(),
+            b".cargo/config.toml",
+            b"sub/.cargo/config",
+            b"sub/.cargo/config.toml",
+        ] {
+            assert_eq!(manifest_kind(path), Some(2));
+        }
+        for path in [
+            b"rust-toolchain".as_slice(),
+            b"rust-toolchain.toml",
+            b"sub/rust-toolchain",
+            b"sub/rust-toolchain.toml",
+        ] {
+            assert_eq!(manifest_kind(path), Some(3));
+        }
+        for path in [
+            b"config.toml".as_slice(),
+            b"notcargo/config.toml",
+            b"rust-toolchain.toml.bak",
+        ] {
+            assert_eq!(manifest_kind(path), None);
         }
     }
     #[test]

@@ -23,12 +23,16 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: cargo test --locked -p prust-format
       - run: cargo install --locked cargo-mutants --version 27.1.0
-      - run: cargo mutants --list --package prust-format > mutant-inventory.txt
+      - run: |
+          git rev-parse HEAD > inventory-sha.txt
+          cargo mutants --list --package prust-format > mutant-inventory.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: dn10-mutant-inventory
-          path: prust/mutant-inventory.txt
+          path: |
+            prust/mutant-inventory.txt
+            prust/inventory-sha.txt
           if-no-files-found: warn
   fuzz-smoke:
     runs-on: ubuntu-latest
@@ -70,7 +74,11 @@ jobs:
       - name: Run complete shard
         run: |
           git rev-parse HEAD > mutation-sha.txt
+          set +e
           cargo mutants --package prust-format --no-shuffle --shard ${{ matrix.shard }}/8 --baseline=skip --in-place
+          result=$?
+          echo "$result" > mutation-exit.txt
+          case "$result" in 0|2|3) exit 0 ;; *) exit "$result" ;; esac
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -78,6 +86,7 @@ jobs:
           path: |
             prust/mutants.out/
             prust/mutation-sha.txt
+            prust/mutation-exit.txt
           if-no-files-found: warn
   mutation-summary:
     if: always()
