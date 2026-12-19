@@ -16,7 +16,9 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: tests/prust-fixtures
-      - name: Validate and materialize fixture inputs
+      - name: Check manual project tree expectations
+        run: python3 tests/prust-fixtures/verify_recipes.py
+      - name: Materialize source recipes
         shell: bash
         run: |
           set -euo pipefail
