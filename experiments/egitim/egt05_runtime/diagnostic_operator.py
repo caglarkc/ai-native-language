@@ -98,6 +98,59 @@ def matrix(backend, profile, provenance, expected_order, clock, deadline_ns, clo
         ledger.record(phase,"failed")
         raise ValueError("diagnostic stopped") from None
 
+
+# The live adapter is deliberately not wired into the CLI until independent
+# admission, protected staging and end-to-end negative tests are in place.
+def _validate_plan_shape(plan):
+    """Validate the candidate plan schema without executing a phase."""
+    keys={"schema","operator_sha256","bundle_path","bundle_sha256","primary","secondary",
+          "model_dir","lock_path","profile","allocation","phase_seconds","predicted_bytes","new_spend"}
+    if not isinstance(plan,dict) or set(plan)!=keys or type(plan["schema"]) is not int or plan["schema"]!=1 or plan["new_spend"] is not False:
+        raise ValueError("plan schema")
+    if not _hashes([plan["operator_sha256"],plan["bundle_sha256"]]):
+        raise ValueError("plan hashes")
+    if type(plan["phase_seconds"]) is not int or plan["phase_seconds"]<6:
+        raise ValueError("phase time")
+    if type(plan["predicted_bytes"]) is not int or plan["predicted_bytes"]<safety.MIN_RESERVE:
+        raise ValueError("disk reserve")
+    allocation=plan["allocation"]
+    required={"wall_start_ns","boot_start_ns","deadline_wall_ns","close_reserve_ns","historic_ns","boot_id_sha256"}
+    if not isinstance(allocation,dict) or set(allocation)!=required:
+        raise ValueError("allocation schema")
+    for key in required-{"boot_id_sha256"}:
+        if type(allocation[key]) is not int or allocation[key]<0:
+            raise ValueError("allocation time")
+    if not _hashes([allocation["boot_id_sha256"]]) or allocation["historic_ns"]<3058*10**9 or allocation["close_reserve_ns"]<=0:
+        raise ValueError("allocation evidence")
+    if allocation["deadline_wall_ns"]>allocation["wall_start_ns"]+1800*10**9:
+        raise ValueError("allocation limit")
+    safety.validate_profile(plan["profile"])
+    if plan["profile"]["gpu_name"]!="A100-SXM4-40GB" or plan["profile"]["allocation_family"]!="A100":
+        raise ValueError("profile")
+    slotkeys={"root","manifest_path","manifest_sha256","lease_path","lease_sha256","identity"}
+    for name in ("primary","secondary"):
+        slot=plan[name]
+        if not isinstance(slot,dict) or set(slot)!=slotkeys or not _hashes([slot["manifest_sha256"],slot["lease_sha256"]]):
+            raise ValueError("slot schema")
+    return True
+
+def _allocation_remaining(plan, wall_ns, boot_ns, boot_id):
+    """Return remaining nanoseconds; reject rollback, reset and close overruns."""
+    _validate_plan_shape(plan)
+    allocation=plan["allocation"]
+    if type(wall_ns) is not int or type(boot_ns) is not int or boot_id!=allocation["boot_id_sha256"]:
+        raise ValueError("clock evidence")
+    wall_elapsed=wall_ns-allocation["wall_start_ns"]
+    boot_elapsed=boot_ns-allocation["boot_start_ns"]
+    if min(wall_elapsed,boot_elapsed)<0:
+        raise ValueError("clock rollback")
+    remaining=min(1800*10**9-max(wall_elapsed,boot_elapsed),allocation["deadline_wall_ns"]-wall_ns)
+    required=plan["phase_seconds"]*10**9+allocation["close_reserve_ns"]
+    if remaining<required:
+        raise ValueError("allocation deadline")
+    return remaining
+
+
 def main():
     parser=argparse.ArgumentParser(description="Offline bundle preparation only")
     parser.add_argument("--repo",required=True)
