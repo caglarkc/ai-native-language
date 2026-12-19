@@ -1,0 +1,44 @@
+[
+  {
+    "tag": 0,
+    "name": "downgrade",
+    "positive_hex": "01 06 00 00 02 01 01 00",
+    "fields": "F=0, from=2, to=1, reason=1, optional offset absent"
+  },
+  {
+    "tag": 1,
+    "name": "special-file",
+    "positive_hex": "01 04 01 01 78 00",
+    "fields": "path length=1, path=78, FIFO kind=0"
+  },
+  {
+    "tag": 2,
+    "name": "unresolved-count",
+    "positive_hex": "01 03 02 00 01",
+    "fields": "reason=0, count=1"
+  },
+  {
+    "tag": 3,
+    "name": "tool-version",
+    "positive_hex": "01 03 03 00 00",
+    "fields": "tool S0, version S0"
+  },
+  {
+    "tag": 4,
+    "name": "ascii-collision",
+    "positive_hex": "01 03 04 00 01",
+    "fields": "first F0=A, second F1=a"
+  },
+  {
+    "tag": 5,
+    "name": "l0-rust",
+    "positive_hex": "01 03 05 02 07",
+    "fields": "F2=x.rs L0, reason L1orL0File=7, sema enabled"
+  },
+  {
+    "tag": 6,
+    "name": "unknown-kind",
+    "positive_hex": "01 05 06 00 02 00 00",
+    "fields": "F0, level=2, node=0, ordinal=0, matching unknown set"
+  }
+]

@@ -1,21 +1,54 @@
-name: DN-11 Python reference
+name: DN-11 Python positive reference
 on:
   pull_request:
     paths:
       - 'reference/py-decoder/**'
       - 'docs/spec/vectors/**'
+      - 'scripts/dn11_positive_bridge.py'
+      - 'scripts/dn11_materialize_positive.py'
+      - 'scripts/dn11_compare_positive.rs'
       - '.github/workflows/dn11-python.yml'
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  reference:
+  positive:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: independent
           persist-credentials: false
-          sparse-checkout: |
-            reference/py-decoder
-            docs/spec/vectors
-      - run: python3 -m unittest discover -s reference/py-decoder -v
+      - name: Verify independent head
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          actual=$(git -C independent rev-parse HEAD)
+          echo "Independent HEAD: $actual"
+          test "$actual" = "$EXPECTED_HEAD"
+      - name: Positive Python vectors
+        run: python3 -m unittest discover -s independent/reference/py-decoder -p test_positive_vectors.py -v
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d061bb5497b92f15b7e2306fb5b6d55f81bbdd00
+          path: subject
+          persist-credentials: false
+      - name: Verify subject SHA
+        run: |
+          actual=$(git -C subject rev-parse HEAD)
+          echo "Subject HEAD: $actual"
+          test "$actual" = d061bb5497b92f15b7e2306fb5b6d55f81bbdd00
+      - name: Bridge positive inputs
+        run: python3 independent/scripts/dn11_positive_bridge.py "$GITHUB_WORKSPACE/independent/docs/spec/vectors" "$RUNNER_TEMP/dn11-positive-inputs"
+      - name: Compare positive vectors
+        env:
+          DN11_VECTORS: ${{ github.workspace }}/independent/docs/spec/vectors
+          DN11_POSITIVE_SECTIONS: ${{ runner.temp }}/dn11-positive-inputs
+        run: |
+          mkdir -p subject/prust/prust-format/examples
+          cp independent/scripts/dn11_compare_positive.rs subject/prust/prust-format/examples/dn11_compare_positive.rs
+          cd subject/prust
+          cargo run --locked -p prust-format --example dn11_compare_positive
+      - name: Verify positive filesystem trees
+        run: python3 independent/scripts/dn11_materialize_positive.py "$GITHUB_WORKSPACE/independent"
