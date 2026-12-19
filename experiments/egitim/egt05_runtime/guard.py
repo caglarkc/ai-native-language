@@ -20,7 +20,7 @@ HISTORICAL_RESERVE = 600
 
 def sha_file(path):
     path = Path(path)
-    if path.is_symlink() or not path.is_file() or not stat.S_ISREG(path.stat(follow_symlinks=False).st_mode):
+    if not path.is_absolute() or path.is_symlink() or path.resolve() != path or not path.is_file() or not stat.S_ISREG(path.stat(follow_symlinks=False).st_mode):
         raise ValueError("evidence must be a regular non-symlink file")
     h = hashlib.sha256()
     with path.open("rb") as stream:
@@ -65,13 +65,23 @@ def validate_document(document, mode):
         raise ValueError("disk bounds")
     return True
 
+def _object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate manifest key")
+        result[key] = value
+    return result
+
 def inspect(manifest_path, expected_sha256, mode):
     if not isinstance(expected_sha256, str) or not HEX.fullmatch(expected_sha256):
         raise ValueError("approved manifest hash required")
     path = Path(manifest_path)
     if sha_file(path) != expected_sha256:
         raise ValueError("manifest fingerprint mismatch")
-    document = json.loads(path.read_text(encoding="utf-8"))
+    if path.stat().st_size > 1024 * 1024:
+        raise ValueError("manifest too large")
+    document = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_object)
     validate_document(document, mode)
     for group in ("evidence", "inputs"):
         for name, entry in document[group].items():

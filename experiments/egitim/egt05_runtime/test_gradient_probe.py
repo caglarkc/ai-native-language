@@ -49,6 +49,17 @@ class TestGradientProbe(unittest.TestCase):
             probe.on_optimizer_step(None,None,None,model=model)
             self.assertEqual(len(probe.evidence()["updates"]), 2)
 
+    def test_unused_adapter_gradient_allowed(self):
+        with patch.dict(sys.modules, {"torch":fake_torch, "transformers":fake_transformers}):
+            model = Model()
+            original = model.named_parameters
+            model.named_parameters = lambda: iter(list(original()) + [
+                ("unused.lora_B.weight", Parameter(0, None, True))])
+            probe = gradient_probe.make_callback()
+            probe.on_pre_optimizer_step(None,None,None,model=model)
+            model.b.value = 1
+            probe.on_optimizer_step(None,None,None,model=model)
+
     def test_frozen_or_missing_gradient_rejected(self):
         with patch.dict(sys.modules, {"torch":fake_torch, "transformers":fake_transformers}):
             model = Model()

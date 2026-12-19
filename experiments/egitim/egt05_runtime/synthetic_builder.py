@@ -25,7 +25,7 @@ def synthetic_rows(updates):
                      "labels":labels.copy(), "metadata":{"synthetic_id":f"egtsyn-{index:02}"}})
     return rows
 
-def build(manifest_path, manifest_sha256, model_dir, lock_path, output_dir, updates, previous_probe=None, stop_after=None):
+def build(manifest_path, manifest_sha256, model_dir, lock_path, output_dir, updates, previous_probe=None, stop_after=None, resource_check=None):
     # Explicit operator call only. Fingerprints do not authenticate evidence.
     rows = synthetic_rows(updates)
     if Path(output_dir).exists() or Path(output_dir).is_symlink():
@@ -42,10 +42,19 @@ def build(manifest_path, manifest_sha256, model_dir, lock_path, output_dir, upda
         raise ValueError("native GPU BF16 required")
     harness = module_from("../egt04_05/harness.py", "egt04_harness")
     tokenizer = harness.load_tokenizer(model_dir)
+    if resource_check is None:
+        raise ValueError('resource watchdog required')
     if stop_after not in (None, 2):
         raise ValueError('invalid interruption point')
     probe = module_from("gradient_probe.py", "egt05_gradient_probe").make_callback(previous_probe)
     seen = []
+    class ResourceGuard(TrainerCallback):
+        def on_step_begin(self, args, state, control, **kwargs):
+            resource_check()
+            return control
+        def on_pre_optimizer_step(self, args, state, control, **kwargs):
+            resource_check()
+            return control
     class StopAfterTwo(TrainerCallback):
         def on_step_end(self, args, state, control, **kwargs):
             if stop_after == 2 and state.global_step == 2:
@@ -77,14 +86,14 @@ def build(manifest_path, manifest_sha256, model_dir, lock_path, output_dir, upda
         gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant":False},
         bf16=True, fp16=False, max_length=None, packing=False,
         dataset_kwargs={"skip_prepare_dataset":True}, remove_unused_columns=False,
-        save_strategy="steps", save_steps=1, save_only_model=False,
+        save_strategy="steps", save_steps=2, save_total_limit=2, save_only_model=False,
         ignore_data_skip=False, dataloader_drop_last=False, report_to="none",
         push_to_hub=False, load_best_model_at_end=False)
     lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, target_modules=targets,
                       bias="none", task_type=TaskType.CAUSAL_LM)
     trainer = OrderedSFTTrainer(model=model, args=args, peft_config=lora,
         train_dataset=Dataset.from_list(rows), processing_class=tokenizer,
-        data_collator=record_batch, callbacks=[probe, StopAfterTwo()])
+        data_collator=record_batch, callbacks=[ResourceGuard(), probe, StopAfterTwo()])
     for name, parameter in trainer.model.named_parameters():
         if parameter.requires_grad and "lora_" not in name:
             raise ValueError("unexpected trainable parameter")

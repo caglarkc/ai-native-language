@@ -49,11 +49,12 @@ def make_callback(previous=None):
                         raise ValueError("frozen parameter has gradient")
                     continue
                 family = "A" if ".lora_A." in name else "B" if ".lora_B." in name else None
-                if family is None or grad is None:
-                    raise ValueError("unexpected trainable parameter or absent adapter gradient")
-                if not bool(torch.isfinite(grad).all().item()):
-                    raise ValueError("nonfinite adapter gradient")
-                counts[family] += int(torch.count_nonzero(grad).item())
+                if family is None:
+                    raise ValueError("unexpected trainable parameter")
+                if grad is not None:
+                    if not bool(torch.isfinite(grad).all().item()):
+                        raise ValueError("nonfinite adapter gradient")
+                    counts[family] += int(torch.count_nonzero(grad).item())
                 snapshot[name] = parameter.detach().clone()
             if not snapshot or not any(".lora_A." in n for n in snapshot) or not any(".lora_B." in n for n in snapshot):
                 raise ValueError("missing LoRA family")

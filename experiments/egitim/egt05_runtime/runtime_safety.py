@@ -1,0 +1,148 @@
+"""Conservative local checks; manager remains responsible for account and GPU lease."""
+import hashlib
+import json
+import os
+import stat
+import time
+from pathlib import Path
+
+MAX_WALL_NS = 72000 * 10**9
+HISTORIC_NS = 600 * 10**9
+DISK_CAP = 48 * 1024**3
+MIN_FREE = 56 * 1024**3
+MIN_RESERVE = 4 * 1024**3
+SOURCE_FILES = (
+    "experiments/egitim/egt05_runtime/guard.py",
+    "experiments/egitim/egt05_runtime/runtime_safety.py",
+    "experiments/egitim/egt05_runtime/worker.py",
+    "experiments/egitim/egt05_runtime/preflight.py",
+    "experiments/egitim/egt05_runtime/synthetic_builder.py",
+    "experiments/egitim/egt05_runtime/synthetic_snapshot.py",
+    "experiments/egitim/egt05_runtime/checkpoint_bridge.py",
+    "experiments/egitim/egt05_runtime/gradient_probe.py",
+    "experiments/egitim/egt03/checkpoint.py",
+    "experiments/egitim/egt03/model_files.py",
+    "experiments/egitim/egt03/runtime_profile.py",
+    "experiments/egitim/egt03/requirements.lock",
+    "experiments/egitim/egt04_05/harness.py",
+    "experiments/egitim/fixtures.py",
+)
+
+def _regular(path):
+    path = Path(path)
+    if not path.is_absolute() or path.is_symlink() or path.resolve() != path or not path.is_file() or not stat.S_ISREG(path.stat(follow_symlinks=False).st_mode):
+        raise ValueError("unsafe file")
+    return path
+
+def _sha(path):
+    h = hashlib.sha256()
+    with _regular(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024*1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+def _object(pairs):
+    out = {}
+    for k,v in pairs:
+        if k in out: raise ValueError("duplicate JSON key")
+        out[k] = v
+    return out
+
+def _read_json(path, digest):
+    if _sha(path) != digest: raise ValueError("approved fingerprint mismatch")
+    return json.loads(_regular(path).read_text(encoding="utf-8"), object_pairs_hook=_object)
+
+def _root(path):
+    p = Path(path)
+    if not p.is_absolute() or p.is_symlink() or not p.is_dir() or p.resolve() != p:
+        raise ValueError("project root must be an absolute real directory")
+    return p
+
+def verify_bundle(repo_root, bundle_path, bundle_sha256):
+    root = _root(repo_root)
+    bundle = _read_json(bundle_path, bundle_sha256)
+    if not isinstance(bundle, dict) or set(bundle) != {"schema", "files"} or bundle["schema"] != 1:
+        raise ValueError("bundle schema")
+    files = bundle["files"]
+    if not isinstance(files, dict) or set(files) != set(SOURCE_FILES):
+        raise ValueError("bundle file set")
+    for name in SOURCE_FILES:
+        p = root / name
+        if p.resolve() != p or _sha(p) != files[name]:
+            raise ValueError("bundle mismatch: " + name)
+    return True
+
+def _size_roots(roots):
+    seen, size = set(), 0
+    def visit(path):
+        nonlocal size
+        if path.is_symlink(): raise ValueError("symlink in project root")
+        st = path.stat(follow_symlinks=False)
+        key = (st.st_dev, st.st_ino)
+        if key in seen: return
+        seen.add(key)
+        if stat.S_ISREG(st.st_mode):
+            if st.st_nlink != 1: raise ValueError("hardlink in project root")
+            size += max(st.st_size, getattr(st, "st_blocks", 0)*512)
+        elif stat.S_ISDIR(st.st_mode):
+            size += max(st.st_size, getattr(st, "st_blocks", 0)*512)
+            with os.scandir(path) as entries:
+                for e in entries: visit(Path(e.path))
+        else:
+            raise ValueError("nonregular project entry")
+    for root in roots: visit(root)
+    return size
+
+def check_lease(lease_path, lease_sha256, run_id, manifest_sha256, runtime_root,
+                model_root, phase_seconds, predicted_bytes, now_wall_ns=None, now_boot_ns=None):
+    lease = _read_json(lease_path, lease_sha256)
+    keys = {"schema","run_id","manifest_sha256","wall_start_ns","boot_start_ns",
+            "historic_ns","roots","deadline_wall_ns"}
+    if not isinstance(lease, dict) or set(lease) != keys or lease["schema"] != 1:
+        raise ValueError("lease schema")
+    if lease["run_id"] != run_id or lease["manifest_sha256"] != manifest_sha256:
+        raise ValueError("lease identity")
+    nums = ("wall_start_ns","boot_start_ns","historic_ns","deadline_wall_ns")
+    if any(type(lease[k]) is not int or lease[k] < 0 for k in nums):
+        raise ValueError("lease time")
+    if lease["historic_ns"] < HISTORIC_NS or lease["historic_ns"] >= MAX_WALL_NS:
+        raise ValueError("historic reserve")
+    if lease["deadline_wall_ns"] > lease["wall_start_ns"] + MAX_WALL_NS - lease["historic_ns"]:
+        raise ValueError("lease exceeds total wall")
+    wall = time.time_ns() if now_wall_ns is None else now_wall_ns
+    boot = time.clock_gettime_ns(time.CLOCK_BOOTTIME) if now_boot_ns is None else now_boot_ns
+    if wall < lease["wall_start_ns"] or boot < lease["boot_start_ns"]:
+        raise ValueError("clock rollback or reboot")
+    elapsed = lease["historic_ns"] + max(wall - lease["wall_start_ns"], boot - lease["boot_start_ns"])
+    remaining = min(MAX_WALL_NS - elapsed, lease["deadline_wall_ns"] - wall)
+    if type(phase_seconds) is not int or phase_seconds <= 0 or phase_seconds * 10**9 > remaining:
+        raise ValueError("phase time exceeds lease")
+    if type(predicted_bytes) is not int or predicted_bytes < MIN_RESERVE:
+        raise ValueError("invalid disk reserve")
+    mapping = lease["roots"]
+    if not isinstance(mapping, dict) or set(mapping) != {"runtime", "model", "environment", "cache"}:
+        raise ValueError("project root set")
+    roots = {k:_root(v) for k,v in mapping.items()}
+    if roots["runtime"] != _root(runtime_root) or roots["model"] != _root(model_root):
+        raise ValueError("project root identity")
+    used = _size_roots(list(roots.values()))
+    free = min(os.statvfs(str(root)).f_bavail * os.statvfs(str(root)).f_frsize for root in roots.values())
+    if used + predicted_bytes > DISK_CAP or free < max(MIN_FREE, predicted_bytes):
+        raise ValueError("insufficient project disk budget")
+    return {"used_bytes":used,"free_bytes":free,"remaining_ns":remaining,"elapsed_ns":elapsed}
+
+def check_authorization(path, digest, run_id, phase, now_ns=None):
+    value = _read_json(path, digest)
+    keys = {"schema","run_id","phase","issued_ns","expires_ns","gpu_name","gpu_total_bytes"}
+    if not isinstance(value, dict) or set(value) != keys or value["schema"] != 1:
+        raise ValueError("phase authorization schema")
+    if value["run_id"] != run_id or value["phase"] != phase:
+        raise ValueError("phase authorization identity")
+    if type(value["issued_ns"]) is not int or type(value["expires_ns"]) is not int:
+        raise ValueError("phase authorization time")
+    now = time.time_ns() if now_ns is None else now_ns
+    if value["issued_ns"] > now or value["expires_ns"] < now or value["expires_ns"] - value["issued_ns"] > 300*10**9:
+        raise ValueError("phase authorization stale")
+    if not isinstance(value["gpu_name"], str) or not value["gpu_name"] or type(value["gpu_total_bytes"]) is not int or value["gpu_total_bytes"] <= 0:
+        raise ValueError("phase hardware profile")
+    return value

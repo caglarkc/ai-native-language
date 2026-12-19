@@ -1,5 +1,6 @@
 import copy
 import unittest
+import sys
 import preflight
 import synthetic_snapshot
 import synthetic_builder
@@ -10,6 +11,10 @@ def probe(count):
                         "changed_tensors":{"A":1,"B":1}} for i in range(count)]}
 
 class TestPreflight(unittest.TestCase):
+    def test_watchdog_kills_only_own_benign_child(self):
+        with self.assertRaises(TimeoutError):
+            preflight._watch([sys.executable, "-c", "import time; time.sleep(10)"], b"", 0.2, {})
+
     def test_synthetic_dataset_spec_and_order(self):
         rows = synthetic_builder.synthetic_rows(4)
         self.assertEqual([r["metadata"]["synthetic_id"] for r in rows], synthetic_snapshot.stream_order(4))
@@ -17,7 +22,7 @@ class TestPreflight(unittest.TestCase):
 
     def test_compare_rejects_mismatch(self):
         ids = synthetic_snapshot.stream_order(4)
-        shared = {"run_id":"one","manifest_sha256":"a"*64}
+        shared = {"run_id":"one","manifest_sha256":"a"*64,"lease_sha256":"c"*64,"bundle_sha256":"d"*64}
         keys = ("adapter_sha256","optimizer_sha256","scheduler_sha256",
                 "cpu_rng_sha256","cuda_rng_sha256","logits_sha256")
         continuous = {**shared,"phase":"continuous","global_step":4,"pid":10,"sample_ids":ids,

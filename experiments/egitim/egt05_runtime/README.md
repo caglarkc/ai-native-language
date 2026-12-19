@@ -66,3 +66,30 @@ on a real model, Trainer or GPU; mock tests cannot prove parity, fit or runtime.
 No command is supplied until independent review and EGT-02/06/18/F00 approval.
 Phase claims must use one persistent trusted root per run; they do not establish
 a global account-level lock. Interrupted claims require manager investigation.
+
+Runtime safety prerequisites (not a user grant): one manager-approved immutable
+lease per synthetic run records run ID, manifest SHA, wall/boot clock starts,
+historic reserve (at least 600 seconds), absolute wall expiry and exact absolute
+project-owned runtime, model, isolated environment and cache roots. Runtime
+must use that environment. Clock rollback or host reboot fails closed. Each phase
+requires a separately fingerprinted manager authorization no older than five
+minutes with the freshly observed GPU name and total bytes. Account/CU approval
+remains manual and is not inferred by this code.
+
+Parent and worker both verify the approved bundle file list and every source hash.
+All source code must be loaded from a manager-controlled immutable tree within
+the measured runtime root; a manifest check cannot protect against an adversary
+who can mutate the executing process after verification. The bootstrap code and
+bundle SHA require independent verification before import.
+
+Fresh statvfs and project-owned root accounting run before every phase and at
+training step boundaries. A minimum 4 GiB checkpoint/recovery reservation is
+required, subject to the existing 48 GiB project cap and 56 GiB free condition.
+The manager must include all owned caches, environment, weights and outputs in
+the four roots. Symlinks, hardlinks and unknown special files fail closed.
+Each phase has an exclusive claim and an external watchdog terminating only its
+own child process group before the approved deadline. GPU runtime allocation,
+idle after child exit, service disconnects or uninterruptible host failures
+remain the manager's responsibility; no purchase or runtime shutdown occurs.
+Synthetic checkpoints save every two updates, retaining at most two internal
+Trainer checkpoints; the separately published checkpoint is preserved.

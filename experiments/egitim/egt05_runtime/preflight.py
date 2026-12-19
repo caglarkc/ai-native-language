@@ -9,6 +9,9 @@ import json
 import os
 import time
 import uuid
+import sys
+import signal
+import subprocess
 from pathlib import Path
 
 def _module(filename, name):
@@ -54,8 +57,10 @@ def _exclusive(path, obj):
     try: os.fsync(fd)
     finally: os.close(fd)
 
-def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
-              identity, checkpoint=None, prior_result=None, prior_sha256=None):
+def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
+              identity, lease_path, lease_sha256, bundle_path, bundle_sha256,
+              authorization_path, authorization_sha256, phase_seconds, predicted_bytes,
+              checkpoint=None, prior_result=None, prior_sha256=None):
     if phase not in ("continuous", "split_first", "resume"):
         raise ValueError("unknown phase")
     root = Path(root)
@@ -71,6 +76,31 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
             raise ValueError("manifest identity mismatch: " + key)
     if identity.get("model") != "f14ac27ce39aa8652e83b8e3a9c59babba2831711e5b31512c1f96bfeeee09cf":
         raise ValueError("model index identity mismatch")
+    safety = _module("runtime_safety.py", "egt05_phase_safety")
+    repo_root = Path(__file__).resolve().parents[3]
+    if Path(manifest["inputs"]["code"]["path"]).resolve() != Path(bundle_path).resolve() or manifest["inputs"]["code"]["sha256"] != bundle_sha256:
+        raise ValueError("bundle not bound to manifest")
+    safety.verify_bundle(repo_root, bundle_path, bundle_sha256)
+    authorization = safety.check_authorization(authorization_path, authorization_sha256, identity["run"], phase)
+    started_ns = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    def resource_check():
+        if time.clock_gettime_ns(time.CLOCK_BOOTTIME) - started_ns >= phase_seconds * 10**9:
+            raise TimeoutError("phase deadline")
+        return safety.check_lease(lease_path, lease_sha256, identity["run"], manifest_sha256,
+                                  root, model_dir, 1, predicted_bytes)
+    resource_check()
+    lease = safety._read_json(lease_path, lease_sha256)
+    if Path(sys.prefix).resolve() != Path(lease["roots"]["environment"]):
+        raise ValueError("runtime environment root mismatch")
+    if repo_root != root and root not in repo_root.parents:
+        raise ValueError("source tree outside measured runtime root")
+    import torch
+    if not torch.cuda.is_available():
+        raise ValueError("GPU unavailable")
+    gpu_name = torch.cuda.get_device_name(0)
+    gpu_total = torch.cuda.get_device_properties(0).total_memory
+    if gpu_name != authorization["gpu_name"] or gpu_total != authorization["gpu_total_bytes"]:
+        raise ValueError("GPU profile differs from approved observation")
     previous = None
     if phase == "resume":
         if checkpoint is None or prior_result is None or prior_sha256 is None:
@@ -94,8 +124,7 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
     prior_probe = previous["probe"] if previous else None
     trainer, probe, order, seen = builder.build(manifest_path, manifest_sha256, model_dir,
         lock_path, root / (phase + "-trainer"), 4, previous_probe=prior_probe,
-        stop_after=2 if phase == "split_first" else None)
-    import torch
+        stop_after=2 if phase == "split_first" else None, resource_check=resource_check)
     torch.cuda.reset_peak_memory_stats()
     torch.cuda.synchronize()
     start = time.monotonic()
@@ -118,7 +147,10 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
               "global_step":expected_step, "sample_ids":seen, "probe":evidence,
               "elapsed_seconds":seconds, "nonpadding_tokens":len(seen)*2048,
               "tokens_per_second":len(seen)*2048/seconds,
-              "peak_cuda_bytes":torch.cuda.max_memory_allocated()}
+              "peak_cuda_bytes":torch.cuda.max_memory_allocated(),
+              "gpu_name":gpu_name, "gpu_total_bytes":gpu_total,
+              "lease_sha256":lease_sha256, "bundle_sha256":bundle_sha256,
+              "authorization_sha256":authorization_sha256, "resources":resource_check()}
     if phase == "split_first":
         target = root / "checkpoint-2"
         snapshot.publish(root / (phase + "-trainer") / "checkpoint-2", target, identity, 4, 2)
@@ -137,11 +169,70 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
     _exclusive(root / (phase + ".result.json"), result)
     return result
 
+def _watch(command, payload, timeout_seconds, environment):
+    proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, start_new_session=True, env=environment)
+    try:
+        stdout, stderr = proc.communicate(input=payload, timeout=timeout_seconds)
+    except subprocess.TimeoutExpired:
+        try: os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError: pass
+        try: proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("watchdog termination uncertain; operator must end own runtime") from exc
+        raise TimeoutError("phase watchdog killed its child process group")
+    if proc.returncode:
+        raise RuntimeError("phase worker failed with exit code " + str(proc.returncode))
+    return stdout
+
+def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path, identity,
+              lease_path, lease_sha256, bundle_path, bundle_sha256,
+              authorization_path, authorization_sha256, phase_seconds, predicted_bytes,
+              checkpoint=None, prior_result=None, prior_sha256=None):
+    """Manager call. An externally approved lease and bundle are mandatory."""
+    if type(phase_seconds) is not int or phase_seconds < 6:
+        raise ValueError("watchdog phase needs at least 6 seconds")
+    guard = _module("guard.py", "egt05_parent_guard")
+    safety = _module("runtime_safety.py", "egt05_parent_safety")
+    manifest = guard.inspect(manifest_path, manifest_sha256, "synthetic_preflight")
+    if phase not in ("continuous", "split_first", "resume") or identity.get("run") != manifest["run_id"]:
+        raise ValueError("phase identity")
+    if Path(manifest["inputs"]["code"]["path"]).resolve() != Path(bundle_path).resolve() or manifest["inputs"]["code"]["sha256"] != bundle_sha256:
+        raise ValueError("bundle not bound to manifest")
+    repo_root = Path(__file__).resolve().parents[3]
+    safety.verify_bundle(repo_root, bundle_path, bundle_sha256)
+    safety.check_authorization(authorization_path, authorization_sha256, identity["run"], phase)
+    safety.check_lease(lease_path, lease_sha256, identity["run"], manifest_sha256,
+                       root, model_dir, phase_seconds, predicted_bytes)
+    lease = safety._read_json(lease_path, lease_sha256)
+    if Path(sys.prefix).resolve() != Path(lease["roots"]["environment"]):
+        raise ValueError("runtime environment root mismatch")
+    root = Path(root)
+    _exclusive(root / (phase + ".watchdog-claim.json"),
+               {"schema":1,"phase":phase,"manifest_sha256":manifest_sha256,"lease_sha256":lease_sha256})
+    config = {"phase":phase, "root":str(root), "manifest_path":str(manifest_path),
+              "manifest_sha256":manifest_sha256, "model_dir":str(model_dir), "lock_path":str(lock_path),
+              "identity":identity, "lease_path":str(lease_path), "lease_sha256":lease_sha256,
+              "bundle_path":str(bundle_path), "bundle_sha256":bundle_sha256,
+              "authorization_path":str(authorization_path), "authorization_sha256":authorization_sha256,
+              "phase_seconds":phase_seconds, "predicted_bytes":predicted_bytes,
+              "checkpoint":str(checkpoint) if checkpoint is not None else None,
+              "prior_result":str(prior_result) if prior_result is not None else None, "prior_sha256":prior_sha256}
+    allowed = ("PATH","HOME","VIRTUAL_ENV","LD_LIBRARY_PATH","CUDA_VISIBLE_DEVICES","LANG")
+    env = {key:os.environ[key] for key in allowed if key in os.environ}
+    env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1",
+                "HF_HOME":lease["roots"]["cache"], "PIP_CACHE_DIR":lease["roots"]["cache"],
+                "XDG_CACHE_HOME":lease["roots"]["cache"], "TORCH_HOME":lease["roots"]["cache"]})
+    worker = Path(__file__).resolve().with_name("worker.py")
+    _watch([sys.executable, str(worker)], json.dumps(config).encode(), phase_seconds - 5, env)
+    return json.loads((root / (phase + ".result.json")).read_text(encoding="utf-8"))
+
 def compare(continuous, first, resumed):
     if [continuous.get("phase"), first.get("phase"), resumed.get("phase")] != ["continuous", "split_first", "resume"]:
         raise ValueError("phase mismatch")
-    if len({r.get("manifest_sha256") for r in (continuous, first, resumed)}) != 1:
-        raise ValueError("manifest mismatch")
+    for key in ("manifest_sha256", "lease_sha256", "bundle_sha256"):
+        if len({r.get(key) for r in (continuous, first, resumed)}) != 1 or not continuous.get(key):
+            raise ValueError("run provenance mismatch: " + key)
     if [r.get("global_step") for r in (continuous, first, resumed)] != [4, 2, 4]:
         raise ValueError("step count mismatch")
     if len({r.get("run_id") for r in (continuous, first, resumed)}) != 1:
