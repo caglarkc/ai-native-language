@@ -2,36 +2,39 @@
   "source": "hand-authored v0.2 §4–5 and PLAN §9.3 Unicode",
   "expected_content_hex": "666e20662829207b206c6574206465c49f6572203d20313b206c6574205f203d206465c49f65723b207d0a",
   "edition": 2021,
-  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
-  "opacity": "none for these constructs; parser errors must be reported if present",
-  "identifiers": [
+  "semantic_context": "single source; known definitions and uses listed; primitive types are builtins, not source definitions",
+  "normalization": "original bytes retained; no Unicode normalization in source roundtrip",
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
     {
       "spelling": "f",
-      "role": "definition",
       "byte_span": [
         3,
         4
-      ]
+      ],
+      "role": "function-definition"
     },
     {
       "spelling": "değer",
-      "role": "definition",
       "byte_span": [
         13,
         19
-      ]
+      ],
+      "role": "local-definition"
     },
     {
       "spelling": "değer",
-      "role": "read",
       "byte_span": [
         33,
         39
-      ]
+      ],
+      "role": "read",
+      "binding": "değer"
     }
   ],
-  "semantic_context": "definitions and lexical use expected when analysis resolves; unresolved must carry reason",
-  "normalization": "original bytes retained; no Unicode normalization in source roundtrip",
-  "error_class": null,
-  "runtime_evidence": "not run"
+  "source_parse_expectation": "valid edition-2021 source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "source_preservation": "exact original bytes; no source normalization"
 }

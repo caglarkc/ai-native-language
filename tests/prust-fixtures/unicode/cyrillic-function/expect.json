@@ -2,20 +2,22 @@
   "source": "hand-authored v0.2 §4–5 and PLAN §9.3 Unicode",
   "expected_content_hex": "666e20d181d0bbd0bed0b2d0be2829207b7d0a",
   "edition": 2021,
-  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
-  "opacity": "none for these constructs; parser errors must be reported if present",
-  "identifiers": [
+  "semantic_context": "single source; known definitions and uses listed; primitive types are builtins, not source definitions",
+  "normalization": "original bytes retained; no Unicode normalization in source roundtrip",
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
     {
       "spelling": "слово",
-      "role": "definition",
       "byte_span": [
         3,
         13
-      ]
+      ],
+      "role": "function-definition"
     }
   ],
-  "semantic_context": "definitions and lexical use expected when analysis resolves; unresolved must carry reason",
-  "normalization": "original bytes retained; no Unicode normalization in source roundtrip",
-  "error_class": null,
-  "runtime_evidence": "not run"
+  "source_parse_expectation": "valid edition-2021 source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "source_preservation": "exact original bytes; no source normalization"
 }

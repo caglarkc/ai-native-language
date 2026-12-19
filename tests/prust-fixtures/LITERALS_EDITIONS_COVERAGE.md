@@ -19,3 +19,5 @@ Literal fixtures preserve exact input bytes and record a construct-specific rati
 Individual parser acceptance, error codes, semantic graph, opacity, and literal interpretation remain subject to converter/runtime testing. Materialization does not validate any of those claims. Some lexical distinctions may be represented as the same parser outcome; count no test as a pass until a relevant oracle executes.
 
 All 24 edition expectations now state valid syntax versus intentional parse error, expected L2 for valid cases, and selected hand-authored symbol/occurrence byte spans. Full binding graphs and parser execution remain unverified.
+
+All 43 literal expectations state nominal valid L2 and the single f definition span; exact source bytes are retained. Parser verification remains pending.

@@ -3,19 +3,21 @@
   "edition": 2021,
   "expected_content_hex": "666e20662829207b206c6574205f203d2072232323226122232362222323233b207d0a",
   "known_construct": "three hashes permit quote-two-hash",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported reason",
-  "opacity": "none unless parse error is reported",
-  "identifiers": [
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
     {
       "spelling": "f",
-      "role": "definition",
       "byte_span": [
         3,
         4
-      ]
+      ],
+      "role": "function-definition"
     }
   ],
-  "semantic_occurrences": [],
-  "error_class": null,
-  "runtime_evidence": "not run"
+  "source_parse_expectation": "valid edition-2021 source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "single source; known definitions and uses listed; primitive types are builtins, not source definitions",
+  "source_preservation": "exact original bytes; no source normalization"
 }
