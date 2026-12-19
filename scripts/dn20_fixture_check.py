@@ -16,8 +16,14 @@ for case in CASES:
         base = root / case
         recipe = json.loads((base / 'input/recipe.json').read_text())
         expect = json.loads((base / 'expect.json').read_text())
-        assert len(recipe['entries']) == 1
-        entry = recipe['entries'][0]
+        if case == 'comments/doc-include':
+            entries = [entry for entry in recipe['entries']
+                       if bytes.fromhex(entry['path_hex']) == b'lib.rs']
+            assert len(entries) == 1
+            entry = entries[0]
+        else:
+            assert len(recipe['entries']) == 1
+            entry = recipe['entries'][0]
         assert entry['kind'] == 'file' and entry['mode'] == '0644'
         path = bytes.fromhex(entry['path_hex'])
         assert path == b'lib.rs'
