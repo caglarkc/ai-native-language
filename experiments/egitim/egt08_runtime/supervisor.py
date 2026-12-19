@@ -17,7 +17,7 @@ PHASES = {"start", "resume"}
 
 def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sha,
            authorization_path, authorization_sha, phase_seconds, predicted_bytes,
-           worker_path, worker_sha, request, safety, verify_bundles, verify_capsule, verify_receipt):
+           worker_path, worker_sha, request_path, request_sha, safety, verify_bundles, verify_capsule, verify_receipt):
     if phase not in PHASES or not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}",run_id):
         raise ValueError("invalid phase or run")
     if type(phase_seconds) is not int or phase_seconds < 6:
@@ -29,7 +29,19 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
         raise ValueError("unsafe worker")
     if not isinstance(worker_sha,str) or hashlib.sha256(worker.read_bytes()).hexdigest()!=worker_sha:
         raise ValueError("worker identity")
-    if not isinstance(request,dict) or request.get("run_id") != run_id or request.get("phase") != phase:
+    request_file=Path(request_path)
+    if not request_file.is_absolute() or request_file.is_symlink() or request_file.resolve()!=request_file or request_file.parent != root or not request_file.is_file() or request_file.stat().st_size > 65536:
+        raise ValueError("unsafe request file")
+    data=request_file.read_bytes()
+    if hashlib.sha256(data).hexdigest()!=request_sha: raise ValueError("request fingerprint")
+    def unique(pairs):
+        result={}
+        for key,value in pairs:
+            if key in result: raise ValueError("duplicate request key")
+            result[key]=value
+        return result
+    request=json.loads(data,object_pairs_hook=unique)
+    if not isinstance(request,dict) or set(request) != {"run_id","phase","resume"} or request.get("run_id") != run_id or request.get("phase") != phase:
         raise ValueError("request identity")
     if (phase == "start" and request.get("resume") is not None) or (phase == "resume" and not request.get("resume")):
         raise ValueError("resume scope")
@@ -47,14 +59,11 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
     allowed=("PATH","HOME","VIRTUAL_ENV","LD_LIBRARY_PATH","CUDA_VISIBLE_DEVICES","LANG")
     env={k:os.environ[k] for k in allowed if k in os.environ}
     env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"})
-    # Bounded binary pipe protocol. Input is sent then closed before reads.
-    payload=json.dumps(request,sort_keys=True,separators=(",", ":")).encode()
-    if len(payload)>65536: raise ValueError("worker request limit")
-    proc=subprocess.Popen([os.sys.executable,str(worker)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+    # Pass an owned, pinned file rather than blocking on an unread child stdin.
+    proc=subprocess.Popen([os.sys.executable,str(worker),str(request_file),request_sha],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT,start_new_session=True,env=env)
     selector=selectors.DefaultSelector(); data=bytearray(); deadline=time.monotonic()+phase_seconds-5
     try:
-        proc.stdin.write(payload); proc.stdin.close()
         selector.register(proc.stdout,selectors.EVENT_READ)
         while True:
             remaining=deadline-time.monotonic()
