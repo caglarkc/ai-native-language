@@ -10,7 +10,16 @@ pub enum Code {
     TypeMismatch,
     LocalSyntax,
 }
+#[derive(Clone, Copy)]
+pub enum Origin {
+    LocalCompiler,
+    LocalSyntax,
+    Macro,
+    Build,
+    Unknown,
+}
 pub struct Diagnostic {
+    pub origin: Origin,
     pub code: Code,
     pub run: String,
     pub file: String,
@@ -66,6 +75,7 @@ impl<C: LocalChecks> CandidateChecks for Attempt<'_, C> {
 fn hash(s: &str) -> String {
     blake3::hash(s.as_bytes()).to_hex().to_string()
 }
+/// Reject formatting shifts: no raw-to-formatted span mapping is claimed.
 fn sanitized(
     bound: &Bound<'_>,
     replacement: &str,
@@ -78,7 +88,10 @@ fn sanitized(
     let b = bound.binding();
     let prefix = original.get(..start)?;
     let suffix = original.get(end..)?;
-    if d.run != b.run_id
+    if !matches!(
+        (d.origin, d.code),
+        (Origin::LocalCompiler, Code::TypeMismatch) | (Origin::LocalSyntax, Code::LocalSyntax)
+    ) || d.run != b.run_id
         || d.file != b.file_id
         || d.item != b.item_path
         || d.node != b.node_path
@@ -262,6 +275,10 @@ mod tests {
         Twice,
         Status,
         WrongFile,
+        WrongRun,
+        Macro,
+        Build,
+        Unknown,
         BadSpan,
         Baseline,
         Test,
@@ -289,8 +306,19 @@ mod tests {
                 }
                 let rep = if self.check.get() == 1 { "2" } else { "3" };
                 return Err(CheckFailure::Local(Diagnostic {
+                    origin: match self.mode {
+                        Mode::Macro => Origin::Macro,
+                        Mode::Build => Origin::Build,
+                        Mode::Unknown => Origin::Unknown,
+                        _ => Origin::LocalCompiler,
+                    },
                     code: Code::TypeMismatch,
-                    run: "r".into(),
+                    run: if matches!(self.mode, Mode::WrongRun) {
+                        "bad"
+                    } else {
+                        "r"
+                    }
+                    .into(),
                     file: if matches!(self.mode, Mode::WrongFile) {
                         "bad"
                     } else {
@@ -327,6 +355,10 @@ mod tests {
             Mode::Twice,
             Mode::Status,
             Mode::WrongFile,
+            Mode::WrongRun,
+            Mode::Macro,
+            Mode::Build,
+            Mode::Unknown,
             Mode::BadSpan,
             Mode::Baseline,
             Mode::Test,
@@ -432,6 +464,7 @@ mod tests {
             panic!("bind")
         };
         let mut d = Diagnostic {
+            origin: Origin::LocalSyntax,
             code: Code::LocalSyntax,
             run: "r".into(),
             file: "f".into(),
