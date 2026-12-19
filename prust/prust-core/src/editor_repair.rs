@@ -283,6 +283,9 @@ mod tests {
         Recover,
         Twice,
         Status,
+        Timeout,
+        Unavailable,
+        FormatShift,
         WrongFile,
         WrongRun,
         Macro,
@@ -313,6 +316,12 @@ mod tests {
                 if matches!(self.mode, Mode::Status) {
                     return Err(CheckFailure::StatusOnly);
                 }
+                if matches!(self.mode, Mode::Timeout) {
+                    return Err(CheckFailure::Terminal(Reject::Timeout));
+                }
+                if matches!(self.mode, Mode::Unavailable) {
+                    return Err(CheckFailure::Terminal(Reject::VerifierUnavailable));
+                }
                 let rep = if self.check.get() == 1 { "2" } else { "3" };
                 return Err(CheckFailure::Local(Box::new(Diagnostic {
                     origin: match self.mode {
@@ -330,6 +339,8 @@ mod tests {
                     .into(),
                     file: if matches!(self.mode, Mode::WrongFile) {
                         "bad"
+                    } else if matches!(self.mode, Mode::Recover) {
+                        "SECRET-CANARY"
                     } else {
                         "file"
                     }
@@ -363,6 +374,8 @@ mod tests {
             Mode::Recover,
             Mode::Twice,
             Mode::Status,
+            Mode::Timeout,
+            Mode::Unavailable,
             Mode::WrongFile,
             Mode::WrongRun,
             Mode::Macro,
@@ -380,7 +393,11 @@ mod tests {
             let b = Binding {
                 authorized: true,
                 run_id: "r",
-                file_id: "file",
+                file_id: if matches!(mode, Mode::Recover) {
+                    "SECRET-CANARY"
+                } else {
+                    "file"
+                },
                 item_path: "item",
                 node_path: "node",
                 revision: "r1",
@@ -658,5 +675,82 @@ mod tests {
             panic!("snapshot")
         };
         assert_eq!(value, source.replacen('1', "4", 1));
+    }
+    struct ShiftFmt;
+    impl Formatter for ShiftFmt {
+        fn format(&self, source: &str, _: RustEdition) -> Result<String, Reject> {
+            Ok(source.replace("2+0", "2 + 0"))
+        }
+    }
+    struct ShiftModel(usize);
+    impl Generator<(String, Op)> for ShiftModel {
+        fn generate(&mut self, _: &str, _: &(String, Op)) -> Vec<u8> {
+            self.0 += 1;
+            br#"{"schema_version":1,"op":"replace_expr","target_id":"T","replacement":"2+0"}"#
+                .to_vec()
+        }
+    }
+    #[test]
+    fn formatting_shift_is_terminal_before_repair() {
+        let source = "fn f() -> i32 { 1 }";
+        let Some(start) = source.find('1') else {
+            panic!("fixture")
+        };
+        let h = hash("1");
+        let b = Binding {
+            authorized: true,
+            run_id: "r",
+            file_id: "file",
+            item_path: "item",
+            node_path: "node",
+            revision: "r1",
+            expected_hash: &h,
+            target_id: "T",
+            op: Op::ReplaceExpr,
+            kind: TargetKind::Expression,
+        };
+        let Ok(bound) = bind(&b, "r1", &h) else {
+            panic!("bind")
+        };
+        let Ok(store) = MemoryStore::new(&b, source, start, start + 1) else {
+            panic!("store")
+        };
+        let req = Request {
+            task: "change",
+            source,
+            signature: "fn f",
+            examples: vec![],
+            neighbors: vec![],
+            runtime_revision: "v",
+            repair: None,
+        };
+        let mut scope = Scope(Cell::new(0));
+        let mut model = ShiftModel(0);
+        let checks = Checks {
+            mode: Mode::FormatShift,
+            baseline: Cell::new(0),
+            check: Cell::new(0),
+            test: Cell::new(0),
+        };
+        assert_eq!(
+            run(
+                RunInput {
+                    bound: &bound,
+                    store: &store,
+                    request: &req,
+                    edition: RustEdition::E2024
+                },
+                &mut scope,
+                &Tok,
+                &Engine,
+                &mut model,
+                &ShiftFmt,
+                &checks
+            ),
+            Err(Error::Transaction(Reject::CheckFailed))
+        );
+        assert_eq!(model.0, 1);
+        assert_eq!(checks.test.get(), 0);
+        assert_eq!(store.snapshot(), Ok(("r1".into(), source.into())));
     }
 }

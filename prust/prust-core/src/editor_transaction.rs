@@ -21,6 +21,8 @@ pub enum Reject {
     BaselineFailed,
     CheckFailed,
     TestFailed,
+    Timeout,
+    VerifierUnavailable,
     CasConflict,
     StoreUnavailable,
 }
