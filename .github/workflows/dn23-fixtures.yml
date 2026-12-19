@@ -18,6 +18,8 @@ jobs:
           sparse-checkout: tests/prust-fixtures
       - name: Check manual project tree expectations
         run: python3 tests/prust-fixtures/verify_recipes.py
+      - name: Check macro source byte digests
+        run: python3 tests/prust-fixtures/verify_macro_digests.py
       - name: Materialize source recipes
         shell: bash
         run: |
