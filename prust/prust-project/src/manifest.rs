@@ -9,6 +9,9 @@ use toml_edit::{DocumentMut, Item, TableLike};
 pub struct ManifestFacts {
     pub package: Option<PackageFacts>,
     pub workspace_edition: Option<String>,
+    pub workspace_version: Option<String>,
+    pub has_workspace: bool,
+    pub has_exclude: bool,
     /// Decoded TOML member strings in order; globs are not expanded. None means absent.
     pub workspace_members: Option<Vec<String>>,
     /// Explicit root [dependencies] paths only; keys may be aliases.
@@ -27,10 +30,12 @@ pub struct DependencyPath {
 pub struct PackageFacts {
     pub name: Option<String>,
     pub edition: EditionDeclaration,
+    pub version: EditionDeclaration,
+    pub has_workspace_override: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EditionDeclaration {
+pub enum InheritableDeclaration {
     Absent,
     Literal(String),
     /// The caller must establish workspace membership and provide its declaration.
@@ -44,7 +49,9 @@ pub enum ResolvedEdition<'a> {
     UnresolvedWorkspace,
 }
 
-impl EditionDeclaration {
+pub use InheritableDeclaration as EditionDeclaration;
+
+impl InheritableDeclaration {
     /// Resolve only against an edition supplied for a caller-verified workspace.
     #[must_use]
     pub fn with_workspace<'a>(&'a self, workspace_edition: Option<&'a str>) -> ResolvedEdition<'a> {
@@ -87,6 +94,31 @@ fn string(item: &Item, field: &'static str) -> Result<String, ManifestError> {
         })
 }
 
+fn declaration(
+    item: Option<&Item>,
+    field: &'static str,
+) -> Result<EditionDeclaration, ManifestError> {
+    match item {
+        None => Ok(EditionDeclaration::Absent),
+        Some(item) if item.as_str().is_some() => {
+            Ok(EditionDeclaration::Literal(string(item, field)?))
+        }
+        Some(item) => {
+            let inheritance = table(item, field)?;
+            if inheritance.len() == 1
+                && inheritance.get("workspace").and_then(Item::as_bool) == Some(true)
+            {
+                Ok(EditionDeclaration::Workspace)
+            } else {
+                Err(ManifestError {
+                    field,
+                    detail: "expected a string or workspace = true".into(),
+                })
+            }
+        }
+    }
+}
+
 fn parse_members(item: &Item) -> Result<Vec<String>, ManifestError> {
     let invalid = || ManifestError {
         field: "workspace.members",
@@ -113,38 +145,35 @@ pub fn parse_manifest(text: &str) -> Result<ManifestFacts, ManifestError> {
                 .get("name")
                 .map(|item| string(item, "package.name"))
                 .transpose()?;
-            let edition = match package.get("edition") {
-                None => EditionDeclaration::Absent,
-                Some(item) if item.as_str().is_some() => {
-                    EditionDeclaration::Literal(string(item, "package.edition")?)
-                }
-                Some(item) => {
-                    let inheritance = table(item, "package.edition")?;
-                    if inheritance.len() != 1
-                        || inheritance.get("workspace").and_then(Item::as_bool) != Some(true)
-                    {
-                        return Err(ManifestError {
-                            field: "package.edition",
-                            detail: "expected a string or workspace = true".into(),
-                        });
-                    }
-                    EditionDeclaration::Workspace
-                }
-            };
-            Ok(PackageFacts { name, edition })
+            let edition = declaration(package.get("edition"), "package.edition")?;
+            let version = declaration(package.get("version"), "package.version")?;
+            let has_workspace_override = package.get("workspace").is_some();
+            Ok(PackageFacts {
+                name,
+                edition,
+                version,
+                has_workspace_override,
+            })
         })
         .transpose()?;
     let workspace = doc
         .get("workspace")
         .map(|item| table(item, "workspace"))
         .transpose()?;
-    let workspace_edition = match workspace.and_then(|workspace| workspace.get("package")) {
-        None => None,
-        Some(item) => table(item, "workspace.package")?
-            .get("edition")
-            .map(|item| string(item, "workspace.package.edition"))
-            .transpose()?,
-    };
+    let workspace_package = workspace
+        .and_then(|w| w.get("package"))
+        .map(|p| table(p, "workspace.package"))
+        .transpose()?;
+    let workspace_edition = workspace_package
+        .and_then(|p| p.get("edition"))
+        .map(|item| string(item, "workspace.package.edition"))
+        .transpose()?;
+    let workspace_version = workspace_package
+        .and_then(|p| p.get("version"))
+        .map(|item| string(item, "workspace.package.version"))
+        .transpose()?;
+    let has_workspace = workspace.is_some();
+    let has_exclude = workspace.is_some_and(|w| w.get("exclude").is_some());
     let workspace_members = workspace
         .and_then(|workspace| workspace.get("members"))
         .map(parse_members)
@@ -166,6 +195,9 @@ pub fn parse_manifest(text: &str) -> Result<ManifestFacts, ManifestError> {
     Ok(ManifestFacts {
         package,
         workspace_edition,
+        workspace_version,
+        has_workspace,
+        has_exclude,
         workspace_members,
         dependency_paths,
     })
@@ -182,7 +214,9 @@ mod tests {
             facts.package,
             Some(PackageFacts {
                 name: Some("sample".into()),
-                edition: EditionDeclaration::Literal("2021".into())
+                edition: EditionDeclaration::Literal("2021".into()),
+                version: EditionDeclaration::Absent,
+                has_workspace_override: false
             })
         );
         let facts = parse_manifest("[package]\nname = 'sample'\n")?;
