@@ -53,16 +53,24 @@ fn checked(
     if matches.next().is_some() {
         return Err(SlotError::Slot);
     }
-    for element in node
-        .descendants_with_tokens()
-        .chain(node.ancestors().flat_map(|n| n.children_with_tokens()))
-    {
+    for element in node.descendants_with_tokens() {
         let k = format!("{:?}", element.kind());
         if k.contains("MACRO") {
             return Err(SlotError::Opaque);
         }
         if k == "UNSAFE_KW" || k == "ATTR" {
             return Err(SlotError::Unsupported);
+        }
+    }
+    for ancestor in node.ancestors() {
+        if format!("{:?}", ancestor.kind()).contains("MACRO") {
+            return Err(SlotError::Opaque);
+        }
+        for child in ancestor.children_with_tokens() {
+            let k = format!("{:?}", child.kind());
+            if k == "UNSAFE_KW" || k == "ATTR" {
+                return Err(SlotError::Unsupported);
+            }
         }
     }
     Ok((root, node))
