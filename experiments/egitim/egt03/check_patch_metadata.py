@@ -37,7 +37,7 @@ for name in sorted(versions):
                 outcomes = []
                 for version in ("3.12.13", "3.12.16"):
                     env = default_environment()
-                    env.update(python_version="3.12", python_full_version=version, extra=extra)
+                    env.update(python_version="3.12", python_full_version=version, implementation_version=version, extra=extra)
                     outcomes.append(requirement.marker.evaluate(env))
                 if outcomes[0] != outcomes[1]: raise ValueError("dependency marker drift: " + name)
                 markers += 1
