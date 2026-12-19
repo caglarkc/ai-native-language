@@ -357,4 +357,71 @@ mod tests {
         assert!(result.starts_with("// ü\r\n"));
         assert!(result.ends_with(" }\r\n"));
     }
+    #[test]
+    fn noop_competitors_do_not_both_publish() {
+        let original = "fn f() -> i32 { 1 }";
+        let Some(start) = original.find('1') else {
+            panic!("fixture")
+        };
+        let hash = digest("1");
+        let b1 = binding("a", &hash);
+        let b2 = binding("b", &hash);
+        let Ok(bound1) = bind(&b1, "r1", &hash) else {
+            panic!("bind")
+        };
+        let Ok(bound2) = bind(&b2, "r1", &hash) else {
+            panic!("bind")
+        };
+        let msg = message("1");
+        let Ok(a) = accept_model_action(&bound1, "assistant", &msg) else {
+            panic!("action")
+        };
+        let Ok(b) = accept_model_action(&bound2, "assistant", &msg) else {
+            panic!("action")
+        };
+        let Ok(store) = MemoryStore::new(&b1, original, start, start + 1) else {
+            panic!("store")
+        };
+        let barrier = Barrier::new(2);
+        std::thread::scope(|scope| {
+            let first = scope
+                .spawn(|| store.apply(&a, RustEdition::E2024, &Identity, &Rendezvous(&barrier)));
+            let second = scope
+                .spawn(|| store.apply(&b, RustEdition::E2024, &Identity, &Rendezvous(&barrier)));
+            let Ok(x) = first.join() else {
+                panic!("thread")
+            };
+            let Ok(y) = second.join() else {
+                panic!("thread")
+            };
+            assert_eq!(usize::from(x.is_ok()) + usize::from(y.is_ok()), 1);
+        });
+    }
+    #[test]
+    fn function_body_real_formatter() {
+        let original = "fn f() -> i32 {\n    1\n}\n";
+        let Some(start) = original.find('{') else {
+            panic!("fixture")
+        };
+        let end = original.len() - 1;
+        let hash = digest(&original[start..end]);
+        let mut b = binding("body", &hash);
+        b.kind = TargetKind::FunctionBody;
+        b.op = Op::ReplaceFnBody;
+        let Ok(bound) = bind(&b, "r1", &hash) else {
+            panic!("bind")
+        };
+        let msg=br#"{"schema_version":1,"op":"replace_fn_body","target_id":"T","replacement":"{\n    2\n}"}"#;
+        let Ok(action) = accept_model_action(&bound, "assistant", msg) else {
+            panic!("action")
+        };
+        let Ok(store) = MemoryStore::new(&b, original, start, end) else {
+            panic!("store")
+        };
+        assert!(
+            store
+                .apply(&action, RustEdition::E2024, &Rustfmt, &Checks(true))
+                .is_ok()
+        );
+    }
 }

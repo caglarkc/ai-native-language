@@ -58,6 +58,15 @@ fn checked(
         .find_map(ast::Fn::cast)
         .ok_or(SlotError::Unsupported)?;
     let body = owner.body().ok_or(SlotError::Unsupported)?;
+    for ancestor in node.ancestors() {
+        if ancestor == *body.syntax() {
+            break;
+        }
+        let kind = format!("{:?}", ancestor.kind());
+        if kind == "CONST" || kind == "STATIC" {
+            return Err(SlotError::Unsupported);
+        }
+    }
     if !node.ancestors().any(|n| n == *body.syntax()) {
         return Err(SlotError::Unsupported);
     }
@@ -181,6 +190,15 @@ mod tests {
     #[test]
     fn constants_and_trait_defaults_are_not_editable() {
         assert!(run("const C: i32 = 1;", "1", "2", SlotKind::Expression).is_err());
+        assert!(
+            run(
+                "fn f() { const C: i32 = 1; }",
+                "1",
+                "2",
+                SlotKind::Expression
+            )
+            .is_err()
+        );
         assert!(
             run(
                 "trait T { fn f() -> i32 { 1 } }",
