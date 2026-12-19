@@ -25,6 +25,27 @@ def synthetic_rows(updates):
                      "labels":labels.copy(), "metadata":{"synthetic_id":f"egtsyn-{index:02}"}})
     return rows
 
+def collate_with_ids(values, collate):
+    batch = collate(values)
+    if "_egtsyn_ids" in batch:
+        raise ValueError("reserved synthetic metadata")
+    ids = [v["metadata"]["synthetic_id"] for v in values]
+    if not ids or any(not isinstance(i, str) for i in ids):
+        raise ValueError("invalid synthetic IDs")
+    batch["_egtsyn_ids"] = ids
+    return batch
+
+
+def record_consumed(inputs, seen):
+    # Metadata travels through loader lookahead, but never reaches the model.
+    inputs = dict(inputs)
+    ids = inputs.pop("_egtsyn_ids", None)
+    if not isinstance(ids, list) or not ids or any(not isinstance(i, str) for i in ids):
+        raise ValueError("missing synthetic consumed IDs")
+    seen.extend(ids)
+    return inputs
+
+
 def build(manifest_path, manifest_sha256, model_dir, lock_path, output_dir, updates, previous_probe=None, stop_after=None, resource_check=None):
     # Explicit operator call only. Fingerprints do not authenticate evidence.
     rows = synthetic_rows(updates)
@@ -62,11 +83,14 @@ def build(manifest_path, manifest_sha256, model_dir, lock_path, output_dir, upda
                 control.should_training_stop = True
             return control
     def record_batch(values):
-        seen.extend(v['metadata']['synthetic_id'] for v in values)
-        return harness.collate(values, torch.tensor)
+        return collate_with_ids(values, lambda batch: harness.collate(batch, torch.tensor))
     set_seed(3407)
 
     class OrderedSFTTrainer(SFTTrainer):
+        def training_step(self, model, inputs, num_items_in_batch=None):
+            inputs = record_consumed(inputs, seen)
+            return super().training_step(model, inputs, num_items_in_batch)
+
         def _get_train_sampler(self, train_dataset=None):
             ds = self.train_dataset if train_dataset is None else train_dataset
             return torch.utils.data.SequentialSampler(ds)
