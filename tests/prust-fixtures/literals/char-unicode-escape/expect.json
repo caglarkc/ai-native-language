@@ -1,0 +1,21 @@
+{
+  "source": "manual PLAN §9.3 literals and P-Rust v0.2 §4–5",
+  "edition": 2021,
+  "expected_content_hex": "666e20662829207b206c6574205f203d20275c757b31663938307d273b207d0a",
+  "known_construct": "character Unicode escape",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported reason",
+  "opacity": "none unless parse error is reported",
+  "identifiers": [
+    {
+      "spelling": "f",
+      "role": "definition",
+      "byte_span": [
+        3,
+        4
+      ]
+    }
+  ],
+  "semantic_occurrences": [],
+  "error_class": null,
+  "runtime_evidence": "not run"
+}
