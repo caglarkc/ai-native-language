@@ -36,7 +36,7 @@ class Halt(TrainerCallback):
             control.should_training_stop = True
         return control
 
-def child(mode, root):
+def child(mode, root, diagnostic=False):
     root = Path(root)
     ids = [f"egtsyn-{i:02}" for i in range(15)]
     rows = [{"input_ids":[i+1], "labels":[i+1], "metadata":{"synthetic_id":ids[i]}} for i in range(15)]
@@ -89,6 +89,7 @@ def child(mode, root):
     model = get_peft_model(Tiny(),LoraConfig(r=2,lora_alpha=4,target_modules=["linear"],lora_dropout=0.05))
     trainer = Ordered(model=model,args=args,train_dataset=rows,data_collator=collate,
                       callbacks=[Observe()]+([Halt()] if mode=="split" else []))
+    diagnostics = preflight.install_diagnostics(trainer, mode, seen, torch, lambda: None) if diagnostic else None
     trainer.train(resume_from_checkpoint=str(checkpoint) if mode=="resume" else None)
     require(trainer.state.max_steps==4, "schedule")
     require(trainer.state.global_step==(2 if mode=="split" else 4), "step")
@@ -96,15 +97,37 @@ def child(mode, root):
     if mode=="split":
         synthetic_snapshot.publish(root/mode/"checkpoint-2",checkpoint,identity,4,2)
         synthetic_snapshot.verify_resume(checkpoint,identity,4)
-    print("CPU_RECEIPT="+json.dumps({"pid":os.getpid(),"seen":seen,"states":observations},sort_keys=True))
+        if diagnostic:
+            class HashGuard:
+                @staticmethod
+                def sha_file(path): return hashlib.sha256(path.read_bytes()).hexdigest()
+            diagnostics["published"] = preflight.diagnostic_publication(synthetic_snapshot,checkpoint,identity,HashGuard)
+    if diagnostic:
+        phase = "split_first" if mode == "split" else "resume" if mode == "resume" else "continuous"
+        mock = {"run_id":"cpu", "phase":phase, "manifest_sha256":"a"*64,
+                "lease_sha256":"b"*64, "bundle_sha256":"c"*64, "profile_sha256":"d"*64}
+        if phase == "split_first": mock["checkpoint_manifest_sha256"] = diagnostics["published"]["manifest_sha256"]
+        checkpoint_hash = mock.get("checkpoint_manifest_sha256")
+        prior_hash = None
+        if phase == "resume":
+            checkpoint_hash = hashlib.sha256((checkpoint / "manifest.json").read_bytes()).hexdigest()
+            prior_hash = "f" * 64
+        envelope = preflight.diagnostic_envelope(mock,diagnostics,prior_hash,checkpoint_hash)
+        require(preflight.verify_diagnostics(mock,envelope,prior_hash,checkpoint_hash),"diagnostic envelope")
+        broken = dict(envelope); broken["result_sha256"] = "0"*64
+        try: preflight.verify_diagnostics(mock,broken,prior_hash,checkpoint_hash)
+        except ValueError: pass
+        else: raise ValueError("bad envelope accepted")
+    print("CPU_RECEIPT="+json.dumps({"pid":os.getpid(),"seen":seen,"states":observations,"diagnostics":diagnostics},sort_keys=True))
 
 def main():
-    if len(sys.argv)==4 and sys.argv[1]=="--child":
-        child(sys.argv[2],sys.argv[3]); return
+    if len(sys.argv)==5 and sys.argv[1]=="--child":
+        child(sys.argv[2],sys.argv[3],sys.argv[4]=="on"); return
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
-        def run(mode):
-            p=subprocess.run([sys.executable,"-B",__file__,"--child",mode,str(root)],
+        def run(mode, diagnostic=False, directory=None):
+            target = directory or root
+            p=subprocess.run([sys.executable,"-B",__file__,"--child",mode,str(target),"on" if diagnostic else "off"],
                              capture_output=True,text=True,timeout=120,check=True)
             rows=[line[12:] for line in p.stdout.splitlines() if line.startswith("CPU_RECEIPT=")]
             require(len(rows)==1,"receipt")
@@ -123,6 +146,17 @@ def main():
         require(resumed["states"]["restore"]==split["states"]["step2"],"restore state mismatch")
         require(resumed["seen"]==expected[8:] and split["seen"]+resumed["seen"]==expected,"resume order")
         require(resumed["states"]["end"]==first["states"]["end"],"final state mismatch")
-        print("fresh CPU processes: 2 baseline, split and verified restore passed")
+        extra=root/"observer-on"; extra.mkdir()
+        observed=run("continuous-a",True,extra)
+        require(observed["seen"]==first["seen"] and observed["states"]==first["states"],"observer changed run")
+        require(observed["diagnostics"]["first_backward"]["microbatches"]==1,"first microbatch")
+        observed_split=run("split",True,extra)
+        observed_resume=run("resume",True,extra)
+        require(observed_split["seen"]==split["seen"] and observed_split["states"]==split["states"],"observer changed split")
+        require(observed_resume["seen"]==resumed["seen"] and observed_resume["states"]==resumed["states"],"observer changed resume")
+        for key in ("adapter","optimizer","scheduler","torch_rng","python_rng","numpy_rng"):
+            require(observed_split["diagnostics"]["step2"][key]==observed_resume["diagnostics"]["restore_pre_forward"][key],"restore diagnostic mismatch")
+        require(observed["diagnostics"]["run_start"]["cuda_rng"] is None,"CPU initialized CUDA")
+        print("fresh CPU processes and observer equivalence passed")
 
 if __name__=="__main__": main()
