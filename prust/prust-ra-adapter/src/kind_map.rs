@@ -3,7 +3,10 @@
 use ra_ap_syntax::SyntaxKind;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum KindError { Sentinel, UnknownOrSynthetic }
+pub enum KindError {
+    Sentinel,
+    UnknownOrSynthetic,
+}
 
 /// Exhaustive RA match: a new RA variant forces an explicit mapping decision.
 pub fn to_prust(kind: &SyntaxKind) -> Result<u16, KindError> {
@@ -684,7 +687,7 @@ pub fn from_prust(kind: u16) -> Result<SyntaxKind, KindError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{from_prust, to_prust, KindError};
+    use super::{KindError, from_prust, to_prust};
     #[test]
     fn all_assigned_ra_kinds_roundtrip() {
         for id in 1..=333 {
