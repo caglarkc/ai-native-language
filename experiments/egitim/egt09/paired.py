@@ -35,32 +35,65 @@ def bind_shots(rows, ids, expected_manifest):
         raise ValueError("unapproved shot")
     return BoundShots(tuple((i, by_id[i]["before"], by_id[i]["instruction"], by_id[i]["after"]) for i in ids), SHOT_SEAL)
 
-def evaluate(task, shots, generator, validate_action, check, tokenizer, adapter):
-    """Trusted adapters implement generation, strict action validation and check-only bridge.
+def validate_task(task):
+    keys = {"id", "before", "instruction", "revision", "path", "start", "end", "kind", "base_sha256"}
+    if not isinstance(task, dict) or set(task) != keys:
+        raise ValueError("task schema")
+    if any(not isinstance(task[k], str) or not task[k] for k in ("id", "before", "instruction", "revision", "path")):
+        raise ValueError("task fields")
+    path = task["path"]
+    if path.startswith("/") or "\\" in path or any(part in ("", ".", "..") for part in path.split("/")):
+        raise ValueError("task path")
+    raw = task["before"].encode("utf-8")
+    start, end = task["start"], task["end"]
+    if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(raw):
+        raise ValueError("task span")
+    try:
+        raw[:start].decode("utf-8"); raw[start:end].decode("utf-8"); raw[end:].decode("utf-8")
+    except UnicodeError as exc:
+        raise ValueError("non UTF-8 boundary") from exc
+    if task["kind"] not in ("replace_expr", "replace_fn_body") or task["base_sha256"] != hashlib.sha256(raw).hexdigest():
+        raise ValueError("task kind or base")
 
-    No oracle or behavioral data is accepted. Caller must persist results privately.
-    """
-    if set(task) != {"id", "before", "instruction", "revision"} or adapter not in ("baseline", "sft") or not isinstance(shots, BoundShots):
+def validate_bound_action(action, task):
+    if not isinstance(action, dict) or set(action) != {"schema_version", "fixture_id", "revision", "base_sha256", "operations"}:
+        raise ValueError("action schema")
+    if type(action["schema_version"]) is not int or action["schema_version"] != 1 or action["fixture_id"] != task["id"] or action["revision"] != task["revision"] or action["base_sha256"] != task["base_sha256"]:
+        raise ValueError("action binding")
+    ops = action["operations"]
+    if not isinstance(ops, list) or len(ops) != 1 or not isinstance(ops[0], dict) or set(ops[0]) != {"kind", "path", "start", "end", "replacement"}:
+        raise ValueError("one action required")
+    op = ops[0]
+    if any(op[k] != task[k] or type(op[k]) is not type(task[k]) for k in ("kind", "path", "start", "end")) or not isinstance(op["replacement"], str):
+        raise ValueError("action outside allowed span")
+    op["replacement"].encode("utf-8")
+    return action
+
+def evaluate(task, shots, generator, validate_action, check, tokenizer, adapter):
+    """The trusted task is bound to the original snapshot for both turns."""
+    validate_task(task)
+    if adapter not in ("baseline", "sft") or not isinstance(shots, BoundShots):
         raise ValueError("task or arm")
-    public = {"id": task["id"], "before": task["before"], "instruction": task["instruction"], "revision": task["revision"]}
+    # Freeze caller data across both calls; check receives fresh detached copies.
+    public = json.loads(canonical(task))
     prompt = canonical({"schema":"rust-action-v1", "task":public, "train_examples":shots.shots})
     for turn in range(2):
         try:
             if tokenizer.count_user_prompt(prompt) + 384 > 2048:
-                return {"task_id":task["id"], "arm":adapter, "status":"context_overflow", "turns":turn}
-            # The adapter must verify matched backbone and apply its named arm.
+                return {"task_id":public["id"], "arm":adapter, "status":"context_overflow", "turns":turn}
             response = generator.generate(prompt, arm=adapter, do_sample=False, max_new_tokens=384)
-            action = validate_action(response, public)
-            state = check(action, public)
+            action = validate_bound_action(validate_action(response, json.loads(canonical(public))), public)
+            action = json.loads(canonical(action))
+            state = check(json.loads(canonical(action)), json.loads(canonical(public)))
             if state == ("PASS", "NOT_RUN"):
-                return {"task_id":task["id"], "arm":adapter, "status":"check_pass", "turns":turn+1, "private_action":action}
+                return {"task_id":public["id"], "arm":adapter, "status":"check_pass", "turns":turn+1, "private_action":action}
             if state != ("FAIL", "NOT_RUN"):
                 raise ValueError("invalid check-only status")
             if turn == 0:
                 prompt += "\ncargo check failed"
         except Exception:
-            return {"task_id":task["id"], "arm":adapter, "status":"runtime_failure", "turns":turn+1}
-    return {"task_id":task["id"], "arm":adapter, "status":"check_fail", "turns":2}
+            return {"task_id":public["id"], "arm":adapter, "status":"runtime_failure", "turns":turn+1}
+    return {"task_id":public["id"], "arm":adapter, "status":"check_fail", "turns":2}
 
 def summarize(records, release, trusted_release_sha, gates):
     """Verify custodian release identity and exact panel membership before decision."""

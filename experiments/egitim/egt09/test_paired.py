@@ -7,18 +7,22 @@ class Tokenizer:
 class Generator:
     def __init__(self): self.calls=[]
     def generate(self, prompt, **kwargs): self.calls.append((prompt, kwargs)); return "action"
+def task():
+    return {"id":"x","before":"abc","instruction":"change","revision":"1","path":"src/lib.rs","start":0,"end":3,"kind":"replace_expr","base_sha256":hashlib.sha256(b"abc").hexdigest()}
+def action(t):
+    return {"schema_version":1,"fixture_id":t["id"],"revision":t["revision"],"base_sha256":t["base_sha256"],"operations":[{"kind":t["kind"],"path":t["path"],"start":t["start"],"end":t["end"],"replacement":"z"}]}
 class Tests(unittest.TestCase):
     def test_shots_and_paired_prompt(self):
         rows=[{"id":str(i),"split":"train","before":"a","instruction":"change","after":"b"} for i in range(2)]
         shots=p.bind_shots(rows,["0","1"],hashlib.sha256(p.canonical(rows).encode()).hexdigest())
-        g=Generator(); task={"id":"x","before":"a","instruction":"change","revision":"1"}
+        g=Generator(); task=globals()["task"]()
         for arm in ("baseline","sft"):
             calls=[]
             def check(a,t):
                 calls.append(1); return ("FAIL","NOT_RUN") if len(calls)==1 else ("PASS","NOT_RUN")
-            result = p.evaluate(task, shots,g,lambda a,t:a,check,Tokenizer(),arm)
+            result = p.evaluate(task, shots,g,lambda a,t:action(t),check,Tokenizer(),arm)
             self.assertEqual(result["status"],"check_pass")
-            self.assertEqual((result["task_id"], result["arm"], result["private_action"]), ("x",arm,"action"))
+            self.assertEqual((result["task_id"], result["arm"], result["private_action"]), ("x",arm,action(task)))
         self.assertEqual(g.calls[0][0],g.calls[2][0]); self.assertEqual(g.calls[1][0],g.calls[3][0])
         self.assertEqual(g.calls[0][1]["max_new_tokens"],384)
         with self.assertRaises(ValueError): p.bind_shots(rows,["0","0"],hashlib.sha256(p.canonical(rows).encode()).hexdigest())
@@ -40,13 +44,30 @@ class Tests(unittest.TestCase):
         rows[1]["task_id"]=rows[0]["task_id"]
         with self.assertRaises(ValueError): p.summarize(rows,release,digest,gates)
     def test_failures_count(self):
-        task={"id":"x","before":"a","instruction":"b","revision":"1"}
+        task=globals()["task"]()
         g=Generator()
         with self.assertRaises(ValueError):
-            p.evaluate(task,((1,),(2,)),g,lambda a,t:a,lambda a,t:("PASS","PASS"),Tokenizer(),"baseline")
+            p.evaluate(task,((1,),(2,)),g,lambda a,t:action(t),lambda a,t:("PASS","PASS"),Tokenizer(),"baseline")
         rows=[{"id":str(i),"split":"train","before":"a","instruction":"b","after":"c"} for i in range(2)]
         shots=p.bind_shots(rows,["0","1"],hashlib.sha256(p.canonical(rows).encode()).hexdigest())
         with self.assertRaises(AttributeError): shots._shots=()
-        result=p.evaluate(task,shots,g,lambda a,t:a,lambda a,t:("PASS","PASS"),Tokenizer(),"baseline")
+        result=p.evaluate(task,shots,g,lambda a,t:action(t),lambda a,t:("PASS","PASS"),Tokenizer(),"baseline")
         self.assertEqual(result["status"],"runtime_failure")
+    def test_span_count_and_original_repair(self):
+        rows=[{"id":str(i),"split":"train","before":"a","instruction":"b","after":"c"} for i in range(2)]
+        shots=p.bind_shots(rows,["0","1"],hashlib.sha256(p.canonical(rows).encode()).hexdigest())
+        for kind in ("replace_expr", "replace_fn_body"):
+            t=task(); t["kind"]=kind
+            a=action(t); a["operations"][0]["start"]=1
+            with self.assertRaises(ValueError): p.validate_bound_action(a,t)
+            a=action(t); a["operations"].append(dict(a["operations"][0]))
+            with self.assertRaises(ValueError): p.validate_bound_action(a,t)
+            seen=[]
+            def check(a,original):
+                seen.append((a,dict(original))); original["before"]="mutated"; a["operations"][0]["replacement"]="mutated"
+                return ("FAIL","NOT_RUN") if len(seen)==1 else ("PASS","NOT_RUN")
+            out=p.evaluate(t,shots,Generator(),lambda response,original: action(original),check,Tokenizer(),"sft")
+            self.assertEqual(out["status"],"check_pass")
+            self.assertEqual([r[1]["before"] for r in seen],["abc","abc"])
+            self.assertEqual(out["private_action"]["operations"][0]["replacement"],"z")
 if __name__ == "__main__": unittest.main()
