@@ -31,6 +31,7 @@ jobs:
       - name: Verify pinned Rust and inject comparator
         run: |
           test "$(git -C subject rev-parse HEAD)" = 68fa4473ecfe92a049121d4e4e648784cad73ca0
+          mkdir -p subject/prust/prust-format/examples
           cp code/prust/prust-format/examples/dn11_compare.rs subject/prust/prust-format/examples/dn11_compare.rs
       - name: Verify vector checkout
         run: |
