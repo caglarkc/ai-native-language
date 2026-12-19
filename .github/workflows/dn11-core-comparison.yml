@@ -15,7 +15,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
           path: code
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -26,7 +26,13 @@ jobs:
       - name: Verify source parent
         working-directory: code
         run: |
-          test "$(git rev-parse HEAD^)" = f6ed4c6957bbc95b0f8659f79b2d8bd975160e2c
+          test "$(git rev-parse HEAD~2)" = f6ed4c6957bbc95b0f8659f79b2d8bd975160e2c
+      - name: Verify vector checkout
+        run: |
+          test "$(git -C comparison-vectors rev-parse HEAD)" = 39bac68e081c2a3ab882183890329cf00b6388d7
+          for name in empty-project empty-rs-l2 raw-dir-symlink mixed-core-l1; do test -f "$GITHUB_WORKSPACE/comparison-vectors/docs/spec/vectors/$name.hex"; done
       - name: Compare four frozen core vectors
         working-directory: code/prust
+        env:
+          DN11_VECTORS: ${{ github.workspace }}/comparison-vectors/docs/spec/vectors
         run: cargo test --locked -p prust-format --test dn11_compare -- --nocapture
