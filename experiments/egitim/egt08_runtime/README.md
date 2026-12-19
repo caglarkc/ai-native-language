@@ -18,7 +18,8 @@ The supervisor now reads worker output in bounded chunks and requires an indepen
 
 Supervisor transports a bounded, regular request file inside the owned root by pinned SHA rather than writing to child stdin. The child must independently verify the same file before accepting its contents. The fixed trusted GPU worker entry and SingleRun receipt wiring are not yet present; a file-transport change does not enable production.
 
-The hash-pinned request envelope and per-update resource callbacks are CPU
-preparation. A separately verified child entry that composes these checks with
-production_worker and authenticates a canonical terminal receipt is still absent.
-No EGT-08 launch command is authorized or provided until that integration exists.
+The child entry independently validates the pinned envelope, source bundles,
+operator capsule, EGT-03 environment/model and live lease/profile before
+constructing the production Trainer. A manager-side SingleRun/supervisor adapter
+is still required to bind and verify the final receipt and authorized recovery.
+No EGT-08 launch command is supplied until that integration is reviewed.
