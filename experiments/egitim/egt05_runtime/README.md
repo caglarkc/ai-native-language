@@ -33,3 +33,9 @@ deterministic IDs/partial batch, EGT-03 complete snapshot with sampler, fresh
 process restore versus continuous parity; one-run SFT ledger and final save.
 This stage intentionally contains no train command. EGT-02/18, EGT-07 and
 EGT-17 remain open. Qwen and model evaluation are out of scope.
+
+The gradient_probe.make_callback() helper is real Trainer callback
+instrumentation, but has only mock tests: it is not a synthetic preflight
+runner. It checks frozen gradients, finite LoRA gradients, first B/second A
+nonzero gradients and corresponding parameter changes. Real training,
+throughput, VRAM, resume and sampler proof remain unimplemented.
