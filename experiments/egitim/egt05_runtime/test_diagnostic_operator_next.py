@@ -181,9 +181,9 @@ class TestRealBackendRoute(unittest.TestCase):
             manifest.write_text("{}")
             plan_file=root/"plan.json"; plan_file.write_text(json.dumps(p))
             sha=hashlib.sha256(plan_file.read_bytes()).hexdigest()
-            with patch.object(op,"__file__",str(operator_file)), \\
-                 patch.object(op.safety,"verify_bundle"), \\
-                 patch.object(preflight,"run_phase") as dispatch:
+            with (patch.object(op,"__file__",str(operator_file)),
+                  patch.object(op.safety,"verify_bundle"),
+                  patch.object(preflight,"run_phase") as dispatch):
                 with self.assertRaisesRegex(SystemExit,"diagnostic stopped"):
                     op.main(["run","--plan",str(plan_file),"--plan-sha",sha])
                 dispatch.assert_not_called()
