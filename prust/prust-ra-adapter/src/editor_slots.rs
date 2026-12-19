@@ -5,10 +5,16 @@ pub enum SlotKind {
     Expression,
     FunctionBody,
 }
+#[derive(Clone, Copy)]
+pub enum RustEdition {
+    E2021,
+    E2024,
+}
 #[derive(Debug, PartialEq, Eq)]
 pub enum SlotError {
     Parse,
     Unsupported,
+    Opaque,
     Slot,
     Exterior,
 }
@@ -17,18 +23,17 @@ fn checked(
     start: usize,
     end: usize,
     kind: SlotKind,
+    edition: RustEdition,
 ) -> Result<(SyntaxNode, SyntaxNode), SlotError> {
-    let parse = SourceFile::parse(source, Edition::Edition2024);
+    let edition = match edition {
+        RustEdition::E2021 => Edition::Edition2021,
+        RustEdition::E2024 => Edition::Edition2024,
+    };
+    let parse = SourceFile::parse(source, edition);
     if !parse.errors().is_empty() {
         return Err(SlotError::Parse);
     }
     let root = parse.tree().syntax().clone();
-    for element in root.descendants_with_tokens() {
-        let k = format!("{:?}", element.kind());
-        if k.contains("MACRO") || k == "UNSAFE_KW" || k == "ATTR" {
-            return Err(SlotError::Unsupported);
-        }
-    }
     let mut matches = root.descendants().filter(|n| {
         let range = n.text_range();
         usize::from(range.start()) == start
@@ -47,6 +52,18 @@ fn checked(
     let node = matches.next().ok_or(SlotError::Slot)?;
     if matches.next().is_some() {
         return Err(SlotError::Slot);
+    }
+    for element in node
+        .descendants_with_tokens()
+        .chain(node.ancestors().flat_map(|n| n.children_with_tokens()))
+    {
+        let k = format!("{:?}", element.kind());
+        if k.contains("MACRO") {
+            return Err(SlotError::Opaque);
+        }
+        if k == "UNSAFE_KW" || k == "ATTR" {
+            return Err(SlotError::Unsupported);
+        }
     }
     Ok((root, node))
 }
@@ -74,9 +91,10 @@ pub fn validate_edit(
     old_end: usize,
     new_end: usize,
     kind: SlotKind,
+    edition: RustEdition,
 ) -> Result<(), SlotError> {
-    let (old_root, old_node) = checked(original, start, old_end, kind)?;
-    let (new_root, new_node) = checked(candidate, start, new_end, kind)?;
+    let (old_root, old_node) = checked(original, start, old_end, kind, edition)?;
+    let (new_root, new_node) = checked(candidate, start, new_end, kind, edition)?;
     let mut old = String::new();
     let mut new = String::new();
     exterior(&old_root, &old_node, &mut old);
@@ -100,6 +118,7 @@ mod tests {
             start + old.len(),
             start + replacement.len(),
             kind,
+            RustEdition::E2024,
         )
     }
     #[test]
@@ -134,10 +153,22 @@ mod tests {
         assert!(run("fn f()->i32 { 1 }", "{ 1 }", "2", SlotKind::FunctionBody).is_err());
     }
     #[test]
+    fn opaque_sibling_is_unchanged() {
+        assert_eq!(
+            run(
+                "fn f(){ foo!(); let x = 1; }",
+                "1",
+                "2",
+                SlotKind::Expression
+            ),
+            Ok(())
+        );
+    }
+    #[test]
     fn unsafe_and_macros_are_closed() {
         assert_eq!(
             run("fn f(){ foo!(); }", "foo!()", "x", SlotKind::Expression),
-            Err(SlotError::Unsupported)
+            Err(SlotError::Opaque)
         );
         assert_eq!(
             run(
