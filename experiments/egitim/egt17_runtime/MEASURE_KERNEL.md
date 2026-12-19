@@ -1,16 +1,14 @@
-# EGT-17 measurement kernel: CPU draft only
+# EGT-17 capacity launcher — CPU candidate
 
-This non-launching candidate never loads a model or starts a subprocess. It
-accepts a previously loaded frozen GPU model and observes one predetermined
-public integer-token prompt without decoding or logging model output. It returns
-only numeric token, time and peak metrics. CPU mocks cover early denials only.
-This is not a live measurement or an authorization to call the function.
+The fixed worker reads one hash-pinned request, rechecks the archived strict
+EGT-07 proof, current task status, active independent manifest/lease/profile,
+installed lock and separately pinned launcher sources. The model is loaded
+locally only after revalidation. The existing watchdog owns and reaps its child
+process group; worker output is discarded and only a bounded numeric receipt
+is read. This records one real cold load and generation, not a reload or ETA.
 
-A reviewed launcher remains necessary before any call: independently pin and
-verify this source and imports, bind model index path to the verified model root,
-check every model file and runtime lock before importing ML libraries, validate
-fresh phase authorization and proof against the same lease and live hardware,
-enforce owned process-group watchdog and resource limits, load/reload model and
-validate a complete #129 receipt with same proof. No real model or GPU execution
-is permitted until EGT-07 and resource gates pass. Tests do not establish GPU
-behavior, model-output shape, or watchdog correctness.
+The task status and independently accepted source proof must be authenticated by
+the manager; hashes do not prove approval. The active EGT-17 lease is separate
+from the archived EGT-07 source lease. EGT-07 is currently blocked. No live
+capacity measurement or resource authorization is claimed by these CPU tests.
+Tests patch admission for a benign child; they do not run CUDA or load weights.
