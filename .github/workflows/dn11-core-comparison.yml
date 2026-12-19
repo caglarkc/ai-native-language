@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/dn11_compare.rs'
+      - 'scripts/dn11_materialize.py'
       - '.github/workflows/dn11-core-comparison.yml'
 permissions:
   contents: read
@@ -20,17 +21,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: 2da976c840ac74ebd1bea79d40c2b145a4490760
-          sparse-checkout: docs/spec/vectors
+          sparse-checkout: |
+            docs/spec/vectors
+            reference/py-decoder
           persist-credentials: false
           path: comparison-vectors
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 68fa4473ecfe92a049121d4e4e648784cad73ca0
+          ref: d061bb5497b92f15b7e2306fb5b6d55f81bbdd00
           persist-credentials: false
           path: subject
       - name: Verify pinned Rust and inject comparator
         run: |
-          test "$(git -C subject rev-parse HEAD)" = 68fa4473ecfe92a049121d4e4e648784cad73ca0
+          test "$(git -C subject rev-parse HEAD)" = d061bb5497b92f15b7e2306fb5b6d55f81bbdd00
           mkdir -p subject/prust/prust-format/examples
           cp code/scripts/dn11_compare.rs subject/prust/prust-format/examples/dn11_compare.rs
       - name: Verify vector checkout
@@ -42,3 +45,5 @@ jobs:
         env:
           DN11_VECTORS: ${{ github.workspace }}/comparison-vectors/docs/spec/vectors
         run: cargo run --locked -p prust-format --example dn11_compare
+      - name: Independently materialize synthetic decoded trees
+        run: python3 code/scripts/dn11_materialize.py "$GITHUB_WORKSPACE/comparison-vectors"
