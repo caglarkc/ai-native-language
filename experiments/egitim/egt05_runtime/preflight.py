@@ -81,11 +81,53 @@ def _exclusive(path, obj):
     try: os.fsync(fd)
     finally: os.close(fd)
 
+def install_diagnostics(trainer, phase, seen, torch):
+    """Install opt-in hash-only observation; no inference or RNG mutation."""
+    import random
+    import numpy as np
+    from transformers import TrainerCallback
+    from types import MethodType
+    observations = {}
+    def capture(stage):
+        if stage in observations:
+            raise ValueError("duplicate diagnostic stage")
+        params = {n:p for n,p in trainer.model.named_parameters() if p.requires_grad}
+        grads = {n:p.grad for n,p in params.items()}
+        ns = np.random.get_state()
+        state = {"adapter":_digest(params,torch), "gradient":_digest(grads,torch),
+                 "optimizer":_digest(trainer.optimizer.state_dict(),torch),
+                 "scheduler":_digest(trainer.lr_scheduler.state_dict(),torch),
+                 "torch_rng":_digest(torch.get_rng_state(),torch),
+                 "python_rng":_digest(random.getstate(),torch),
+                 "numpy_rng":_digest((ns[0],ns[1].tolist(),ns[2],ns[3],ns[4]),torch),
+                 "cuda_rng":_digest(torch.cuda.get_rng_state_all(),torch) if torch.cuda.is_initialized() else None,
+                 "microbatches":len(seen)}
+        observations[stage] = state
+    class Hooks(TrainerCallback):
+        def on_train_begin(self,args,state,control,**kw):
+            capture("run_start"); return control
+        def on_step_begin(self,args,state,control,**kw):
+            if phase == "resume" and "restore_pre_forward" not in observations:
+                capture("restore_pre_forward")
+            return control
+        def on_step_end(self,args,state,control,**kw):
+            if state.global_step == 2: capture("step2")
+            return control
+    original = trainer.training_step
+    def training_step(self, model, inputs, *args, **kwargs):
+        result = original(model, inputs, *args, **kwargs)
+        if "first_backward" not in observations: capture("first_backward")
+        return result
+    trainer.training_step = MethodType(training_step, trainer)
+    trainer.add_callback(Hooks())
+    return observations
+
 def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
               identity, lease_path, lease_sha256, bundle_path, bundle_sha256,
               authorization_path, authorization_sha256, phase_seconds, predicted_bytes,
-              checkpoint=None, prior_result=None, prior_sha256=None):
+              checkpoint=None, prior_result=None, prior_sha256=None, diagnostic=False):
     _set_stage("admission")
+    if type(diagnostic) is not bool: raise ValueError("diagnostic flag")
     if phase not in ("continuous", "split_first", "resume"):
         raise ValueError("unknown phase")
     root = Path(root)
@@ -171,6 +213,7 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
     trainer, probe, order, seen = builder.build(manifest_path, manifest_sha256, model_dir,
         lock_path, root / (phase + "-trainer"), 4, previous_probe=prior_probe,
         stop_after=2 if phase == "split_first" else None, resource_check=resource_check)
+    diagnostics = install_diagnostics(trainer, phase, seen, torch) if diagnostic else None
     torch.cuda.reset_peak_memory_stats()
     torch.cuda.synchronize()
     start = time.monotonic()
@@ -205,6 +248,15 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
         target = root / "checkpoint-2"
         snapshot.publish(root / (phase + "-trainer") / "checkpoint-2", target, identity, 4, 2)
         result["checkpoint_manifest_sha256"] = guard.sha_file(target / "manifest.json")
+        if diagnostic:
+            snapshot.verify_resume(target, identity, 4)
+            verified = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+            files = verified["files"]
+            diagnostics["published"] = {"manifest_sha256":result["checkpoint_manifest_sha256"],
+                "adapter_file_sha256":files["adapter_model.safetensors"],
+                "optimizer_file_sha256":files["optimizer.pt"],
+                "scheduler_file_sha256":files["scheduler.pt"],
+                "rng_file_sha256":files["rng_state.pth"]}
     else:
         adapters = {n:p for n,p in trainer.model.named_parameters() if p.requires_grad}
         result["adapter_sha256"] = _digest(adapters, torch)
@@ -217,6 +269,13 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
             logits = trainer.model(input_ids=torch.tensor([[1,1082,1616]], device="cuda")).logits
         result["logits_sha256"] = _digest(logits, torch)
     _set_stage("final_receipt")
+    if diagnostic:
+        _exclusive(root / (phase + ".diagnostics.json"), {"schema":1, "run_id":identity["run"],
+            "phase":phase, "manifest_sha256":manifest_sha256, "lease_sha256":lease_sha256,
+            "bundle_sha256":bundle_sha256, "profile_sha256":safety.profile_digest(observed),
+            "prior_receipt_sha256":prior_sha256, "checkpoint_manifest_sha256":
+                previous.get("checkpoint_manifest_sha256") if previous else result.get("checkpoint_manifest_sha256"),
+            "stages":diagnostics})
     _exclusive(root / (phase + ".result.json"), result)
     return result
 
@@ -239,7 +298,7 @@ def _watch(command, payload, timeout_seconds, environment):
 def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path, identity,
               lease_path, lease_sha256, bundle_path, bundle_sha256,
               authorization_path, authorization_sha256, phase_seconds, predicted_bytes,
-              checkpoint=None, prior_result=None, prior_sha256=None):
+              checkpoint=None, prior_result=None, prior_sha256=None, diagnostic=False):
     """Manager call. An externally approved lease and bundle are mandatory."""
     if type(phase_seconds) is not int or phase_seconds < 6:
         raise ValueError("watchdog phase needs at least 6 seconds")
@@ -269,6 +328,8 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
               "phase_seconds":phase_seconds, "predicted_bytes":predicted_bytes,
               "checkpoint":str(checkpoint) if checkpoint is not None else None,
               "prior_result":str(prior_result) if prior_result is not None else None, "prior_sha256":prior_sha256}
+    if type(diagnostic) is not bool: raise ValueError("diagnostic flag")
+    if diagnostic: config["diagnostic"] = True
     allowed = ("PATH","HOME","VIRTUAL_ENV","LD_LIBRARY_PATH","CUDA_VISIBLE_DEVICES","LANG")
     env = {key:os.environ[key] for key in allowed if key in os.environ}
     env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1",
