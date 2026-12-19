@@ -1,0 +1,5 @@
+# DN-23 semantic and byte coverage
+
+Primary category `semantic/`: sequential/nested/triple shadowing, item/local, parameter reads and writes, captures and closure shadowing, pattern scopes, labels/lifetimes, generic/const parameters, fields/methods/associated items/Self, imports/re-exports/modules, format capture and intra-doc link. Hand-authored annotations are UTF-8 byte spans, source roles and binding labels; they are hypotheses for a matching analysis context, not executed semantic tests.
+
+Primary `bytes/`: empty/whitespace, tabs, BOM, shebang versus inner attribute, CRLF/LF/lone CR/mixed, missing final newline, NUL and invalid UTF-8 sequences. `size/` supplies generated 10 MB table, depth 10,000, 100,000 array entries and 1 MiB line. PLAN project, item, macro, Unicode, comment, literal and edition coverage is in separate maps. The full semantic graph, glob conflict, cfg dual definitions, macro metavariable hygiene and some edition/malformed outcomes remain unverified or uncovered. A source-materialization pass never closes these semantic gaps.

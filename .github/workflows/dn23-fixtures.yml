@@ -20,6 +20,8 @@ jobs:
         run: python3 tests/prust-fixtures/verify_recipes.py
       - name: Check macro source byte digests
         run: python3 tests/prust-fixtures/verify_macro_digests.py
+      - name: Check semantic annotation spans
+        run: python3 tests/prust-fixtures/verify_semantic_spans.py
       - name: Materialize source recipes
         shell: bash
         run: |
