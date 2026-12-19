@@ -1,10 +1,13 @@
 {
   "source": "hand-authored from P-Rust v0.2 §4–5 and PLAN §9.3",
   "expected_content_hex": "efbbbf2f2f780a",
-  "level": "deepest verified L2, else L1, else L0 with reported reason",
-  "opacity": "none, except any reported parse errors",
-  "symbols": [],
-  "occurrences": [],
-  "error_class": null,
-  "note": "UTF-8 BOM"
+  "note": "UTF-8 BOM",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "none",
+  "semantic_reason": "whitespace, comment, shebang, or opaque attribute only; no source definition asserted",
+  "annotations": [],
+  "source_sha256": "93d0ea7dcfc59e2cc838aef10c110fbcfca4f434cb1c6af74de8516bc950fa56",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization",
+  "edition": 2024
 }

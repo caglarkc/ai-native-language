@@ -17,3 +17,5 @@ Names below refer to `unicode/<name>` or `comments/<name>`. Each recipe supplies
 Semantic context and exact chosen representation still require runtime verification; byte spans and source preservation are separate from a resolved semantic graph. No Unicode normalization of stored source bytes is permitted. A comment-only case does not imply macro expansion or compiler execution.
 
 All 24 Unicode expectations state nominal valid L2 and hand-selected declaration/use byte spans and roles. Source bytes remain exact for NFC/NFD; no assertion that source is normalized is made. Parser and semantic verification remain pending.
+
+Comment/doc quality: 24 records now specify source representation, opaque attributes where applicable, selected definition/doc-link byte spans or an explicit no-definition reason. Documentation include assets are L0 and macros are not expanded. Parser and semantic results remain untested.

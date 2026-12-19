@@ -3,9 +3,12 @@
   "expected_content_hex": "2f2f20c3280a",
   "known_construct": "invalid UTF-8 continuation",
   "edition": 2024,
-  "level": "L0",
-  "opacity": "raw byte content",
-  "identifiers": [],
-  "occurrences": [],
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "level_expected": "L0",
+  "source_parse_expectation": "raw bytes retained; Rust syntax parse not assumed",
+  "opacity_expectation": "raw bytes opaque",
+  "semantic_reason": "raw source bytes: no Rust symbol graph asserted",
+  "annotations": [],
+  "source_sha256": "3972b6889d9ca6ef7a1de2e90d103281b1f5e9ad22a104f2160ebf51ab290aca",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
 }

@@ -2,12 +2,14 @@
   "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
   "expected_content_hex": "2f2f206e6f74650a",
   "edition": 2021,
-  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
-  "opacity": "none",
-  "identifiers": [],
-  "doc_link": null,
   "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
-  "error_class": null,
   "coverage": "line comment",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "none",
+  "semantic_reason": "whitespace, comment, shebang, or opaque attribute only; no source definition asserted",
+  "annotations": [],
+  "source_sha256": "529bf06da2e6fa9bdfd33d5de5cc635e23d860b01cb4c3a0120098124ab7d4ce",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
 }

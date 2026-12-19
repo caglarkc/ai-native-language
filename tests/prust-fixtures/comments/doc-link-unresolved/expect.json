@@ -2,24 +2,33 @@
   "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
   "expected_content_hex": "2f2f2f20536565205b604d697373696e67605d2e0a666e20662829207b7d0a",
   "edition": 2021,
-  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
-  "opacity": "none",
-  "identifiers": [
+  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
+  "coverage": "intra-doc unresolved Missing",
+  "runtime_evidence": "not run",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "none",
+  "semantic_reason": "hand-annotated definitions and doc-link occurrences only",
+  "annotations": [
     {
       "spelling": "f",
-      "role": "definition",
       "byte_span": [
         24,
         25
-      ]
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "Missing",
+      "byte_span": [
+        10,
+        17
+      ],
+      "role": "unresolved-doc-link",
+      "binding_or_reason": "missing definition"
     }
   ],
-  "doc_link": {
-    "target": "Missing",
-    "expected": "unresolved with reason"
-  },
-  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
-  "error_class": null,
-  "coverage": "intra-doc unresolved Missing",
-  "runtime_evidence": "not run"
+  "source_sha256": "50d2bfb1db6a5bc5fbc77a935de1c8aee1a79aa708f488f69ebe4a49e843594c",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
 }

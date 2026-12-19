@@ -3,9 +3,12 @@
   "expected_content_hex": "2f2f20610d0a2f2f20620a2f2f20630d",
   "known_construct": "CRLF LF and lone CR",
   "edition": 2024,
-  "level": "deepest verified L2 else L1 else L0 with recorded fallback",
-  "opacity": "none unless parse error reported",
-  "identifiers": [],
-  "occurrences": [],
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "level_expected": "L2 if lossless CST reproduction succeeds; otherwise first verified L1/L0 with recorded fallback",
+  "source_parse_expectation": "SPEC-SORU: lone CR tokenization/error behavior is parser dependent; preserve bytes in every case",
+  "opacity_expectation": "ParseError opaque if parser records an error; otherwise comment trivia",
+  "semantic_reason": "comment text only; no identifier definitions",
+  "annotations": [],
+  "source_sha256": "2fa8dff97b5133134788f427c2a72959d6844c12cd9b9344f11eff57bd7588a6",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
 }

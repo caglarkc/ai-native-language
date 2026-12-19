@@ -2,21 +2,32 @@
   "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
   "expected_content_hex": "235b646f63203d20696e636c7564655f737472212822646f632e74787422295d0a666e20662829207b7d0a",
   "edition": 2021,
-  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
-  "opacity": "include_str macro and doc attribute retained opaque",
-  "identifiers": [
+  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
+  "coverage": "doc include attribute macro retained",
+  "runtime_evidence": "not run",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "doc attribute and include_str token tree opaque",
+  "semantic_reason": "hand-annotated definitions and doc-link occurrences only",
+  "annotations": [
     {
       "spelling": "f",
-      "role": "definition",
       "byte_span": [
         36,
         37
-      ]
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
     }
   ],
-  "doc_link": null,
-  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
-  "error_class": null,
-  "coverage": "doc include attribute macro retained",
-  "runtime_evidence": "not run"
+  "source_sha256": "0e0d8cc77a69fad84bdd7fc990aba96bea44e70dd1821249c67bc53a154fc16c",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization",
+  "additional_files": [
+    {
+      "path": "doc.txt",
+      "level_expected": "L0",
+      "expected_content_hex": "65787465726e616c20646f63730a",
+      "semantic_reason": "non-Rust file; macro not expanded"
+    }
+  ]
 }

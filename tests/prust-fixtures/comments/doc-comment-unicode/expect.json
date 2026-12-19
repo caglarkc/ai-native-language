@@ -2,21 +2,24 @@
   "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
   "expected_content_hex": "2f2f2f20c3b66cc3a7c3bc20f09fa6800a666e20662829207b7d0a",
   "edition": 2021,
-  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
-  "opacity": "none",
-  "identifiers": [
+  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
+  "coverage": "unicode and emoji in doc comment",
+  "runtime_evidence": "not run",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "none",
+  "semantic_reason": "hand-annotated definitions and doc-link occurrences only",
+  "annotations": [
     {
       "spelling": "f",
-      "role": "definition",
       "byte_span": [
         20,
         21
-      ]
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
     }
   ],
-  "doc_link": null,
-  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
-  "error_class": null,
-  "coverage": "unicode and emoji in doc comment",
-  "runtime_evidence": "not run"
+  "source_sha256": "f9b182b86003c29993d061a0c638a272c02f595f6b9009aafe4e1091927c283a",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
 }

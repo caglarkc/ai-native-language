@@ -1,10 +1,13 @@
 {
   "source": "hand-authored from P-Rust v0.2 §4–5 and PLAN §9.3",
   "expected_content_hex": "fffe",
-  "level": "L0",
-  "opacity": "raw",
-  "symbols": [],
-  "occurrences": [],
-  "error_class": null,
-  "note": "invalid UTF-8 source"
+  "note": "invalid UTF-8 source",
+  "level_expected": "L0",
+  "source_parse_expectation": "raw bytes retained; Rust syntax parse not assumed",
+  "opacity_expectation": "raw bytes opaque",
+  "semantic_reason": "raw source bytes: no Rust symbol graph asserted",
+  "annotations": [],
+  "source_sha256": "b3d510ef04275ca8e698e5b3cbb0ece3949ef9252f0cdc839e9ee347409a2209",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization",
+  "edition": 2024
 }

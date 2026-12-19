@@ -2,21 +2,24 @@
   "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
   "expected_content_hex": "2f2f2f20606060727573740a2f2f2f20666e206578616d706c652829207b7d0a2f2f2f206060600a666e20662829207b7d0a",
   "edition": 2021,
-  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
-  "opacity": "none",
-  "identifiers": [
+  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
+  "coverage": "doc code fence is comment",
+  "runtime_evidence": "not run",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "none",
+  "semantic_reason": "hand-annotated definitions and doc-link occurrences only",
+  "annotations": [
     {
       "spelling": "f",
-      "role": "definition",
       "byte_span": [
         43,
         44
-      ]
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
     }
   ],
-  "doc_link": null,
-  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
-  "error_class": null,
-  "coverage": "doc code fence is comment",
-  "runtime_evidence": "not run"
+  "source_sha256": "9549d82ab240c8498c4fc972fbdf0c79c6401fec49800f88975deb3af2111b07",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
 }

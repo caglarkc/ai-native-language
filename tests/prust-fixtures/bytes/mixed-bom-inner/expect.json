@@ -3,9 +3,12 @@
   "expected_content_hex": "efbbbf23215b616c6c6f7728646561645f636f6465295d0d0a",
   "known_construct": "BOM and inner attribute",
   "edition": 2024,
-  "level": "deepest verified L2 else L1 else L0 with recorded fallback",
-  "opacity": "none unless parse error reported",
-  "identifiers": [],
-  "occurrences": [],
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "attribute opaque",
+  "semantic_reason": "whitespace, comment, shebang, or opaque attribute only; no source definition asserted",
+  "annotations": [],
+  "source_sha256": "efcbd6ffaed726d6a4110944693e4de582d3c8ab0c55d3028b383baa001828b5",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
 }
