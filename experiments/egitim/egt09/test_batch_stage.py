@@ -39,4 +39,31 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError): b.submit(ex,batch,"unknown","sft","",lambda _,t:action(t))
             altered={**batch,"requests":batch["requests"][:-1]}
             with self.assertRaises(ValueError): b.submit(ex,altered,"0","sft","",lambda _,t:action(t))
+    def test_reply_repair_and_coverage(self):
+        with tempfile.TemporaryDirectory() as root:
+            ex,shots=setup(root); batch=b.plan(ex,shots)
+            initial=b.submit(ex,batch,"0","baseline","ok",lambda _,t:action(t))
+            def reply(req,status):
+                return {"schema":1,"run":ex.run,"release_sha256":ex.trusted_sha,"summary_release_sha256":ex.summary_sha,"task_id":req["task_id"],"arm":req["arm"],"turn":req["turn"],"request_sha256":fh.digest(req),"action_sha256":req["action_sha256"],"status":status}
+            p=ex.path("0","baseline",0,"reply"); fh.create(p,reply(initial,"FAIL"))
+            self.assertEqual(b.accept_reply(ex,"0","baseline",0,p),"FAIL")
+            with self.assertRaises(FileExistsError): b.accept_reply(ex,"0","baseline",0,p)
+            repair=b.repair_request(ex,batch,"0","baseline")
+            self.assertEqual(repair["prompt"],batch["requests"][0]["prompt"]+"\ncargo check failed")
+            req=b.submit_repair(ex,"0","baseline","ok",lambda _,t:action(t))
+            p=ex.path("0","baseline",1,"reply"); fh.create(p,reply(req,"PASS"))
+            self.assertEqual(b.accept_reply(ex,"0","baseline",1,p),"PASS")
+            other=b.submit(ex,batch,"0","sft","ok",lambda _,t:action(t))
+            bad=reply(other,"PASS"); bad["arm"]="baseline"
+            p=ex.path("0","sft",0,"reply"); fh.create(p,bad)
+            self.assertEqual(b.accept_reply(ex,"0","sft",0,p),"INVALID")
+            with self.assertRaises(ValueError): b.repair_request(ex,batch,"0","sft")
+            results=b.finish(ex)
+            self.assertEqual(len(results),80)
+            self.assertEqual(sum(x["status"]=="checked" for x in results),1)
+            self.assertEqual(results[0]["request"]["turn"],1)
+            self.assertTrue(all("request" not in x for x in results if x["status"]!="checked"))
+            with self.assertRaises(ValueError): b.finish(ex)
+            with self.assertRaises(ValueError): b.submit(ex,batch,"1","sft","",lambda _,t:action(t))
+
 if __name__ == "__main__": unittest.main()
