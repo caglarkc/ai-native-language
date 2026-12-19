@@ -42,7 +42,7 @@ def validate_task(task):
     if any(not isinstance(task[k], str) or not task[k] for k in ("id", "before", "instruction", "revision", "path")):
         raise ValueError("task fields")
     path = task["path"]
-    if path.startswith("/") or "\\" in path or any(part in ("", ".", "..") for part in path.split("/")):
+    if path != "src/lib.rs":
         raise ValueError("task path")
     raw = task["before"].encode("utf-8")
     start, end = task["start"], task["end"]
@@ -69,6 +69,12 @@ def validate_bound_action(action, task):
     op["replacement"].encode("utf-8")
     return action
 
+def bridge_manifest(action, task):
+    validate_bound_action(action, task)
+    op = action["operations"][0]
+    return {**{k: action[k] for k in ("schema_version", "fixture_id", "revision", "base_sha256")},
+            "operations": [{k: op[k] for k in ("path", "start", "end", "replacement")}]}
+
 def evaluate(task, shots, generator, validate_action, check, tokenizer, adapter):
     """The trusted task is bound to the original snapshot for both turns."""
     validate_task(task)
@@ -83,10 +89,10 @@ def evaluate(task, shots, generator, validate_action, check, tokenizer, adapter)
                 return {"task_id":public["id"], "arm":adapter, "status":"context_overflow", "turns":turn}
             response = generator.generate(prompt, arm=adapter, do_sample=False, max_new_tokens=384)
             action = validate_bound_action(validate_action(response, json.loads(canonical(public))), public)
-            action = json.loads(canonical(action))
+            action = json.loads(canonical(bridge_manifest(action, public)))
             state = check(json.loads(canonical(action)), json.loads(canonical(public)))
             if state == ("PASS", "NOT_RUN"):
-                return {"task_id":public["id"], "arm":adapter, "status":"check_pass", "turns":turn+1, "private_action":action}
+                return {"task_id":public["id"], "arm":adapter, "status":"check_pass", "turns":turn+1, "private_action":action, "kind":public["kind"]}
             if state != ("FAIL", "NOT_RUN"):
                 raise ValueError("invalid check-only status")
             if turn == 0:

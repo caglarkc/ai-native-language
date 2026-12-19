@@ -1,4 +1,6 @@
 import hashlib
+import importlib.util
+from pathlib import Path
 import unittest
 import paired as p
 
@@ -22,7 +24,7 @@ class Tests(unittest.TestCase):
                 calls.append(1); return ("FAIL","NOT_RUN") if len(calls)==1 else ("PASS","NOT_RUN")
             result = p.evaluate(task, shots,g,lambda a,t:action(t),check,Tokenizer(),arm)
             self.assertEqual(result["status"],"check_pass")
-            self.assertEqual((result["task_id"], result["arm"], result["private_action"]), ("x",arm,action(task)))
+            self.assertEqual((result["task_id"], result["arm"], result["private_action"]), ("x",arm,p.bridge_manifest(action(task),task)))
         self.assertEqual(g.calls[0][0],g.calls[2][0]); self.assertEqual(g.calls[1][0],g.calls[3][0])
         self.assertEqual(g.calls[0][1]["max_new_tokens"],384)
         with self.assertRaises(ValueError): p.bind_shots(rows,["0","0"],hashlib.sha256(p.canonical(rows).encode()).hexdigest())
@@ -70,4 +72,15 @@ class Tests(unittest.TestCase):
             self.assertEqual(out["status"],"check_pass")
             self.assertEqual([r[1]["before"] for r in seen],["abc","abc"])
             self.assertEqual(out["private_action"]["operations"][0]["replacement"],"z")
+    def test_real_egt18_manifest_abi(self):
+        path=Path(__file__).resolve().parents[3] / "scripts/egt18/manifest.py"
+        spec=importlib.util.spec_from_file_location("egt18_manifest",path)
+        m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        for kind in ("replace_expr", "replace_fn_body"):
+            t=task(); t["kind"]=kind
+            manifest=p.bridge_manifest(action(t),t)
+            result=m.apply_manifest(p.canonical(manifest).encode(),t["before"].encode(),t["id"],t["revision"])
+            self.assertEqual(result,b"z")
+            bad=action(t); bad["operations"][0]["path"]="src/other.rs"
+            with self.assertRaises(ValueError): p.bridge_manifest(bad,t)
 if __name__ == "__main__": unittest.main()
