@@ -1,0 +1,17 @@
+name: EGT17 CPU preparation
+on:
+  pull_request:
+    paths:
+      - 'experiments/egitim/egt17_runtime/**'
+      - '.github/workflows/egt17-cpu.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s experiments/egitim/egt17_runtime -v
+      - run: python3 -O -B -m unittest discover -s experiments/egitim/egt17_runtime -v
