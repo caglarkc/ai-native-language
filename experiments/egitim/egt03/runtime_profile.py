@@ -11,8 +11,8 @@ LINE = re.compile(r"^([A-Za-z0-9_.-]+)==([^ ;\\]+)")
 TORCH = "torch @ https://download-r2.pytorch.org/whl/cu128/torch-2.8.0%2Bcu128-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=4354fc05bb79b208d6995a04ca1ceef6a9547b1c4334435574353d381c55087c"
 
 def target():
-    if sys.implementation.name != "cpython" or tuple(sys.version_info[:3]) != (3, 12, 13):
-        raise ValueError("requires CPython 3.12.13")
+    if sys.implementation.name != "cpython" or tuple(sys.version_info[:3]) != (3, 12, 16):
+        raise ValueError("requires CPython 3.12.16")
     if sys.platform != "linux" or platform.machine() != "x86_64":
         raise ValueError("requires Linux x86_64")
     family, version = platform.libc_ver()

@@ -1,0 +1,21 @@
+name: Editor integration contract
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  receipt-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/editor/test_integration_harness.py
+      - run: |
+          set +e
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/editor/integration_harness.py
+          result=$?
+          set -e
+          test "$result" -eq 2

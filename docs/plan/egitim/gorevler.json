@@ -134,18 +134,18 @@
       "role": "manager",
       "title": "Donanım ve yetki kontrolü",
       "deps": [],
-      "status": "blocked",
+      "status": "done",
       "evidence": [
         "docs/operations/2026-12-18-colab-donanim-gozlemi.md",
-        "docs/operations/2026-12-19-egt06-ilk-tahsis.md"
+        "docs/operations/2026-12-19-egt06-ilk-tahsis.md",
+        "docs/operations/2026-12-19-egt06-07-ikinci-tahsis.md"
       ],
       "outputs": [
         "A100 veya G4 gerçek profili, ortam ve F00 koşulları kaydedildi"
       ],
       "acceptance": [
         "A100 veya G4 gerçek profilinde boş/toplam bellek, native BF16, donanım ve yetki ölçülüp ilk kapasite olasılığı kaydedildi. Modelin gerçek fit kanıtı EGT-07 ve uzun koşu uygunluğu EGT-17 kapsamındadır"
-      ],
-      "blocker": "İlk canlı tahsiste CPython 3.12.16, pinli ortam kilidindeki 3.12.13 ile uyuşmuyor; native BF16 ve kilitli ABI ölçülmedi."
+      ]
     },
     {
       "id": "EGT-07",
@@ -158,14 +158,18 @@
         "EGT-06",
         "EGT-18"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "blocked",
+      "evidence": [
+        "docs/operations/2026-12-19-egt06-07-ikinci-tahsis.md",
+        "docs/operations/2026-12-19-egt07-parite-sonucu.md"
+      ],
       "outputs": [
         "Kısa profilde sonlu gradyan, gerçek update, tam restore ve parite doğrulandı"
       ],
       "acceptance": [
         "Yalnız ayrık atılacak sentetik örneklerle gradyan, gerçek update, template mask ve tam restore kanıtlandı. Bu adapter ve optimizer eğitime taşınmadı"
-      ]
+      ],
+      "blocker": "Son yetkili sentetik restore denemesinde adapter, optimizer ve sabit logit strict paritesi başarısız; kök neden kanıtlanmadı. Yeni GPU koşusu yetkisi yok."
     },
     {
       "id": "EGT-08",
