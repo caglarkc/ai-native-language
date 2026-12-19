@@ -3,3 +3,5 @@
 pub mod editor_slots;
 
 pub mod source_links;
+
+pub mod source_candidates;
