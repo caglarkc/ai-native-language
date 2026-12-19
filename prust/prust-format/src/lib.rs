@@ -290,3 +290,5 @@ pub mod struct_index;
 pub mod project_model;
 
 pub mod import_report;
+
+pub mod semantic_wire;
