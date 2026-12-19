@@ -22,7 +22,7 @@ class TestPreflight(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(preflight._diagnostic_stage(value), "unknown")
         with self.assertRaisesRegex(RuntimeError, "stage: training") as error:
-            preflight._watch([sys.executable, "-c", "import sys; sys.stderr.write('secret-path\\\nEGT07_STAGE=training\\\n'); sys.exit(1)"], b"", 5, {})
+            preflight._watch([sys.executable, "-c", "import sys; sys.stderr.write('secret-path\\nEGT07_STAGE=training\\n'); sys.exit(1)"], b"", 5, {})
         self.assertNotIn("secret-path", str(error.exception))
 
     def test_watchdog_kills_only_own_benign_child(self):
