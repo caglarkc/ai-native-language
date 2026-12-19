@@ -6,7 +6,8 @@ import production_worker as w
 
 def rows(split,n): return [{"metadata":{"fixture_id":f"{split}-{i}","split":split}} for i in range(n)]
 class Trainer:
-    def __init__(self, data):
+    def __init__(self, data, dev=None):
+        self.dev_dataset=dev or rows("dev",16)
         self.train_dataset=data; self.data_collator=lambda batch: batch
         self.args=SimpleNamespace(num_train_epochs=1,gradient_accumulation_steps=4,per_device_train_batch_size=1,save_steps=16,save_only_model=False,load_best_model_at_end=False,bf16=True,fp16=False,output_dir="/fake")
         self.state=SimpleNamespace(global_step=0,max_steps=32); self.cb=None; self.resume=None
@@ -18,6 +19,8 @@ class Trainer:
             self.data_collator([self.train_dataset[i]])
             if (i+1)%64==0:
                 self.state.global_step=(i+1)//4; self.cb.on_save(self.args,self.state,None)
+        # Epoch evaluation uses the same collator, after the last save.
+        for row in self.dev_dataset: self.data_collator([row])
 class Tests(unittest.TestCase):
     def test_train_and_resume_call(self):
         for resume in (None,"/same-run-checkpoint"):
@@ -28,6 +31,10 @@ class Tests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as root:
                 result=w.run(guard=guard,builder=builder,bridge=bridge,callback_type=object,sequential_sampler=lambda x:x,tokenizer=None,train_rows=train,dev_rows=dev,model_directory="/model",output_dir="/out",checkpoint_root=root,identity=ident,gates=gates,run_id="r",resume=resume)
             self.assertEqual(result["global_step"],32); self.assertEqual(trainer.resume,resume)
+            with self.assertRaises(ValueError): trainer.data_collator([{"metadata":{"fixture_id":"other","split":"dev"}}])
+            with self.assertRaises(ValueError): trainer.data_collator([{"metadata":{"fixture_id":"dev-0","split":"train"}}])
+            with self.assertRaises(ValueError): trainer.data_collator([train[0],dev[0]])
+            with self.assertRaises(ValueError): trainer.data_collator([])
             self.assertEqual(bridge.publish.call_count,1 if resume else 2)
             trainer.cb.on_step_begin(trainer.args,trainer.state,None)
             trainer.cb.on_pre_optimizer_step(trainer.args,trainer.state,None)

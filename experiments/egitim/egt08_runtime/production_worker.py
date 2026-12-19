@@ -17,6 +17,9 @@ def run(*, guard, builder, bridge, callback_type, sequential_sampler, tokenizer,
         raise ValueError("train order")
     if any(r["metadata"]["split"] != "dev" for r in dev_rows):
         raise ValueError("dev split")
+    dev_order = [r["metadata"]["fixture_id"] for r in dev_rows]
+    if len(set(dev_order)) != 16 or set(order) & set(dev_order):
+        raise ValueError("dev identity")
     # The EGT-04 builder revalidates every encoded row and freezes the BF16 base.
     trainer = builder.build_trainer(model_directory, tokenizer, train_rows, output_dir,
         {k:gates[k] for k in ("egt02", "egt03", "egt04", "egt06", "egt18")}, dev_rows)
@@ -30,9 +33,29 @@ def run(*, guard, builder, bridge, callback_type, sequential_sampler, tokenizer,
             raise ValueError("resume checkpoint identity or cursor")
         prior = list(info["order_prefix"])
     original_collator = trainer.data_collator
+    approved = {row["metadata"]["fixture_id"]: row for row in train_rows + dev_rows}
     def collator(rows):
-        seen.extend(row["metadata"]["fixture_id"] for row in rows)
-        return original_collator(rows)
+        # Training and epoch evaluation share this collator. Reject altered or
+        # unknown rows, but record only the actual train stream for checkpoints.
+        batch_splits = set()
+        batch_train = []
+        for row in rows:
+            try:
+                meta = row["metadata"]
+                ident = meta["fixture_id"]
+                split = meta["split"]
+                if split not in ("train", "dev") or ident not in approved or row != approved[ident]:
+                    raise ValueError("unknown or altered collator row")
+            except (KeyError, TypeError):
+                raise ValueError("invalid collator row") from None
+            batch_splits.add(split)
+            if split == "train":
+                batch_train.append(ident)
+        if not rows or len(batch_splits) != 1:
+            raise ValueError("empty or mixed collator batch")
+        result = original_collator(rows)
+        seen.extend(batch_train)
+        return result
     trainer.data_collator = collator
     published = {}
     root = Path(checkpoint_root)
