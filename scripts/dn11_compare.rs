@@ -866,6 +866,92 @@ fn main() {
         );
     }
 
+    // Two contexts: symbol ID zero is a framing placeholder, not a semantic identity.
+    let ctx_files = vec![files::Entry {
+        path: b"a.rs".to_vec(),
+        mode: 0,
+        payload: files::Payload::File {
+            level: 2,
+            edition: 0,
+            content_ref: 0,
+            content_hash: Sha256::digest(b"a").into(),
+        },
+    }];
+    let ctx_chunks = vec![syntax::Chunk {
+        file: 0,
+        records: vec![
+            syntax::Record::Node {
+                kind: 269,
+                children: 1,
+            },
+            syntax::Record::Node {
+                kind: 102,
+                children: 1,
+            },
+            syntax::Record::Token {
+                kind: 118,
+                string: 0,
+            },
+        ],
+    }];
+    let no_chunks: Vec<syntax::Chunk> = vec![];
+    let ctx_strings = ["a"];
+    let ctx_contents = vec![(0, b"a".to_vec())];
+    let ctx = prust_format::semantic_wire::Context {
+        files: &ctx_files,
+        strings: &ctx_strings,
+        cst: &ctx_chunks,
+        tokens: &no_chunks,
+        contexts: 2,
+        max_records: 10,
+        max_bytes: 100,
+    };
+    let sym = rows(&[
+        &[0, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0],
+        &[1, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0],
+    ]);
+    let occ = rows(&[&[0, 0, 0, 0, 1, 0, 0, 1, 0], &[1, 0, 0, 0, 1, 0, 0, 1, 0]]);
+    let scp = rows(&[
+        &[0, 0, 0, 0, 0, 1, 0, 1, 0, 0],
+        &[1, 0, 0, 0, 0, 1, 0, 1, 0, 0],
+    ]);
+    assert_eq!(
+        sym,
+        unhex("02 0c 00 00 00 00 00 01 02 01 00 00 00 00 0c 01 00 00 00 00 01 02 01 00 00 00 00")
+    );
+    assert_eq!(
+        occ,
+        unhex("02 09 00 00 00 00 01 00 00 01 00 09 01 00 00 00 01 00 00 01 00")
+    );
+    assert_eq!(
+        scp,
+        unhex("02 0a 00 00 00 00 00 01 00 01 00 00 0a 01 00 00 00 00 01 00 01 00 00")
+    );
+    let ids = prust_format::semantic_wire::symbols(&sym, &ctx).unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(
+        prust_format::semantic_wire::occurrences(&occ, &ctx, &ids),
+        Ok(())
+    );
+    assert_eq!(
+        prust_format::scopes::validate(&scp, &sym, &ctx, &ctx_contents),
+        Ok(())
+    );
+    let mut missing = ids.clone();
+    missing.remove(&(1, 0));
+    assert_eq!(
+        prust_format::semantic_wire::occurrences(&occ, &ctx, &missing),
+        Err(prust_format::semantic_wire::Error::Reference)
+    );
+    let partial = rows(&[
+        &[0, 0, 0, 0, 0, 1, 0, 1, 0, 0],
+        &[1, 0, 0, 0, 0, 1, 0, 0, 0],
+    ]);
+    assert_eq!(
+        prust_format::scopes::validate(&partial, &sym, &ctx, &ctx_contents),
+        Err(prust_format::scopes::Error::Reference)
+    );
+
     // Frozen single-byte corruption recipes, with the section digest repaired where specified.
     let original = unhex(&std::fs::read_to_string(format!("{vectors}/empty-rs-l2.hex")).unwrap());
     for (name, expected) in [
