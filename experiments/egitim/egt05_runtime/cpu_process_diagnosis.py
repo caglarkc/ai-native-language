@@ -89,7 +89,7 @@ def child(mode, root, diagnostic=False):
     model = get_peft_model(Tiny(),LoraConfig(r=2,lora_alpha=4,target_modules=["linear"],lora_dropout=0.05))
     trainer = Ordered(model=model,args=args,train_dataset=rows,data_collator=collate,
                       callbacks=[Observe()]+([Halt()] if mode=="split" else []))
-    diagnostics = preflight.install_diagnostics(trainer, mode, seen, torch) if diagnostic else None
+    diagnostics = preflight.install_diagnostics(trainer, mode, seen, torch, lambda: None) if diagnostic else None
     trainer.train(resume_from_checkpoint=str(checkpoint) if mode=="resume" else None)
     require(trainer.state.max_steps==4, "schedule")
     require(trainer.state.global_step==(2 if mode=="split" else 4), "step")
@@ -97,6 +97,22 @@ def child(mode, root, diagnostic=False):
     if mode=="split":
         synthetic_snapshot.publish(root/mode/"checkpoint-2",checkpoint,identity,4,2)
         synthetic_snapshot.verify_resume(checkpoint,identity,4)
+        if diagnostic:
+            class HashGuard:
+                @staticmethod
+                def sha_file(path): return hashlib.sha256(path.read_bytes()).hexdigest()
+            diagnostics["published"] = preflight.diagnostic_publication(synthetic_snapshot,checkpoint,identity,HashGuard)
+    if diagnostic:
+        phase = "split_first" if mode == "split" else "resume" if mode == "resume" else "continuous"
+        mock = {"run_id":"cpu", "phase":phase, "manifest_sha256":"a"*64,
+                "lease_sha256":"b"*64, "bundle_sha256":"c"*64, "profile_sha256":"d"*64}
+        if phase == "split_first": mock["checkpoint_manifest_sha256"] = diagnostics["published"]["manifest_sha256"]
+        envelope = preflight.diagnostic_envelope(mock,diagnostics,None)
+        require(preflight.verify_diagnostics(mock,envelope,None),"diagnostic envelope")
+        broken = dict(envelope); broken["result_sha256"] = "0"*64
+        try: preflight.verify_diagnostics(mock,broken,None)
+        except ValueError: pass
+        else: raise ValueError("bad envelope accepted")
     print("CPU_RECEIPT="+json.dumps({"pid":os.getpid(),"seen":seen,"states":observations,"diagnostics":diagnostics},sort_keys=True))
 
 def main():
