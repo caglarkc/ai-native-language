@@ -304,6 +304,9 @@ mod unix {
             let key: Vec<u8> = entry.path.iter().map(u8::to_ascii_lowercase).collect();
             let previous = folded.entry(key).or_default();
             for old in previous.iter() {
+                if collisions.len() >= limits.max_entries {
+                    return Err(Error::Limit);
+                }
                 collisions.push((old.clone(), entry.path.clone()));
             }
             previous.push(entry.path.clone());
