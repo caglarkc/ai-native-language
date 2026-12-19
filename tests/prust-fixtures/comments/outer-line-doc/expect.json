@@ -1,0 +1,22 @@
+{
+  "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
+  "expected_content_hex": "2f2f2f204150490a666e20662829207b7d0a",
+  "edition": 2021,
+  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
+  "opacity": "none",
+  "identifiers": [
+    {
+      "spelling": "f",
+      "role": "definition",
+      "byte_span": [
+        11,
+        12
+      ]
+    }
+  ],
+  "doc_link": null,
+  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
+  "error_class": null,
+  "coverage": "outer line doc",
+  "runtime_evidence": "not run"
+}

@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "path_hex": "6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f2f20536565205b605468696e67605d2e0a737472756374205468696e673b0a"
+    }
+  ],
+  "environment": {},
+  "materialization": "isolated root; macro is never executed"
+}

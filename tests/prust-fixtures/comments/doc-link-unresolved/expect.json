@@ -1,0 +1,25 @@
+{
+  "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
+  "expected_content_hex": "2f2f2f20536565205b604d697373696e67605d2e0a666e20662829207b7d0a",
+  "edition": 2021,
+  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
+  "opacity": "none",
+  "identifiers": [
+    {
+      "spelling": "f",
+      "role": "definition",
+      "byte_span": [
+        24,
+        25
+      ]
+    }
+  ],
+  "doc_link": {
+    "target": "Missing",
+    "expected": "unresolved with reason"
+  },
+  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
+  "error_class": null,
+  "coverage": "intra-doc unresolved Missing",
+  "runtime_evidence": "not run"
+}

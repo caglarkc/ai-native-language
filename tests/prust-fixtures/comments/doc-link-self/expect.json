@@ -1,0 +1,25 @@
+{
+  "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
+  "expected_content_hex": "2f2f2f20536565205b605468696e67605d2e0a737472756374205468696e673b0a",
+  "edition": 2021,
+  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
+  "opacity": "none",
+  "identifiers": [
+    {
+      "spelling": "Thing",
+      "role": "definition",
+      "byte_span": [
+        26,
+        31
+      ]
+    }
+  ],
+  "doc_link": {
+    "target": "Thing",
+    "expected": "definition Thing"
+  },
+  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
+  "error_class": null,
+  "coverage": "intra-doc link Thing",
+  "runtime_evidence": "not run"
+}

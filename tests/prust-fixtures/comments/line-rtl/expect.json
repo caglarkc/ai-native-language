@@ -1,0 +1,13 @@
+{
+  "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
+  "expected_content_hex": "2f2f20d985d8b1d8add8a8d8a70a",
+  "edition": 2021,
+  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
+  "opacity": "none",
+  "identifiers": [],
+  "doc_link": null,
+  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
+  "error_class": null,
+  "coverage": "right-to-left comment",
+  "runtime_evidence": "not run"
+}
