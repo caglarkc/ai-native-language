@@ -1,0 +1,16 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "666e206628783a2069333229207b206d617463682078207b20792069662079203e2030203d3e2028292c205f203d3e202829207d207d0a",
+  "edition": 2024,
+  "known_construct": "match guard",
+  "declaration_names": [
+    "f",
+    "x",
+    "y"
+  ],
+  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
+  "opacity": "parse errors opaque if present; no macro expansion",
+  "error_class": null,
+  "runtime_evidence": "not run"
+}

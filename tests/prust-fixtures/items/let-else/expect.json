@@ -1,0 +1,16 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "666e206628783a204f7074696f6e3c6933323e29207b206c657420536f6d65287929203d207820656c7365207b2072657475726e3b207d3b207d0a",
+  "edition": 2024,
+  "known_construct": "let else",
+  "declaration_names": [
+    "f",
+    "x",
+    "y"
+  ],
+  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
+  "opacity": "parse errors opaque if present; no macro expansion",
+  "error_class": null,
+  "runtime_evidence": "not run"
+}

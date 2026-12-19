@@ -1,0 +1,12 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "75736520636f72653a3a7b666d742c206d656d7d3b0a",
+  "edition": 2024,
+  "known_construct": "nested import tree",
+  "declaration_names": [],
+  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
+  "opacity": "parse errors opaque if present; no macro expansion",
+  "error_class": null,
+  "runtime_evidence": "not run"
+}

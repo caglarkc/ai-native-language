@@ -1,0 +1,14 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "666e20662829207b206c6574205f203d2027646f6e653a207b20627265616b2027646f6e6520313b207d3b207d0a",
+  "edition": 2024,
+  "known_construct": "labeled block break value",
+  "declaration_names": [
+    "f"
+  ],
+  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
+  "opacity": "parse errors opaque if present; no macro expansion",
+  "error_class": null,
+  "runtime_evidence": "not run"
+}

@@ -1,0 +1,14 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "756e736166652065787465726e20224322207b20666e20666f726569676e28293b207d0a",
+  "edition": 2024,
+  "known_construct": "unsafe extern block",
+  "declaration_names": [
+    "foreign"
+  ],
+  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
+  "opacity": "D14 opaque construct; preserve bytes",
+  "error_class": null,
+  "runtime_evidence": "not run"
+}

@@ -1,0 +1,16 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "756e696f6e2055207b20783a207533322c20793a20663332207d0a",
+  "edition": 2024,
+  "known_construct": "union item",
+  "declaration_names": [
+    "U",
+    "x",
+    "y"
+  ],
+  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
+  "opacity": "D14 opaque construct; preserve bytes",
+  "error_class": null,
+  "runtime_evidence": "not run"
+}

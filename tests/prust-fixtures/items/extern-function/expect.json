@@ -1,0 +1,14 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "65787465726e2022432220666e20662829207b7d0a",
+  "edition": 2024,
+  "known_construct": "extern ABI function",
+  "declaration_names": [
+    "f"
+  ],
+  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
+  "opacity": "D14 opaque construct; preserve bytes",
+  "error_class": null,
+  "runtime_evidence": "not run"
+}
