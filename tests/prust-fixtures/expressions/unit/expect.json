@@ -26,8 +26,8 @@
       "binding_or_reason": "f"
     }
   ],
-  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "source_parse_expectation": "valid edition-2021 syntax; L2 expected with byte-identical reproduction",
   "level_expected": "L2",
   "opacity_expectation": "none",
-  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
+  "semantic_context": "edition 2021; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
 }
