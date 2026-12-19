@@ -16,14 +16,23 @@ for path in recipes:
     recipe_bytes=git(path); recipe=json.loads(recipe_bytes); expect=json.loads(git(path.replace("/input/recipe.json","/expect.json")))
     namespace["validate"](recipe["entries"])
     edition=expect.get("edition",recipe.get("edition")); level=expect.get("level_expected")
-    for entry in recipe["entries"]:
-        if entry["kind"]!="file" or not bytes.fromhex(entry["path_hex"]).endswith(b".rs"): continue
+    sources=[entry for entry in recipe["entries"] if entry["kind"]=="file" and bytes.fromhex(entry["path_hex"]).endswith(b".rs")]
+    if not sources:
+        results.append({"recipe":path,"status":"no_rust_source"})
+    for entry in sources:
         data=namespace["content"](entry); digest=hashlib.sha256(data).hexdigest()
         item={"recipe":path,"recipe_sha256":hashlib.sha256(recipe_bytes).hexdigest(),"path_hex":entry["path_hex"],"sha256":digest,"edition":edition,"expected_level":level,"stack_bytes":STACK}
         if edition not in (2015,2018,2021,2024) or not isinstance(level,str): item.update(status="unclassified"); results.append(item); continue
-        try: data.decode("utf-8"); utf8=True
-        except UnicodeDecodeError: utf8=False
-        if not utf8 and level=="L0": item.update(status="expected_L0_not_tested"); results.append(item); continue
+        expected_digest=expect.get("source_sha256",expect.get("expected_sha256"))
+        if len(sources)==1 and expected_digest and expected_digest != digest:
+            item.update(status="fixture_digest_mismatch", expected_sha256=expected_digest); results.append(item); continue
+        if level.startswith("L0"):
+            item.update(status="expected_L0_not_tested"); results.append(item); continue
+        if not level.startswith("L2"):
+            item.update(status="expected_fallback_not_tested"); results.append(item); continue
+        try: data.decode("utf-8")
+        except UnicodeDecodeError:
+            item.update(status="invalid_utf8_for_expected_L2"); results.append(item); continue
         start=time.monotonic()
         try:
             p=subprocess.run([sys.argv[1],str(edition),digest,str(STACK)],input=data,capture_output=True,timeout=60)
