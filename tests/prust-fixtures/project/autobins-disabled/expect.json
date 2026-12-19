@@ -31,10 +31,67 @@
     }
   ],
   "files": "byte-identical on export",
-  "level": "non-Rust files L0; Rust files deepest verified L2, L1 or L0 with reported fallback",
-  "opacity": "as reported for source constructs; macro contents remain opaque",
-  "symbols_and_occurrences": "not asserted by this source-tree case",
   "error_class": null,
   "coverage": "autobins disabled but file retained",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust source"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "7372632f62696e",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "7372632f62696e2f69676e6f7265642e7273",
+      "kind": "file",
+      "level_expected": "L2 under successful lossless validation",
+      "opacity": "none",
+      "symbols": [
+        {
+          "name": "main",
+          "role": "definition",
+          "span": [
+            3,
+            7
+          ]
+        }
+      ],
+      "occurrences": [],
+      "semantic_reason": "main definition; no identifier uses; Cargo target is absent; semantic analysis of this file is not assumed",
+      "spec_question": "L2 validation failure requires L1/L0 fallback and explicit reason; precise parser outcome untested"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2 under successful lossless validation",
+      "opacity": "none",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "comment-only source; no definitions or identifier uses",
+      "spec_question": "L2 validation failure requires L1/L0 fallback and explicit reason; precise parser outcome untested"
+    }
+  ],
+  "cargo_model_manual": "app 2015 library; ignored.rs not a target because autobins false",
+  "default_context": "edition and target per cargo_model_manual; no build or proc-macro execution; unix dependency only when target cfg unix"
 }

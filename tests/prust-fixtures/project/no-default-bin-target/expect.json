@@ -32,6 +32,55 @@
   "occurrences": "none asserted beyond listed declarations",
   "rust_level": "deepest verified L2, else L1, else L0 with reported fallback",
   "other_file_level": "L0",
-  "opacity": "macro calls and attributes opaque under spec; no expansions assumed",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust source"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "7372632f62696e",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "7372632f62696e2f756e757365642e7273",
+      "kind": "file",
+      "level_expected": "L2 under successful lossless validation",
+      "opacity": "none",
+      "symbols": [
+        {
+          "name": "main",
+          "role": "definition",
+          "span": [
+            3,
+            7
+          ]
+        }
+      ],
+      "occurrences": [],
+      "semantic_reason": "main definition; no identifier uses; Cargo target is absent; semantic analysis of this file is not assumed",
+      "spec_question": "L2 validation failure requires L1/L0 fallback and explicit reason; precise parser outcome untested"
+    }
+  ],
+  "cargo_model_manual": "no_auto 2021 has autobins false and no target: Cargo manifest has no targets",
+  "default_context": "edition and target per cargo_model_manual; no build or proc-macro execution; unix dependency only when target cfg unix"
 }
