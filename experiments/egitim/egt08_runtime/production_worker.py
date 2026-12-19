@@ -67,8 +67,9 @@ def run(*, guard, builder, bridge, callback_type, sequential_sampler, tokenizer,
         ids = inputs.pop("_egtrun_ids", None)
         if not isinstance(ids, list) or len(ids) != 1 or any(i not in order for i in ids):
             raise ValueError("missing consumed train ID")
+        result = original_training_step(model, inputs, *args, **kwargs)
         seen.extend(ids)
-        return original_training_step(model, inputs, *args, **kwargs)
+        return result
     trainer.training_step = MethodType(training_step, trainer)
     published = {}
     root = Path(checkpoint_root)
