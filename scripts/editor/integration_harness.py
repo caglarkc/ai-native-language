@@ -32,6 +32,17 @@ def tree_digest(tree):
     raw = json.dumps(tree, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 
+def effective_tree(case):
+    expected = case["expected"]
+    if "tree" in expected:
+        return expected["tree"]
+    if case["id"] in {"race", "replay"}:
+        result = dict(case["tree"])
+        file = case["binding"]["file"]
+        result[file] = result[file].replace(case["binding"]["target_unique_utf8"], case["replacement"], 1)
+        return result
+    return case["tree"]
+
 def validate_case(case, row):
     if not isinstance(row, dict) or set(row) != FIELDS:
         raise Invalid("observation fields")
@@ -39,7 +50,7 @@ def validate_case(case, row):
     if row["id"] != case["id"] or row["terminal"] != expected["terminal"] or row["last_stage"] != expected["last_stage"] or type(row["publications"]) is not int or row["publications"] != expected["publications"]:
         raise Invalid("outcome mismatch")
     original = case["tree"]
-    result = expected.get("tree", original)
+    result = effective_tree(case)
     if row["base_tree"] != original or row["original_after"] != original or row["result_tree"] != result:
         raise Invalid("snapshot or output mismatch")
     if row["base_digest"] != tree_digest(original) or row["result_digest"] != tree_digest(result):
@@ -56,7 +67,7 @@ def validate_case(case, row):
         after = result[binding["file"]].encode("utf-8")
         if after != raw[:start] + case["replacement"].encode("utf-8") + raw[start + len(target):]:
             raise Invalid("outside span changed")
-    if row["group"] != case.get("observations"):
+    if json.dumps(row["group"], sort_keys=True) != json.dumps(case.get("observations"), sort_keys=True):
         raise Invalid("group mismatch")
 
 def validate_report(fixtures, report):

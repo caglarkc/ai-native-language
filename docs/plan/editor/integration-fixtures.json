@@ -9,7 +9,8 @@
     "model_calls": 1,
     "ra_calls_max": 1,
     "extra_unlisted_files": "absent",
-    "crate_profile": "future trusted pinned crate profile supplies package metadata and dependencies, not modeled as source tree; profile and bytes must be recorded before execution"
+    "crate_profile": "future trusted pinned crate profile supplies package metadata and dependencies, not modeled as source tree; profile and bytes must be recorded before execution",
+    "counter_scope": "per request; stale/hash prebinding and same-run replay use model=0 and ra=0"
   },
   "cases": [
     {
@@ -137,7 +138,8 @@
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
       },
-      "origin_fixture": "PLAN opacity ancestor variant"
+      "origin_fixture": "PLAN opacity ancestor variant",
+      "setup": "attempted bytes inside macro token-tree; no typed path is manufactured; prebinding opaque_boundary when classified by facade"
     },
     {
       "id": "opaque-target",
@@ -255,7 +257,11 @@
         "original_snapshot": "immutable"
       },
       "setup": "advance trusted revision to R1 before request; action still bound R0",
-      "origin_fixture": "stale"
+      "origin_fixture": "stale",
+      "call_overrides": {
+        "model": 0,
+        "ra": 0
+      }
     },
     {
       "id": "hash",
@@ -284,7 +290,11 @@
         "original_snapshot": "immutable"
       },
       "setup": "provide an incorrect expected host hash, revision R0 remains valid",
-      "origin_fixture": "hash"
+      "origin_fixture": "hash",
+      "call_overrides": {
+        "model": 0,
+        "ra": 0
+      }
     },
     {
       "id": "race",
@@ -324,7 +334,11 @@
           "terminal": "cas_conflict",
           "publications": 0
         },
-        "group_publications": 1
+        "group_publications": 1,
+        "run_ids": [
+          "fixture-race-a",
+          "fixture-race-b"
+        ]
       }
     },
     {
@@ -365,6 +379,10 @@
           "publications": 0
         },
         "group_publications": 1
+      },
+      "call_overrides": {
+        "model": 0,
+        "ra": 0
       }
     },
     {

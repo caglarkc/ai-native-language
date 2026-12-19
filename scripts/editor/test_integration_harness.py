@@ -10,7 +10,7 @@ class ReceiptTests(unittest.TestCase):
         cls.fixtures = h.load(h.FIXTURES)
     def row(self, case):
         tree = case["tree"]
-        result = case["expected"].get("tree", tree)
+        result = h.effective_tree(case)
         raw = tree[case["binding"]["file"]].encode()
         target = case["binding"]["target_unique_utf8"].encode()
         start = raw.find(target)
@@ -37,6 +37,14 @@ class ReceiptTests(unittest.TestCase):
         with self.assertRaises(h.Invalid): h.validate_case(case,row)
         row=self.row(self.fixtures["cases"][0])
         with self.assertRaises(h.Invalid): h.validate_report(self.fixtures,{"pins":{},"observations":[row,row]})
+    def test_group_bool_and_rollback_are_rejected(self):
+        case=next(c for c in self.fixtures["cases"] if c["id"]=="race")
+        row=copy.deepcopy(self.row(case)); row["group"]["group_publications"]=True
+        with self.assertRaises(h.Invalid): h.validate_case(case,row)
+        for ident in ("race", "replay"):
+            case=next(c for c in self.fixtures["cases"] if c["id"]==ident)
+            row=copy.deepcopy(self.row(case)); row["result_tree"]=case["tree"]; row["result_digest"]=h.tree_digest(case["tree"])
+            with self.assertRaises(h.Invalid): h.validate_case(case,row)
     def test_duplicate_json_and_bad_pins(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/"r.json"; path.write_text('{"x":1,"x":2}',encoding="utf-8")
