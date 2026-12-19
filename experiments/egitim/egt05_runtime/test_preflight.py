@@ -7,9 +7,12 @@ import synthetic_builder
 import runtime_safety
 
 def probe(count):
-    return {"schema":1, "kind":"synthetic_gradient_probe",
-            "updates":[{"update":i+1,"nonzero_gradient_elements":{"A":1,"B":1},
-                        "changed_tensors":{"A":1,"B":1}} for i in range(count)]}
+    updates=[]
+    for i in range(count):
+        updates.append({"update":i+1, "learning_rate":0.0001*i/4,
+                        "nonzero_gradient_elements":{"A":int(i>=2),"B":1},
+                        "changed_tensors":{"A":int(i>=2),"B":int(i>=1)}})
+    return {"schema":3,"kind":"synthetic_gradient_probe","warmup_steps":4,"total_steps":4,"updates":updates}
 
 class TestPreflight(unittest.TestCase):
     def test_watchdog_kills_only_own_benign_child(self):

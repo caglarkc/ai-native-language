@@ -46,7 +46,7 @@ def build(manifest_path, manifest_sha256, model_dir, lock_path, output_dir, upda
         raise ValueError('resource watchdog required')
     if stop_after not in (None, 2):
         raise ValueError('invalid interruption point')
-    probe = module_from("gradient_probe.py", "egt05_gradient_probe").make_callback(previous_probe)
+    probe = module_from("gradient_probe.py", "egt05_gradient_probe").make_callback(previous_probe, warmup_steps=min(10, updates), total_steps=updates)
     seen = []
     class ResourceGuard(TrainerCallback):
         def on_step_begin(self, args, state, control, **kwargs):

@@ -33,8 +33,11 @@ EGT-17 remain open. Qwen and model evaluation are out of scope.
 
 The gradient_probe.make_callback() helper is real Trainer callback
 instrumentation, but has only mock tests: it is not a synthetic preflight
-runner. It checks frozen gradients, finite LoRA gradients, first B/second A
-nonzero gradients and corresponding parameter changes. Real training,
+runner. It checks frozen gradients and finite LoRA gradients. In the registered four-step
+warmup, the first optimizer call has LR zero and must change no adapter tensor;
+the first effective update (call two) must change LoRA B, and the next backward
+and effective update (call three) must demonstrate LoRA A. No-warmup unit tests
+exercise the alternate witness ordering without changing the registered recipe. Real training,
 throughput, VRAM, resume and sampler proof remain unverified.
 
 checkpoint_bridge stages actual Trainer-format files plus an explicit dataset
@@ -110,3 +113,9 @@ candidate. Allocation family is manager-attested A100 or G4; A100 names are
 checked, while G4 hardware identity is checked against the observed approved
 profile without guessing its GPU model. The worker validates installed package
 metadata against the lock before first importing torch.
+
+Warmup evidence is schema 3 and records the actual optimizer learning rate on
+each call. A two-call saved prefix validates zero-LR then effective B; the resumed
+third call must validate effective A. A fake or missing parameter change fails.
+Old schema transcripts are rejected. All tests are CPU fakes; no real Trainer,
+optimizer, model, GPU or fresh-process parity is claimed by these tests.
