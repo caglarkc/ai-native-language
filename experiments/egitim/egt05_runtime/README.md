@@ -53,3 +53,9 @@ an ordered 2048-token synthetic dataset with a final partial accumulation group.
 It does not call train(). Do not invoke this constructor until the user gates and
 independent review are complete. Trainer callback, restart, telemetry, and
 checkpoint parity are untested on an actual model; no launch command is provided.
+
+synthetic_snapshot derives the declared deterministic ID order, verifies Trainer
+global_step, derives the partial-batch cursor and uses the EGT-03 publisher.
+It validates files before returning a resume path but never deserializes pickle
+or invokes Trainer resume. Real fresh-process parity and callback state across
+interruption are not implemented or proven.
