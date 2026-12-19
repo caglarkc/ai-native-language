@@ -280,6 +280,13 @@ mod unix {
                 special.push(relative);
             }
         }
+        let final_metadata = std::fs::metadata(root)?;
+        if final_metadata.dev() != expected.dev()
+            || final_metadata.ino() != expected.ino()
+            || std::fs::canonicalize(root)? != anchor
+        {
+            return Err(Error::Changed(root.to_path_buf()));
+        }
         Ok(())
     }
     /// Capture an L0 snapshot. Caller supplies all additional exclusions, including any
