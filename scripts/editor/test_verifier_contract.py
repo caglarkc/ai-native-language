@@ -1,0 +1,92 @@
+"""Passive EDT-05 contract checks; no guest or candidate code is executed."""
+import hashlib
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "egt18"))
+from manifest import apply_manifest  # noqa: E402
+from blackbox import compare_output, parse_check  # noqa: E402
+
+BASE = b"pub fn add(a: u32, b: u32) -> u32 { a + b }\n"
+DIGEST = "664ea0bec2539b989621b03f1d4de90080764458376093ef690c3b5157fc6796"
+TOKEN = "a" * 32
+
+
+def manifest():
+    return {"schema_version": 1, "fixture_id": "addition-v1", "revision": "1",
+            "base_sha256": DIGEST, "operations": [{"path": "src/lib.rs", "start": 36,
+            "end": 41, "replacement": "b + a"}]}
+
+
+def bridge(raw, role="model"):
+    """Fixture-only policy: host owns fixture, revision, digest, path and span."""
+    if role != "model":
+        raise ValueError("role")
+    def pairs(items):
+        out = {}
+        for key, value in items:
+            if key in out:
+                raise ValueError("duplicate")
+            out[key] = value
+        return out
+    if len(raw) > 32768:
+        raise ValueError("limit")
+    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs)
+    if not isinstance(obj, dict) or set(obj) != set(manifest()):
+        raise ValueError("schema")
+    ops = obj.get("operations")
+    if not isinstance(ops, list) or len(ops) != 1 or not isinstance(ops[0], dict):
+        raise ValueError("operations")
+    op = ops[0]
+    if set(op) != {"path", "start", "end", "replacement"} or (op["path"], op["start"], op["end"]) != ("src/lib.rs", 36, 41):
+        raise ValueError("authority")
+    return apply_manifest(raw, BASE, "addition-v1", "1")
+
+
+class Contract(unittest.TestCase):
+    def test_pinned_fixture(self):
+        self.assertEqual(hashlib.sha256(BASE).hexdigest(), DIGEST)
+        self.assertEqual(bridge(json.dumps(manifest()).encode()), BASE.replace(b"a + b", b"b + a"))
+
+    def test_binding_and_schema_fail_closed(self):
+        changes = [("schema_version", 2), ("fixture_id", "other"), ("revision", "2"),
+                   ("base_sha256", "0" * 64), ("unknown", True), ("operations", [])]
+        for key, value in changes:
+            with self.subTest(key=key):
+                doc = manifest(); doc[key] = value
+                with self.assertRaises((ValueError, TypeError)):
+                    bridge(json.dumps(doc).encode())
+        for raw in (b"\xff", b'{"schema_version":1,"schema_version":1}', b" " * 32769):
+            with self.assertRaises((ValueError, UnicodeError)):
+                bridge(raw)
+        with self.assertRaises(ValueError):
+            bridge(json.dumps(manifest()).encode(), "user")
+
+    def test_scope_and_single_operation(self):
+        for key, value in (("path", "tests/oracle.rs"), ("start", 0), ("end", 42), ("extra", 1)):
+            with self.subTest(key=key):
+                doc = manifest(); doc["operations"][0][key] = value
+                with self.assertRaises(ValueError):
+                    bridge(json.dumps(doc).encode())
+        doc = manifest(); doc["operations"].append(doc["operations"][0])
+        with self.assertRaises(ValueError):
+            bridge(json.dumps(doc).encode())
+
+    def test_check_and_final_are_separate(self):
+        def line(status):
+            return f"EGT18_RESULT:{TOKEN}:{status}\n".encode()
+        self.assertEqual(parse_check(line("PASS:NOT_RUN"), TOKEN), ("PASS", "NOT_RUN"))
+        self.assertEqual(parse_check(line("FAIL:NOT_RUN"), TOKEN), ("FAIL", "NOT_RUN"))
+        with self.assertRaises(ValueError):
+            parse_check(line("PASS:PASS"), TOKEN)
+        output = line("PASS:PASS") + f"EGT18_CASE:{TOKEN}:case:3\n".encode()
+        self.assertEqual(compare_output(output, TOKEN, {"case": 3}), ("PASS", "PASS"))
+        self.assertEqual(compare_output(output, TOKEN, {"case": 4}), ("PASS", "FAIL"))
+        with self.assertRaises(ValueError):
+            compare_output(output, TOKEN, {"other": 3})
+
+
+if __name__ == "__main__":
+    unittest.main()
