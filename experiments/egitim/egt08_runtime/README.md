@@ -1,25 +1,24 @@
 # EGT-08 single SFT candidate
 
-Issue #99. This is a manager-only state machine with injected trusted runtime interface, no built-in GPU worker or model download. It cannot establish authenticity of supplied hashes: trusted manager must verify EGT-02/03/04/06/07/17/18 and F00, independently authenticate profile/data/code/lease and ensure no synthetic adapter is imported. Real runtime bridge to merged EGT-03 checkpoint, EGT-04/05 builder and #94 resource watchdog is **not implemented**; no GPU or first SFT is authorized by this code.
+Issue #99. This is an unexecuted manager-only production integration, not a
+completed run or an authorization to train. Independent EGT-02/03/04/06/07/17/18,
+F00, source, profile and account evidence remain mandatory. No GPU or model has
+been used by these tests.
 
-One durable run ID is exclusively claimed. Crash during active execution leaves `running` and requires investigation; no blind retry. One trusted environmental interruption may resume the same run from verified full SFT checkpoint with matching dataset, sampler and RNG metadata. A second interruption fails. 128 train, 16 dev, one epoch/32 updates, checkpoint every 16 and final; no dev-driven selection. Trusted adapter must enforce these settings and verify last good checkpoint provenance, actual sampler/RNG restoration, cumulative resource limits and fresh authorization. Interface fields are assertions until that implementation is reviewed and tested. Tests use mocks only; no model or weight is executed.
+The manager runtime binds a permanent one-SFT ledger claim in the approved
+runtime root and a durable SingleRun claim to a hash-pinned request,
+capsule, source bundles and owned watchdog supervisor. The child independently
+verifies these inputs, installed package metadata, model files, live lease and
+observed GPU/software profile before loading the approved tokenizer and EGT-01
+128 train/16 dev rows. The 32-update Trainer records sample order, performs
+resource checks at update boundaries and publishes full checkpoints at 16/32.
+Only a separately verified checkpoint receipt can complete the run or mark a
+single same-run environmental interruption resumable. Resume requires a new
+explicit phase approval; no error is automatically classified as environmental.
 
-`checkpoint_gate.py` adds a short-lived externally approved capsule and calls an injected pinned EGT-03 verifier before checking manifest, RNG, sampler and step. The trusted caller must verify sampler IDs and exact deterministic order against EGT-01, then prove actual fresh-process Trainer restore. Capsule hashes are not independently authenticated by this module. #94 currently exposes a synthetic preflight worker and lease, not a compatible single-SFT worker; no reviewed adapter to its watchdog or production Trainer exists. Consequently no `train()` entrypoint is exposed yet. Do not run production SFT until that integration and EGT-02/07/17 gates are complete.
-
-`integration.prepare_data` uses the existing EGT-01 harness and EGT-04/05 validation to assemble the exact 128/16 initial-turn examples. `validate_prerequisites` requires the #94 source-bundle check and approved capsule, but does not authenticate caller-supplied imported module objects; the operator must load verified code in a trusted process. `start_production` explicitly fails closed: #94 worker hardcodes synthetic four-step preflight and cannot supervise production SFT. A separate reviewed worker must connect the real 32-step Trainer, live lease/watchdog and EGT-03 full checkpoint/sampler/restore before enabling it.
-
-`production_bundle.verify` separately pins the EGT-08 source set while calling the unmodified #94 exact shared-source verifier; this resolves the differing source allowlists at the data-contract level. Operator must authenticate both manifest hashes and execute verified code in the trusted context. This increment does not implement the production Trainer worker, checkpoint callbacks, or supervised GPU launch, and does not close those gates.
-
-`production_worker.run` is a concrete manager-supervised Trainer worker core: it invokes the pinned builder and `Trainer.train`, records ordered IDs and publishes checkpoints at steps 16/32 via injected EGT-03 bridge. Its guard, external process/watchdog launcher, interruption recovery and real pinned module loading are NOT wired; direct invocation is not authorized. Fake tests do not prove real Trainer callback ordering, sampler resume, device use or checkpoint completeness. No actual SFT is complete.
-
-`supervisor.launch` adds a phase-bound durable claim, dual approved-bundle/capsule callbacks, existing #94 authorization and lease checks, and a timeout for only its owned subprocess group. It does not retry automatically. Its worker entrypoint, live GPU profile guard, continuous resource monitoring and receipt/checkpoint verification are not yet wired to `production_worker.run`; `start_production` remains closed. A worker receipt alone is not evidence of a usable checkpoint or authorization to resume.
-
-The supervisor now reads worker output in bounded chunks and requires an independent receipt verifier. Production composition is still incomplete: no trusted subprocess entrypoint constructs the worker's actual guard, builder, and checkpoint bridge; passing arbitrary callbacks is not a security boundary. Live step resource checks and durable SingleRun resume classification must be wired and reviewed before enabling `start_production`.
-
-Supervisor transports a bounded, regular request file inside the owned root by pinned SHA rather than writing to child stdin. The child must independently verify the same file before accepting its contents. The fixed trusted GPU worker entry and SingleRun receipt wiring are not yet present; a file-transport change does not enable production.
-
-The child entry independently validates the pinned envelope, source bundles,
-operator capsule, EGT-03 environment/model and live lease/profile before
-constructing the production Trainer. A manager-side SingleRun/supervisor adapter
-is still required to bind and verify the final receipt and authorized recovery.
-No EGT-08 launch command is supplied until that integration is reviewed.
+Tests use CPU mocks only. Actual Trainer callback order, checkpoint
+completeness, fresh-process restore, hardware fit and budget consumption remain
+unproven. The approved bootstrap/source hashes must be checked before importing
+the manager adapter. No executable training command is supplied until independent
+review, CI and the live gates have passed. integration.start_production remains
+closed and is not the entry point for this candidate.

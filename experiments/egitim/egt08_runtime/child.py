@@ -11,7 +11,7 @@ from pathlib import Path
 
 PRODUCTION_FILES = frozenset((
  "single_run.py","checkpoint_gate.py","integration.py","production_bundle.py",
- "production_worker.py","supervisor.py","worker_envelope.py","child.py"))
+ "production_worker.py","supervisor.py","worker_envelope.py","child.py","manager_runtime.py"))
 
 def _sha(path):
     p=Path(path)

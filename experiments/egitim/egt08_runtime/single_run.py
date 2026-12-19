@@ -24,7 +24,7 @@ class EnvironmentalInterruption(Exception):
 class SingleRun:
     def __init__(self, root, run_id):
         self.root = Path(root)
-        if not ID.fullmatch(run_id) or self.root.is_symlink() or not self.root.is_dir():
+        if not ID.fullmatch(run_id) or not self.root.is_absolute() or self.root.is_symlink() or self.root.resolve()!=self.root or not self.root.is_dir():
             raise ValueError("unsafe root or run ID")
         self.run_id = run_id
         self.claim = self.root / (run_id + ".claim")
@@ -45,7 +45,8 @@ class SingleRun:
 
     def _lock(self):
         path = self.claim / "lock"
-        return path.open("a+")
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        return os.fdopen(fd, "a+")
 
     def begin(self, gates, identity, runtime: VerifiedRuntime):
         if not isinstance(gates, dict) or set(gates) != GATES or any(not isinstance(x, str) or not HEX.fullmatch(x) for x in gates.values()):
@@ -55,6 +56,15 @@ class SingleRun:
         runtime.verify_authorization(self.run_id, gates, identity)
         if runtime.verify_dataset(identity) != (128, 16):
             raise ValueError("dataset counts")
+        # A permanent claim per approved ledger root prevents a second run ID.
+        global_path = self.root / "single-sft.claim"
+        fd = os.open(global_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as global_claim:
+            json.dump({"schema":1,"run_id":self.run_id},global_claim,sort_keys=True)
+            global_claim.flush(); os.fsync(global_claim.fileno())
+        fd = os.open(self.root, os.O_RDONLY)
+        try: os.fsync(fd)
+        finally: os.close(fd)
         os.mkdir(self.claim, 0o700)
         fd = os.open(self.root, os.O_RDONLY)
         try: os.fsync(fd)

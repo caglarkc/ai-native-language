@@ -24,6 +24,7 @@ class TestRun(unittest.TestCase):
             self.assertEqual(r.execute(rt),"complete")
             with self.assertRaises(ValueError): r.execute(rt)
             with self.assertRaises(FileExistsError): r.begin(gates,identity,rt)
+            with self.assertRaises(FileExistsError): SingleRun(Path(d),"different").begin(gates,identity,rt)
     def test_bad_checkpoint_fails_closed(self):
         with tempfile.TemporaryDirectory() as d:
             r=SingleRun(Path(d),"one"); identity={k:"a"*64 for k in IDENTITY}; gates={k:"b"*64 for k in GATES}; rt=Runtime(True)

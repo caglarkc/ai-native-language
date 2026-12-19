@@ -10,6 +10,7 @@ FILES = frozenset(("experiments/egitim/egt08_runtime/single_run.py",
                    "experiments/egitim/egt08_runtime/production_worker.py",
                    "experiments/egitim/egt08_runtime/worker_envelope.py",
                    "experiments/egitim/egt08_runtime/child.py",
+                   "experiments/egitim/egt08_runtime/manager_runtime.py",
                    "experiments/egitim/egt08_runtime/supervisor.py"))
 
 def verify(repo_root, manifest_path, approved_sha, shared_safety, shared_manifest, shared_sha):
