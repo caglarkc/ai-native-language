@@ -1,0 +1,21 @@
+{
+  "source": "hand-authored v0.2 §4–5 and PLAN §9.3 Unicode",
+  "expected_content_hex": "73747275637420c3966cc3a7c3bc3b0a",
+  "edition": 2021,
+  "level": "deepest byte-verified L2, otherwise L1 then L0 with explicit fallback report",
+  "opacity": "none for these constructs; parser errors must be reported if present",
+  "identifiers": [
+    {
+      "spelling": "Ölçü",
+      "role": "definition",
+      "byte_span": [
+        7,
+        14
+      ]
+    }
+  ],
+  "semantic_context": "definitions and lexical use expected when analysis resolves; unresolved must carry reason",
+  "normalization": "original bytes retained; no Unicode normalization in source roundtrip",
+  "error_class": null,
+  "runtime_evidence": "not run"
+}
