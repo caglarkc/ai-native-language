@@ -265,6 +265,8 @@ def compare(continuous, first, resumed):
     probe = _module("gradient_probe.py", "egt05_compare_probe")
     for result, count in ((continuous, 4), (first, 2), (resumed, 4)):
         probe.validate_transcript(result.get("probe"), count)
+        if result["probe"]["warmup_steps"] != 4 or result["probe"]["total_steps"] != 4:
+            raise ValueError("preflight schedule mismatch")
     if resumed["probe"]["updates"][:2] != first["probe"]["updates"]:
         raise ValueError("restored probe transcript mismatch")
     if first.get("pid") == resumed.get("pid"):
