@@ -1,0 +1,38 @@
+{
+  "source": "manual D14-K2 and v0.2 semantics",
+  "expected_content_hex": "6d6f642061207b2070756220666e20672829207b7d207d206d6f642062207b2070756220666e20672829207b7d207d2075736520613a3a2a3b2075736520623a3a2a3b20666e20662829207b206728293b207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "g",
+      "byte_span": [
+        15,
+        16
+      ],
+      "role": "definition",
+      "binding_or_reason": "a.g"
+    },
+    {
+      "spelling": "g",
+      "byte_span": [
+        39,
+        40
+      ],
+      "role": "definition",
+      "binding_or_reason": "b.g"
+    },
+    {
+      "spelling": "g",
+      "byte_span": [
+        77,
+        78
+      ],
+      "role": "unresolved",
+      "binding_or_reason": "ambiguous glob imports"
+    }
+  ],
+  "analysis_context": "feature x single source, absent dependencies not executed",
+  "opacity": "macro and attribute tokens opaque where present",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}
