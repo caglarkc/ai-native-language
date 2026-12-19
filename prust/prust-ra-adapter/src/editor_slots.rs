@@ -53,6 +53,24 @@ fn checked(
     if matches.next().is_some() {
         return Err(SlotError::Slot);
     }
+    let owner = node
+        .ancestors()
+        .find_map(ast::Fn::cast)
+        .ok_or(SlotError::Unsupported)?;
+    let body = owner.body().ok_or(SlotError::Unsupported)?;
+    if !node.ancestors().any(|n| n == *body.syntax()) {
+        return Err(SlotError::Unsupported);
+    }
+    let parent = owner.syntax().parent().ok_or(SlotError::Unsupported)?;
+    let parent_kind = format!("{:?}", parent.kind());
+    let top = parent_kind == "SOURCE_FILE";
+    let implementation = parent_kind == "ITEM_LIST"
+        && parent
+            .parent()
+            .is_some_and(|n| format!("{:?}", n.kind()) == "IMPL");
+    if !top && !implementation {
+        return Err(SlotError::Unsupported);
+    }
     for element in node.descendants_with_tokens() {
         let k = format!("{:?}", element.kind());
         if k.contains("MACRO") {
@@ -159,6 +177,19 @@ mod tests {
             Ok(())
         );
         assert!(run("fn f()->i32 { 1 }", "{ 1 }", "2", SlotKind::FunctionBody).is_err());
+    }
+    #[test]
+    fn constants_and_trait_defaults_are_not_editable() {
+        assert!(run("const C: i32 = 1;", "1", "2", SlotKind::Expression).is_err());
+        assert!(
+            run(
+                "trait T { fn f() -> i32 { 1 } }",
+                "1",
+                "2",
+                SlotKind::Expression
+            )
+            .is_err()
+        );
     }
     #[test]
     fn opaque_sibling_is_unchanged() {

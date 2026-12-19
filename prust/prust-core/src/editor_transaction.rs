@@ -42,6 +42,7 @@ struct State {
     start: usize,
     end: usize,
     runs: BTreeSet<String>,
+    sequence: u64,
 }
 pub struct MemoryStore {
     state: Mutex<State>,
@@ -82,6 +83,7 @@ impl MemoryStore {
                 start,
                 end,
                 runs: BTreeSet::new(),
+                sequence: 0,
             }),
         })
     }
@@ -172,7 +174,12 @@ impl MemoryStore {
         {
             return Err(Reject::CasConflict);
         }
-        state.revision = digest(&formatted);
+        let next = state
+            .sequence
+            .checked_add(1)
+            .ok_or(Reject::StoreUnavailable)?;
+        state.revision = format!("{}:{next}", state.revision);
+        state.sequence = next;
         state.source = formatted;
         state.end = new_end;
         state.runs.insert(binding.run_id.into());
