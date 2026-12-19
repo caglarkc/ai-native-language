@@ -79,8 +79,15 @@ def staged_clone(source, assets, overlay, trusted_sha):
                     if n <= 0: raise OSError('short overlay write')
                     view = view[n:]
                 os.fsync(clonefd)
+                current = os.fstat(fd)
+                identity = (info.st_dev, info.st_ino, info.st_size)
+                if (current.st_dev, current.st_ino, current.st_size) != identity:
+                    raise ValueError('source identity or size changed')
                 if os.fstat(clonefd).st_size != info.st_size + len(overlay) or _hash_fd(clonefd, info.st_size) != trusted_sha or _hash_fd(fd, info.st_size) != trusted_sha:
                     raise ValueError('clone or source changed')
+                current = os.fstat(fd)
+                if (current.st_dev, current.st_ino, current.st_size) != identity:
+                    raise ValueError('source identity or size changed')
                 if usage() > CAP or _available(assets) < START_FREE:
                     raise ValueError('post-write budget')
             finally:

@@ -71,5 +71,23 @@ class CloneTests(unittest.TestCase):
                 with c.staged_clone(self.base, self.root, b'x', self.sha): pass
             clone.assert_not_called()
 
+    def test_source_growth_during_final_read_rejected_and_cleaned(self):
+        original_hash = c._hash_fd
+        source_inode = self.base.stat().st_ino
+        calls = 0
+        def grow_during_final_read(fd, count):
+            nonlocal calls
+            if os.fstat(fd).st_ino == source_inode:
+                calls += 1
+                if calls == 2:
+                    with self.base.open('ab') as stream:
+                        stream.write(b'growth')
+            return original_hash(fd, count)
+        with patch.object(c, '_is_apfs', return_value=True), patch.object(c, 'usage', return_value=10), patch.object(c, '_available', return_value=c.START_FREE + c.PHYSICAL_RESERVE), patch.object(c, '_clone_fd', side_effect=self.fake_clone), patch.object(c, '_hash_fd', side_effect=grow_during_final_read):
+            with self.assertRaises(ValueError):
+                with c.staged_clone(self.base, self.root, b'x', self.sha): pass
+            self.assertEqual(self.base.read_bytes(), b'known basegrowth')
+            self.assertEqual(list(self.root.iterdir()), [self.base])
+
 
 if __name__ == '__main__': unittest.main()
