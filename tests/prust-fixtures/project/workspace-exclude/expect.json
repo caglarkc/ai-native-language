@@ -58,10 +58,103 @@
     }
   ],
   "files": "byte-identical on export",
-  "level": "non-Rust files L0; Rust files deepest verified L2, L1 or L0 with reported fallback",
-  "opacity": "as reported for source constructs; macro contents remain opaque",
-  "symbols_and_occurrences": "not asserted by this source-tree case",
   "error_class": null,
   "coverage": "excluded crate remains in source tree",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust source"
+    },
+    {
+      "path_hex": "617070",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "6170702f436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust source"
+    },
+    {
+      "path_hex": "6170702f737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "6170702f7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2 under successful lossless validation",
+      "opacity": "none",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "comment-only source; no definitions or identifier uses",
+      "spec_question": "L2 validation failure requires L1/L0 fallback and explicit reason; precise parser outcome untested"
+    },
+    {
+      "path_hex": "76656e646f72",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "76656e646f722f6578747261",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "76656e646f722f65787472612f436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust source"
+    },
+    {
+      "path_hex": "76656e646f722f65787472612f737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "76656e646f722f65787472612f7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2 under successful lossless validation",
+      "opacity": "none",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "comment-only source; no definitions or identifier uses",
+      "spec_question": "L2 validation failure requires L1/L0 fallback and explicit reason; precise parser outcome untested"
+    }
+  ],
+  "cargo_model_manual": "virtual workspace app member 2015; vendor/extra excluded member but retained input",
+  "default_context": "edition and target per cargo_model_manual; no build or proc-macro execution; unix dependency only when target cfg unix"
 }
