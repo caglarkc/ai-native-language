@@ -188,6 +188,39 @@ fn main() {
     assert_eq!(decoded.files[0].path, b"a.rs");
     assert_eq!(decoded.contents[0].1, b"a");
     assert_eq!(package::encode(&decoded.container, lim()).unwrap(), linked);
+    // Frozen single-byte corruption recipes, with the section digest repaired where specified.
+    let original = unhex(&std::fs::read_to_string(format!("{vectors}/empty-rs-l2.hex")).unwrap());
+    for (name, expected) in [
+        ("uleb", "NonCanonical"),
+        ("offset", "Range"),
+        ("section", "Hash"),
+        ("tree", "TreeDigest"),
+        ("sentinel", "Kind"),
+        ("unknown", "Kind"),
+    ] {
+        let mut bad = original.clone();
+        match name {
+            "uleb" => {
+                bad[8] = 0x80;
+                bad[9] = 0;
+            }
+            "offset" => bad[80] ^= 1,
+            "section" => bad[522] ^= 1,
+            "tree" => bad[15] ^= 1,
+            "sentinel" | "unknown" => {
+                bad[571] = if name == "sentinel" { 0x9c } else { 0xd0 };
+                bad[572] = 2;
+                let hash = Sha256::digest(&bad[567..574]);
+                bad[194..226].copy_from_slice(&hash);
+            }
+            _ => unreachable!(),
+        }
+        let failure = package::decode(&bad, lim()).unwrap_err();
+        assert!(
+            format!("{failure:?}").contains(expected),
+            "{name}: {failure:?}"
+        );
+    }
     // Independently construct large raw-file packets from the fixed recipe.
     for (n, expected_size, expected_hash) in [
         (
@@ -260,6 +293,22 @@ fn main() {
                 .collect(),
         };
         let bytes = package::encode(&c, limits).unwrap();
+        if n == 1048576 {
+            let old_hash = Sha256::digest(&blob_wire);
+            let hash_at = bytes
+                .windows(32)
+                .position(|w| w == old_hash.as_slice())
+                .unwrap();
+            let mut bad = bytes.clone();
+            bad[535 + 36] = 2;
+            let new_hash = Sha256::digest(&bad[535..535 + 1048648]);
+            bad[hash_at..hash_at + 32].copy_from_slice(&new_hash);
+            let failure = package::decode(&bad, limits).unwrap_err();
+            assert!(
+                format!("{failure:?}").contains("ChunkCount"),
+                "chunk count: {failure:?}"
+            );
+        }
         assert_eq!(bytes.len(), expected_size);
         assert_eq!(format!("{:x}", Sha256::digest(&bytes)), expected_hash);
         assert_eq!(package::decode(&bytes, limits).unwrap().contents[0].1, data);
