@@ -149,14 +149,19 @@
         "EDT-03",
         "EDT-05"
       ],
-      "status": "planned",
+      "status": "done",
       "outputs": [
         "Aynı bağ/orijinal, izinli hata, gizli test ve altyapı durdurma testleri geçti"
       ],
       "acceptance": [
         "Aynı bağ/orijinal, izinli hata, gizli test ve altyapı durdurma testleri geçti"
       ],
-      "evidence": []
+      "evidence": [
+        "https://github.com/caglarkc/ai-native-language/issues/108",
+        "https://github.com/caglarkc/ai-native-language/pull/109",
+        "https://github.com/caglarkc/ai-native-language/commit/e16db294f390ff3045e6158b69c3bc1a90753b43",
+        "https://github.com/caglarkc/ai-native-language/actions/runs/50425089625"
+      ]
     },
     {
       "id": "EDT-07",
