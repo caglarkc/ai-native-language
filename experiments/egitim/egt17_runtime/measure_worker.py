@@ -1,21 +1,38 @@
-"""Fixed owned worker. No output text; launcher retains only bounded numeric receipt."""
+"""Fixed owned worker; no model output is emitted."""
 import os
-_devnull=os.open(os.devnull,os.O_RDWR)
-os.dup2(_devnull,1)
-os.dup2(_devnull,2)
-os.close(_devnull)
-import sys
-import time
-import hashlib
-import platform
+_fd=os.open(os.devnull,os.O_RDWR)
+os.dup2(_fd,1);os.dup2(_fd,2);os.close(_fd)
+import sys, json, time, hashlib, platform
 from pathlib import Path
-import launcher
-import runtime_safety as safety
+
+def _claim_and_import():
+    if len(sys.argv)!=3: raise ValueError("request")
+    request=Path(sys.argv[1]); expected=sys.argv[2]
+    if not request.is_absolute() or request.is_symlink() or request.resolve()!=request or not request.is_file() or request.stat().st_size>65536: raise ValueError("request")
+    data=request.read_bytes()
+    if hashlib.sha256(data).hexdigest()!=expected: raise ValueError("request hash")
+    cfg=json.loads(data)
+    root=Path(cfg["active"]["runtime_root"]); repo=Path(__file__).resolve().parents[3]
+    if not root.is_absolute() or root.is_symlink() or root.resolve()!=root or request.parent!=root or cfg["repo_root"]!=str(repo): raise ValueError("root")
+    claim=root/"egt17-capacity-claim.json"
+    if claim.is_symlink() or not claim.is_file() or claim.stat().st_size>4096: raise ValueError("claim")
+    if json.loads(claim.read_text())!={"schema":1,"request_sha256":expected,"parent_pid":os.getppid()}: raise ValueError("parent")
+    for name in ("launcher.py","measure_worker.py"):
+        path=Path(__file__).with_name(name)
+        if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest()!=cfg["source_sha256"][name]: raise ValueError("source")
+    flags=os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0)
+    fd=os.open(root/"egt17-capacity-worker-claim.json",flags,0o600)
+    try:
+        os.write(fd,b"claimed");os.fsync(fd)
+    finally: os.close(fd)
+    import launcher
+    return launcher,expected
 
 def main():
-    if len(sys.argv)!=3: raise ValueError("request")
-    request_path,request_sha=sys.argv[1:]
+    launcher,request_sha=_claim_and_import()
+    request_path=sys.argv[1]
     config,proof=launcher._admit(request_path,request_sha)
+    safety=launcher.safety
     active=config["active"]
     import torch
     import subprocess

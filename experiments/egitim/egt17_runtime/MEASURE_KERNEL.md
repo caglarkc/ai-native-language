@@ -5,7 +5,7 @@ EGT-07 proof, current task status, active independent manifest/lease/profile,
 installed lock and separately pinned launcher sources. The model is loaded
 locally only after revalidation. The existing watchdog owns and reaps its child
 process group; worker output is discarded and only a bounded numeric receipt
-is read. This records one real cold load and generation, not a reload or ETA.
+is read. This records one fresh-process local load and generation, not a reload or ETA.
 
 The task status and independently accepted source proof must be authenticated by
 the manager; hashes do not prove approval. The active EGT-17 lease is separate

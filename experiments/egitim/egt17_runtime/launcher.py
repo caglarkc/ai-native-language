@@ -1,38 +1,72 @@
 """Explicit EGT-17 capacity launcher. Import never starts a process."""
-import json
-import os
-import sys
+import json, os, sys, stat, hashlib, importlib.util
 from pathlib import Path
-
 _REPO=Path(__file__).resolve().parents[3]
-sys.path.insert(0,str(_REPO/"experiments/egitim/egt05_runtime"))
-sys.path.insert(0,str(_REPO/"experiments/egitim/egt03"))
-import guard, preflight, runtime_safety as safety, synthetic_snapshot, model_files
-import proof_guard
+guard=preflight=safety=synthetic_snapshot=model_files=proof_guard=None
+
+def _read_pinned(path,digest,limit):
+    p=Path(path)
+    if not p.is_absolute() or p.is_symlink() or p.resolve()!=p or not p.is_file():
+        raise ValueError("unsafe pinned file")
+    st=p.stat(follow_symlinks=False)
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_size>limit:
+        raise ValueError("unsafe pinned file")
+    data=p.read_bytes()
+    if hashlib.sha256(data).hexdigest()!=digest: raise ValueError("pinned digest")
+    return data
+
+def _unique(pairs):
+    result={}
+    for k,v in pairs:
+        if k in result: raise ValueError("duplicate key")
+        result[k]=v
+    return result
+
+def _load(name,path):
+    spec=importlib.util.spec_from_file_location(name,path)
+    module=importlib.util.module_from_spec(spec)
+    sys.modules[name]=module
+    spec.loader.exec_module(module)
+    return module
+
+def _bootstrap(request_path,request_sha):
+    global guard,preflight,safety,synthetic_snapshot,model_files,proof_guard
+    cfg=json.loads(_read_pinned(request_path,request_sha,65536),object_pairs_hook=_unique)
+    if not isinstance(cfg,dict) or set(cfg)!={"schema","repo_root","source_sha256","status_path","status_sha256","active","proof"} or type(cfg["schema"]) is not int or cfg["schema"]!=1 or cfg["repo_root"]!=str(_REPO):
+        raise ValueError("request")
+    hashes=cfg["source_sha256"]
+    if not isinstance(hashes,dict) or set(hashes)!=set(_SOURCES): raise ValueError("sources")
+    for name in _SOURCES: _read_pinned(Path(__file__).with_name(name),hashes[name],2*1024*1024)
+    proof=cfg["proof"]
+    if not isinstance(proof,dict): raise ValueError("proof")
+    bundle=json.loads(_read_pinned(proof["bundle_path"],proof["bundle_sha"],65536),object_pairs_hook=_unique)
+    if not isinstance(bundle,dict) or set(bundle)!={"schema","files"} or bundle["schema"]!=1 or not isinstance(bundle["files"],dict):
+        raise ValueError("bundle")
+    rel="experiments/egitim/egt05_runtime/runtime_safety.py"
+    _read_pinned(_REPO/rel,bundle["files"][rel],2*1024*1024)
+    safety=_load("runtime_safety",_REPO/rel)
+    safety.verify_bundle(_REPO,proof["bundle_path"],proof["bundle_sha"])
+    runtime=_REPO/"experiments/egitim/egt05_runtime"
+    guard=_load("guard",runtime/"guard.py")
+    preflight=_load("preflight",runtime/"preflight.py")
+    synthetic_snapshot=_load("synthetic_snapshot",runtime/"synthetic_snapshot.py")
+    model_files=_load("model_files",_REPO/"experiments/egitim/egt03/model_files.py")
+    proof_guard=_load("proof_guard",Path(__file__).with_name("proof_guard.py"))
+    return cfg
 
 _WORKER=Path(__file__).with_name("measure_worker.py")
 _SOURCES=("launcher.py","measure_worker.py","measure_kernel.py","proof_guard.py","capacity.py")
 _PHASE="egt17_capacity"
 
-def _lease(active):
+def _lease(active,seconds=None):
     return safety.check_lease(active["lease_path"],active["lease_sha"],active["run_id"],
         active["manifest_sha"],active["runtime_root"],active["model_root"],
-        active["phase_seconds"],active["predicted_bytes"])
+        active["phase_seconds"] if seconds is None else seconds,active["predicted_bytes"])
 
 def _admit(request_path, request_sha):
-    if safety._regular(request_path).stat().st_size > 65536:
-        raise ValueError("request size")
-    config=safety._read_json(request_path,request_sha)
-    if not isinstance(config,dict) or set(config)!={"schema","repo_root","source_sha256","status_path","status_sha256","active","proof"} or config["schema"]!=1:
-        raise ValueError("request schema")
-    if config["repo_root"]!=str(_REPO):
-        raise ValueError("source root")
-    hashes=config["source_sha256"]
-    if not isinstance(hashes,dict) or set(hashes)!=set(_SOURCES):
-        raise ValueError("source set")
-    for name in _SOURCES:
-        if safety._sha(Path(__file__).with_name(name)) != hashes[name]:
-            raise ValueError("source mismatch")
+    config=_bootstrap(request_path,request_sha)
+    if config["status_path"]!=str(_REPO/"docs/plan/egitim/gorevler.json"):
+        raise ValueError("status source")
     status=safety._read_json(config["status_path"],config["status_sha256"])
     tasks=status.get("tasks") if isinstance(status,dict) else None
     matches=[x for x in tasks if isinstance(x,dict) and x.get("id")=="EGT-07"] if isinstance(tasks,list) else []
@@ -44,6 +78,8 @@ def _admit(request_path, request_sha):
     if not isinstance(active,dict) or set(active)!=keys or type(active["phase_seconds"]) is not int or active["phase_seconds"]<6:
         raise ValueError("active scope")
     _lease(active)
+    lease=safety._read_json(active["lease_path"],active["lease_sha"])
+    if lease["historic_ns"]<3058*10**9: raise ValueError("historic reserve")
     manifest=guard.inspect(active["manifest_path"],active["manifest_sha"],"synthetic_preflight")
     if manifest["run_id"]!=active["run_id"]:
         raise ValueError("manifest run")
@@ -81,7 +117,7 @@ def launch(request_path,request_sha):
     if receipt.exists() or receipt.is_symlink():
         raise ValueError("existing receipt")
     _lease(active)
-    preflight._exclusive(root/"egt17-capacity-claim.json",{"schema":1,"request_sha256":request_sha})
+    preflight._exclusive(root/"egt17-capacity-claim.json",{"schema":1,"request_sha256":request_sha,"parent_pid":os.getpid()})
     allowed=("PATH","HOME","VIRTUAL_ENV","LD_LIBRARY_PATH","CUDA_VISIBLE_DEVICES","LANG")
     env={k:os.environ[k] for k in allowed if k in os.environ}
     env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","PYTHONNOUSERSITE":"1"})
@@ -89,7 +125,7 @@ def launch(request_path,request_sha):
                          active["phase_seconds"]-5,env)
     if raw:
         raise ValueError("unexpected worker output")
-    _lease(active)
+    _lease(active,1)
     if safety._regular(receipt).stat().st_size > 4096:
         raise ValueError("receipt size")
     result=safety._read_json(receipt,safety._sha(receipt))
