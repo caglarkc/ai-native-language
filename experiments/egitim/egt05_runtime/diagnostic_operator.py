@@ -1,9 +1,4 @@
-"""CPU-only diagnostic components. No model, GPU, network or phase is started on import.
-
-The matrix accepts an injected backend; the trusted live backend, approvals,
-lease acquisition and operator CLI are NOT implemented here. Do not use this
-module to authorize or run an actual diagnostic.
-"""
+"""Explicit synthetic operator; import does not start a phase."""
 import argparse
 import hashlib
 import json
@@ -136,7 +131,7 @@ def _validate_plan_shape(plan):
             raise ValueError("slot schema")
     return True
 
-def _allocation_remaining(plan, wall_ns, boot_ns, boot_id):
+def _allocation_remaining(plan, wall_ns, boot_ns, boot_id, reserve_only=False):
     """Return remaining nanoseconds; reject rollback, reset and close overruns."""
     _validate_plan_shape(plan)
     allocation=plan["allocation"]
@@ -147,9 +142,10 @@ def _allocation_remaining(plan, wall_ns, boot_ns, boot_id):
     if min(wall_elapsed,boot_elapsed)<0:
         raise ValueError("clock rollback")
     elapsed=max(wall_elapsed,boot_elapsed)
-    remaining=min(1800*10**9-elapsed, allocation["deadline_wall_ns"]-wall_ns,
-                  safety.MAX_WALL_NS-allocation["historic_ns"]-elapsed)
-    required=plan["phase_seconds"]*10**9+allocation["close_reserve_ns"]
+    window=min(1800*10**9, allocation["deadline_wall_ns"]-allocation["wall_start_ns"],
+               safety.MAX_WALL_NS-allocation["historic_ns"])
+    remaining=window-elapsed
+    required=allocation["close_reserve_ns"]+(0 if reserve_only else plan["phase_seconds"]*10**9)
     if remaining<required:
         raise ValueError("allocation deadline")
     return remaining
@@ -174,6 +170,7 @@ class _LiveBackend:
         import synthetic_snapshot
         self.plan, self.guard, self.preflight, self.snapshot = plan, guard, preflight, synthetic_snapshot
         self.results = {}
+        self.last_clock = None
         a, b = (safety._root(plan[k]["root"]) for k in ("primary", "secondary"))
         if b.parent != a or a == b:
             raise ValueError("nested roots required")
@@ -198,6 +195,8 @@ class _LiveBackend:
             if lease["roots"]["runtime"] != slot["root"]:
                 raise ValueError("lease root")
             manifests.append(manifest); leases.append(lease)
+        if manifests[0]["evidence"] != manifests[1]["evidence"]:
+            raise ValueError("evidence mismatch")
         if any(leases[0]["roots"][k] != leases[1]["roots"][k] for k in ("model","environment","cache")):
             raise ValueError("shared roots mismatch")
         if leases[0]["roots"]["model"] != plan["model_dir"]:
@@ -211,11 +210,21 @@ class _LiveBackend:
                for k in ("dataset","model","tokenizer","environment","code")):
             raise ValueError("cross-slot inputs")
         self.leases=leases
-        _clock_check(plan)
+        self._resources(0)
+        self._resources(1)
 
-    def _resources(self, slot_index):
+    def _time(self, reserve_only=False):
+        wall=time.time_ns()
+        boot=time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        if self.last_clock is not None and (wall<self.last_clock[0] or boot<self.last_clock[1]):
+            raise ValueError("clock regression")
+        remaining=_allocation_remaining(self.plan,wall,boot,safety.current_boot_digest(),reserve_only)
+        self.last_clock=(wall,boot)
+        return remaining
+
+    def _resources(self, slot_index, reserve_only=False):
         plan=self.plan
-        _clock_check(plan)
+        self._time(reserve_only)
         lease=self.leases[slot_index]
         common=[safety._root(lease["roots"][k]) for k in ("model","environment","cache")]
         outer=safety._size_roots([self.roots[0]]+common)
@@ -224,7 +233,7 @@ class _LiveBackend:
         name=("primary","secondary")[slot_index]; slot=plan[name]
         safety.check_lease(slot["lease_path"],slot["lease_sha256"],slot["identity"]["run"],
                            slot["manifest_sha256"],slot["root"],plan["model_dir"],
-                           plan["phase_seconds"],predicted)
+                           1 if reserve_only else plan["phase_seconds"],predicted)
         return predicted
 
     def run(self, phase, slot_name):
@@ -249,7 +258,10 @@ class _LiveBackend:
             prior=root/"split_first.result.json"
             prior_sha=safety._sha(prior)
             checkpoint=root/"checkpoint-2"
+            if prior_sha != self.split_result_sha or safety._sha(checkpoint/"manifest.json") != self.split_checkpoint_sha:
+                raise ValueError("prior checkpoint changed")
             self.snapshot.verify_resume(checkpoint,slot["identity"],4)
+        predicted=self._resources(i)
         result=self.preflight.run_phase(phase=phase,root=root,manifest_path=slot["manifest_path"],
             manifest_sha256=slot["manifest_sha256"],model_dir=p["model_dir"],lock_path=p["lock_path"],
             identity=slot["identity"],lease_path=slot["lease_path"],lease_sha256=slot["lease_sha256"],
@@ -257,10 +269,12 @@ class _LiveBackend:
             authorization_path=str(auth_path),authorization_sha256=auth_sha,
             phase_seconds=p["phase_seconds"],predicted_bytes=predicted,
             checkpoint=checkpoint,prior_result=prior,prior_sha256=prior_sha,diagnostic=True)
-        self._resources(i)
+        self._resources(i, reserve_only=True)
         result_path=root/(phase+".result.json"); sidecar_path=root/(phase+".diagnostics.json")
         saved=safety._read_json(result_path,safety._sha(result_path))
         sidecar=safety._read_json(sidecar_path,safety._sha(sidecar_path))
+        if saved.get("authorization_sha256") != auth_sha or saved.get("profile_sha256") != safety.profile_digest(p["profile"]):
+            raise ValueError("authorization or profile binding")
         if result != saved or saved.get("run_id") != slot["identity"]["run"]:
             raise ValueError("result binding")
         for key,value in (("manifest_sha256",slot["manifest_sha256"]),("lease_sha256",slot["lease_sha256"]),
@@ -281,6 +295,8 @@ class _LiveBackend:
             self.snapshot.verify_resume(root/"checkpoint-2",slot["identity"],4)
             if safety._sha(root/"checkpoint-2"/"manifest.json")!=checkpoint_hash:
                 raise ValueError("checkpoint hash")
+            self.split_result_sha=safety._sha(result_path)
+            self.split_checkpoint_sha=checkpoint_hash
         self.results[(phase,slot_name)]=saved
         return saved,sidecar
 
@@ -306,7 +322,7 @@ def run_plan(plan_path, approved_plan_sha):
     result=matrix(backend,plan["profile"],{"bundle_sha256":plan["bundle_sha256"]},
                   backend.snapshot.stream_order(4),time.time_ns,plan["allocation"]["deadline_wall_ns"],
                   plan["allocation"]["close_reserve_ns"],_Ledger(root))
-    _clock_check(plan)
+    backend._time(reserve_only=True)
     _exclusive(root/"diagnostic-operator-result.json",{"schema":1,"status":result["status"],
                                                        "plan_sha256":approved_plan_sha})
     return result
@@ -323,7 +339,10 @@ def main(argv=None):
     if args.command=="bundle":
         print(make_bundle(Path(args.repo),Path(args.output)))
     else:
-        print(json.dumps(run_plan(args.plan,args.plan_sha),sort_keys=True))
+        try:
+            print(json.dumps(run_plan(args.plan,args.plan_sha),sort_keys=True))
+        except Exception:
+            raise SystemExit("diagnostic stopped") from None
 
 if __name__=="__main__":
     main()
