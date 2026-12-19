@@ -1,0 +1,47 @@
+{
+  "source": "manual D14-K2 and v0.2 semantic rules",
+  "expected_content_hex": "6d6f642061207b2070756220666e20672829207b7d207d20666e20662829207b20613a3a6728293b207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "a",
+      "byte_span": [
+        4,
+        5
+      ],
+      "role": "module-definition",
+      "binding": "a0"
+    },
+    {
+      "spelling": "a",
+      "byte_span": [
+        33,
+        34
+      ],
+      "role": "module-use",
+      "binding": "a0"
+    },
+    {
+      "spelling": "g",
+      "byte_span": [
+        15,
+        16
+      ],
+      "role": "function-definition",
+      "binding": "g0"
+    },
+    {
+      "spelling": "g",
+      "byte_span": [
+        36,
+        37
+      ],
+      "role": "call",
+      "binding": "g0"
+    }
+  ],
+  "analysis_context": "single source, matching 2024 context; dependencies unresolved with reason when unavailable",
+  "opacity": "none for annotated constructs",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

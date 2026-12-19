@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "path_hex": "6f75746572",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6f757465722f696e6e6572",
+      "kind": "directory",
+      "mode": "0755"
+    }
+  ],
+  "materialization": "isolated root; lstat/readlink only; symlinks are never followed",
+  "environment": {}
+}

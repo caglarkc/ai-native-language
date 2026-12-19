@@ -36,7 +36,7 @@
       "deps": ["DN-02"],
       "outputs": ["LEB128, header, bölüm dizini, STRING_POOL, BLOB_STORE, FILE_TABLE, CST/TOKENS kayıtları, özetler", "Özyinelemesiz okuyucu, sınır parametreleri, tipli hatalar"],
       "acceptance": ["T0 property testleri yeşil", "cargo-mutants hayatta kalan ≤ %5", "Panic yok (clippy kuralları + fuzz smoke)"],
-      "status": "planned", "evidence": []
+      "status": "done", "evidence": ["https://github.com/caglarkc/ai-native-language/pull/82", "https://github.com/caglarkc/ai-native-language/pull/82#pullrequestreview-6420610824", "https://github.com/caglarkc/ai-native-language/actions/runs/50423260036", "https://github.com/caglarkc/ai-native-language/actions/runs/50423260036/artifacts/17281864214", "https://github.com/caglarkc/ai-native-language/actions/runs/50422303129"]
     },
     {
       "id": "DN-11", "milestone": "M1", "role": "clean_room_reference",
@@ -44,7 +44,7 @@
       "deps": ["DN-02"],
       "outputs": ["reference/py-decoder/: yalnız stdlib; paket → dosya ağacı + tree_digest", "docs/spec/vectors/: her vektör için girdi ağacı, beklenen hex, açıklama"],
       "acceptance": ["Ajan prust/ kaynak koduna erişmeden çalıştı (prompt kısıtı + rapor beyanı)", "Spec'te belirsiz bulunan her nokta soru olarak DN-02'ye döndü", "Rust kodlayıcı ile vektörlerde %100 uyum (DN-10 bitince)"],
-      "status": "planned", "evidence": []
+      "status": "done", "evidence": ["https://github.com/caglarkc/ai-native-language/pull/81", "docs/spec/vectors/POSITIVE-PROVENANCE.md", "docs/spec/vectors/manifest-scope.md", "https://github.com/caglarkc/ai-native-language/pull/81#pullrequestreview-6421121898", "https://github.com/caglarkc/ai-native-language/actions/runs/50434345798", "https://github.com/caglarkc/ai-native-language/actions/runs/50425952166"]
     },
     {
       "id": "DN-12", "milestone": "M1", "role": "implementer",
@@ -84,7 +84,7 @@
       "deps": ["DN-02"],
       "outputs": ["tests/prust-fixtures/: PLAN §9.3 kategorileri; her fixture için expect.json (seviye, opaklık, semboller/geçişler)", "Kategori kapsama tablosu"],
       "acceptance": ["PLAN §9.3'teki her madde en az bir fixture ile karşılanmış", "Beklentiler dönüştürücü çıktısından kopyalanmamış (ajan uygulamaya erişmeden yazdı)", "Üçüncü taraf koddan alınan örnekler lisans uyumlu veya elle yeniden yazılmış"],
-      "status": "planned", "evidence": []
+      "status": "done", "evidence": ["https://github.com/caglarkc/ai-native-language/pull/89", "tests/prust-fixtures/PLAN_9_3_CROSSWALK.md", "https://github.com/caglarkc/ai-native-language/commit/141ffbea50b295ffe59fcf00b0687e4045f4b44b", "https://github.com/caglarkc/ai-native-language/actions/runs/50421267013", "https://github.com/caglarkc/ai-native-language/actions/runs/50421266884"]
     },
     {
       "id": "DN-30", "milestone": "M3", "role": "implementer",

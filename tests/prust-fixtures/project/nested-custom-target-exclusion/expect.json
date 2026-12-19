@@ -1,0 +1,97 @@
+{
+  "source": "manual v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d20227461726765745f646972220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303231220a"
+    },
+    {
+      "path_hex": "6361636865",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "63616368652f726561646d652e747874",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "6b6565700a"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f20736f757263650a"
+    }
+  ],
+  "excluded_paths_hex": [
+    "63616368652f6275696c64"
+  ],
+  "cargo_model": "CARGO_TARGET_DIR cache/build excluded; cache/readme retained",
+  "source_identifiers_declared": [],
+  "occurrences": "none asserted beyond listed declarations",
+  "rust_level": "deepest verified L2, else L1, else L0 with reported fallback",
+  "other_file_level": "L0",
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust file"
+    },
+    {
+      "path_hex": "6361636865",
+      "kind": "directory",
+      "mode": "0755",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory, no Rust source"
+    },
+    {
+      "path_hex": "63616368652f726561646d652e747874",
+      "kind": "file",
+      "mode": "0644",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust file"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "mode": "0755",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory, no Rust source"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "level_expected": "L2 under successful lossless validation",
+      "opacity": "none",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "comment-only Rust source, no definitions or identifier uses",
+      "validation_condition": "if L2 reproduction fails, v0.2 §5 requires L1 then L0 with explicit first difference"
+    }
+  ],
+  "cargo_model_manual": "target_dir edition 2021; CARGO_TARGET_DIR cache/build excluded, sibling cache/readme.txt retained",
+  "default_context": "edition 2021 where a manifest states it; default feature set; no build scripts or macros executed"
+}

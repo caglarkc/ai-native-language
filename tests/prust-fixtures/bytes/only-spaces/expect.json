@@ -1,0 +1,13 @@
+{
+  "source": "hand-authored from P-Rust v0.2 §4–5 and PLAN §9.3",
+  "expected_content_hex": "202020",
+  "note": "whitespace only",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "none",
+  "semantic_reason": "whitespace, comment, shebang, or opaque attribute only; no source definition asserted",
+  "annotations": [],
+  "source_sha256": "0aad7da77d2ed59c396c99a74e49f3a4524dcdbcb5163251b1433d640247aeb4",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization",
+  "edition": 2024
+}

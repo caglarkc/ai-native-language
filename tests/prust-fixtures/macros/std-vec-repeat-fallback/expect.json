@@ -1,0 +1,31 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "666e20662829207b206c6574205f203d20766563215b303b20335d3b207d0a",
+  "edition": 2024,
+  "known_construct": "vec repeat is not comma expression list",
+  "opacity_expectation": "opaque fallback: macro token tree is not a valid expression list",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    }
+  ],
+  "opaque_regions": [
+    {
+      "byte_span": [
+        17,
+        27
+      ],
+      "class": "opaque macro call"
+    }
+  ],
+  "source_parse_expectation": "outer macro token tree valid; expression-list parse deliberately fails",
+  "level_expected": "L2",
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution"
+}

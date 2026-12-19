@@ -1,0 +1,15 @@
+{
+  "source": "manual PLAN §9.3 bytes and v0.2 §4–5",
+  "expected_content_hex": "2f2f20610d0a2f2f20620a2f2f20630d",
+  "known_construct": "CRLF LF and lone CR",
+  "edition": 2024,
+  "runtime_evidence": "not run",
+  "level_expected": "L2 if CST reproduces bytes, including error-containing CST; otherwise first lossless L1/L0 per §5",
+  "source_parse_expectation": "SPEC-SORU limited to whether lone CR yields an RA parse error; output bytes are always preserved, and parse error alone does not require L1 or L0",
+  "opacity_expectation": "class 11 only if a parse error is reported; otherwise comment/trivia as applicable",
+  "semantic_reason": "comment text only; no identifier definitions",
+  "annotations": [],
+  "source_sha256": "2fa8dff97b5133134788f427c2a72959d6844c12cd9b9344f11eff57bd7588a6",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization",
+  "representation_priority": "§5: attempt L2 first even when syntax errors occur; retain L2 if its CST reconstructs original bytes; otherwise attempt L1 then L0 and record fallback cause and first difference"
+}

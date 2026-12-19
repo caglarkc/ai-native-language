@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "path_hex": "6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "756e696f6e2055207b20783a20753332207d20666e206628753a205529207b206c6574205f203d20756e73616665207b20752e78207d3b207d0a"
+    }
+  ],
+  "edition": 2024,
+  "environment": {},
+  "materialization": "isolated root; do not execute source"
+}

@@ -1,0 +1,56 @@
+{
+  "source": "manual D14-K2 and v0.2 semantic rules",
+  "expected_content_hex": "666e20663c27613e28783a202627612073747229202d3e2026276120737472207b2078207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "'a",
+      "byte_span": [
+        5,
+        7
+      ],
+      "role": "lifetime-definition",
+      "binding": "a0"
+    },
+    {
+      "spelling": "'a",
+      "byte_span": [
+        13,
+        15
+      ],
+      "role": "lifetime-use",
+      "binding": "a0"
+    },
+    {
+      "spelling": "'a",
+      "byte_span": [
+        25,
+        27
+      ],
+      "role": "lifetime-use",
+      "binding": "a0"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        9,
+        10
+      ],
+      "role": "parameter",
+      "binding": "x0"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        34,
+        35
+      ],
+      "role": "read",
+      "binding": "x0"
+    }
+  ],
+  "analysis_context": "single source, matching 2024 context; dependencies unresolved with reason when unavailable",
+  "opacity": "none for annotated constructs",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

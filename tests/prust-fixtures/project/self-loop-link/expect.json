@@ -1,0 +1,34 @@
+{
+  "source": "hand-authored P-Rust v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "6c6f6f70",
+      "kind": "symlink",
+      "mode": "0777",
+      "target_hex": "6c6f6f70"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "normal_file_level": "L0 (non-Rust files)",
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "coverage": "self-loop link preserved",
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "6c6f6f70",
+      "kind": "symlink",
+      "mode": "0777",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "symlink, not Rust source; target never followed",
+      "target_hex": "6c6f6f70",
+      "target_error_class": "unrepresentable symlink or target must be an explicit export error"
+    }
+  ],
+  "cargo_model_manual": "no Cargo manifest; self-loop retained without traversal",
+  "default_context": "edition 2021 where a manifest states it; default feature set; no build scripts or macros executed"
+}

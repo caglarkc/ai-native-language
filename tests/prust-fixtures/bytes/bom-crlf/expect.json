@@ -1,0 +1,14 @@
+{
+  "source": "manual PLAN §9.3 bytes and v0.2 §4–5",
+  "expected_content_hex": "efbbbf2f2f20780d0a",
+  "known_construct": "BOM with CRLF",
+  "edition": 2024,
+  "runtime_evidence": "not run",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "none",
+  "semantic_reason": "whitespace, comment, shebang, or opaque attribute only; no source definition asserted",
+  "annotations": [],
+  "source_sha256": "eb60d51898ea73c11d4a367b31ddecb90604583d6ce5b9242ed94a200a5572dd",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
+}

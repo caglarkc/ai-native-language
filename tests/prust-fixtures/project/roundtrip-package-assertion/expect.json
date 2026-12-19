@@ -1,0 +1,97 @@
+{
+  "source": "hand-authored original input; SHA-256 tree preimage derived independently from recipe before materialization",
+  "entries": [
+    {
+      "path_hex": "436172676f2e6c6f636b",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2320546869732066696c65206973206175746f6d61746963616c6c79204067656e65726174656420627920436172676f2e0a23204974206973206e6f7420696e74656e64656420666f72206d616e75616c2065646974696e672e0a76657273696f6e203d20340a0a5b5b7061636b6167655d5d0a6e616d65203d2022666978747572655f6d617468220a76657273696f6e203d2022302e312e30220a"
+    },
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d2022666978747572655f6d617468220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303231220a"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "70756220666e2061646428613a206933322c20623a2069333229202d3e20693332207b2061202b2062207d0a0a235b6366672874657374295d0a6d6f64207465737473207b0a20202020235b746573745d0a20202020666e20616464735f7369676e65642829207b206173736572745f6571212873757065723a3a616464282d322c2035292c2033293b207d0a7d0a"
+    }
+  ],
+  "tree_digest_hex": "921fb5a7c400872e78d09be9108d1697524daa43a6e3c5128f675b9e626d9f35",
+  "tree_digest_preimage_hex": "50525553542d545245452d303200040a436172676f2e6c6f636b000064aceab8495ac0dde5c9f9a081807830db902f475068d93990090243905a31370a436172676f2e746f6d6c00000d8504c52a1c149041797b274ff19f7878a1249b5e6ad25815dd59834ad193a90373726301490a7372632f6c69622e72730000d5e7c153829aa8e36a05174168a2cb795745263d4d39e9b43cb74e0453188c37",
+  "cargo_model_manual": "standalone fixture_math library edition 2021, src/lib.rs target",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e6c6f636b",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable",
+      "semantic_expectation": {
+        "symbols": [],
+        "occurrences": [],
+        "reason": "non-Rust source"
+      }
+    },
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable",
+      "semantic_expectation": {
+        "symbols": [],
+        "occurrences": [],
+        "reason": "non-Rust source"
+      }
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "level_expected": "not applicable",
+      "opacity": "not applicable",
+      "semantic_expectation": {
+        "symbols": [],
+        "occurrences": [],
+        "reason": "directory"
+      }
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2 conditional on lossless parser validation",
+      "opacity": "cfg/test attributes and assert_eq macro opaque",
+      "semantic_expectation": {
+        "symbols": [
+          "add",
+          "a",
+          "b",
+          "tests",
+          "adds_signed"
+        ],
+        "occurrences": [
+          "a and b read in add",
+          "super::add call in test"
+        ],
+        "opaque": [
+          "cfg attribute",
+          "test attribute",
+          "assert_eq macro"
+        ]
+      }
+    }
+  ],
+  "offline_test_expectation": {
+    "command": "cargo test --locked --offline --workspace",
+    "minimum_executed_tests": 1,
+    "expected_assertions": 1
+  },
+  "spec_question": "L2 depends on lossless verification; failed validation falls back with explicit reason",
+  "runtime_evidence": "not run"
+}

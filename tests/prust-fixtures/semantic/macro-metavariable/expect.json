@@ -1,0 +1,29 @@
+{
+  "source": "manual D14-K2 and v0.2 semantics",
+  "expected_content_hex": "6d6163726f5f72756c657321206d207b202824783a6964656e7429203d3e207b202478207d3b207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "x",
+      "byte_span": [
+        19,
+        20
+      ],
+      "role": "metavariable-definition",
+      "binding_or_reason": "x0"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        34,
+        35
+      ],
+      "role": "metavariable-use",
+      "binding_or_reason": "x0"
+    }
+  ],
+  "analysis_context": "feature x single source, absent dependencies not executed",
+  "opacity": "macro and attribute tokens opaque where present",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

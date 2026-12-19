@@ -1,0 +1,22 @@
+{
+  "source": "manual PLAN §9.3 and P-Rust v0.2 §4–5",
+  "edition": 2018,
+  "expected_content_hex": "6173796e6320666e20662829207b7d0a",
+  "edition_specific_expectation": "async function syntax",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        9,
+        10
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    }
+  ],
+  "source_parse_expectation": "valid source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
+}

@@ -1,0 +1,74 @@
+{
+  "source": "independent manual source-tree expectation: P-Rust v0.2 §4–5, PLAN §9.3 project",
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d2022617070220a76657273696f6e203d2022302e312e30220a"
+    },
+    {
+      "path_hex": "6275696c642e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "666e206d61696e2829207b7d0a"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "696e636c7564652128636f6e6361742128656e762128224f55545f44495222292c20222f67656e6572617465642e72732229293b0a"
+    }
+  ],
+  "files": "byte-identical on export",
+  "error_class": null,
+  "coverage": "OUT_DIR include preserved without running build",
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "non-Rust file",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "6275696c642e7273",
+      "kind": "file",
+      "level_expected": "L2 when verified lossless",
+      "opacity": "no opaque region",
+      "symbols": [
+        "main"
+      ],
+      "occurrences_or_reason": [],
+      "spec_question": "§5 requires fallback on L2 validation failure"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2 when verified lossless",
+      "opacity": "macro calls opaque",
+      "symbols": [],
+      "occurrences_or_reason": [
+        "include, concat, env opaque; OUT_DIR unavailable without execution"
+      ],
+      "spec_question": "§5 requires fallback on L2 validation failure"
+    }
+  ],
+  "cargo_model_manual": "app edition 2015; OUT_DIR unavailable without build",
+  "target_error": null
+}

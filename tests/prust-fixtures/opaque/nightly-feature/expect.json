@@ -1,0 +1,19 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "23215b66656174757265287472795f626c6f636b73295d0a",
+  "edition": 2024,
+  "known_construct": "nightly feature attribute",
+  "opacity_expectation": {
+    "classes": [
+      "nightly feature attribute"
+    ],
+    "rule": "D14 opaque construct carried without expansion; edits cannot enter region"
+  },
+  "semantic_context": "selected source roles; macro input occurrences are opaque or unresolved; no expansion executed",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "valid outer source syntax; nightly feature availability and compiler target are separate from lossless import",
+  "level_expected": "L2 when syntax is recognized and lossless; otherwise first verified L1 or L0 with fallback report",
+  "expected_error_class": null,
+  "annotations": [],
+  "no_symbol_reason": "no asserted source symbol definitions; macro or attribute contents remain opaque"
+}

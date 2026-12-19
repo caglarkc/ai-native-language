@@ -1,0 +1,14 @@
+{
+  "source": "manual PLAN §9.3 bytes and v0.2 §4–5",
+  "expected_content_hex": "2f2f206100620a",
+  "known_construct": "NUL byte embedded in comment",
+  "edition": 2024,
+  "runtime_evidence": "not run",
+  "level_expected": "L0",
+  "source_parse_expectation": "raw bytes retained; Rust syntax parse not assumed",
+  "opacity_expectation": "raw bytes opaque",
+  "semantic_reason": "raw source bytes: no Rust symbol graph asserted",
+  "annotations": [],
+  "source_sha256": "417cd9a2e26bcc78764ef5c5621ca4f6672dd6dcdaf33b1ac9599a28023128fd",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
+}

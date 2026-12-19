@@ -1,0 +1,29 @@
+{
+  "source": "manual D14-K2 and v0.2 semantic rules",
+  "expected_content_hex": "2f2f2f20536565205b605468696e67605d2e0a737472756374205468696e673b0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "Thing",
+      "byte_span": [
+        10,
+        15
+      ],
+      "role": "doc-link",
+      "binding": "t0"
+    },
+    {
+      "spelling": "Thing",
+      "byte_span": [
+        26,
+        31
+      ],
+      "role": "type-definition",
+      "binding": "t0"
+    }
+  ],
+  "analysis_context": "single source, matching 2024 context; dependencies unresolved with reason when unavailable",
+  "opacity": "none for annotated constructs",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

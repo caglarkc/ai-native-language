@@ -1,0 +1,34 @@
+name: DN-23 fixture materialization
+on:
+  pull_request:
+    paths:
+      - 'tests/prust-fixtures/**'
+      - '.github/workflows/dn23-fixtures.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  materialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: tests/prust-fixtures
+      - name: Check manual project tree expectations
+        run: python3 tests/prust-fixtures/verify_recipes.py
+      - name: Check macro source byte digests
+        run: python3 tests/prust-fixtures/verify_macro_digests.py
+      - name: Check semantic annotation spans
+        run: python3 tests/prust-fixtures/verify_semantic_spans.py
+      - name: Materialize source recipes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' recipes < <(find tests/prust-fixtures -name recipe.json -print0 | sort -z)
+          python3 tests/prust-fixtures/materialize.py "${recipes[@]}" | tee /tmp/dn23-fixture-results.txt
+          if grep -q '^UNSUPPORTED ' /tmp/dn23-fixture-results.txt; then
+            echo 'Some host features are unsupported; these are not passes.'
+            exit 1
+          fi

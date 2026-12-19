@@ -1,0 +1,25 @@
+{
+  "entries": [
+    {
+      "path_hex": "617274696661637473",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6172746966616374732f6361636865",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "67656e6572617465640a"
+    },
+    {
+      "path_hex": "736f757263652e747874",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "736f757263650a"
+    }
+  ],
+  "materialization": "isolated root; lstat/readlink only; symlinks are never followed",
+  "environment": {
+    "CARGO_TARGET_DIR": "artifacts"
+  }
+}

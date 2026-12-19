@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "path_hex": "617373657473",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6173736574732f706978656c2e706e67",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63f8cfc0f01f00050001ff89993d1d0000000049454e44ae426082"
+    }
+  ],
+  "environment": {},
+  "materialization": "isolated root"
+}

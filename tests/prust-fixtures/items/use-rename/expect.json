@@ -1,0 +1,41 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "75736520636f72653a3a666d7420617320666f726d617474696e673b0a",
+  "edition": 2024,
+  "known_construct": "renamed import",
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "core",
+      "byte_span": [
+        4,
+        8
+      ],
+      "role": "import-reference",
+      "binding_or_reason": "external core; resolve in matching context"
+    },
+    {
+      "spelling": "fmt",
+      "byte_span": [
+        10,
+        13
+      ],
+      "role": "import-reference",
+      "binding_or_reason": "external core::fmt; resolve in matching context"
+    },
+    {
+      "spelling": "formatting",
+      "byte_span": [
+        17,
+        27
+      ],
+      "role": "import-alias-definition",
+      "binding_or_reason": "formatting"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
+}

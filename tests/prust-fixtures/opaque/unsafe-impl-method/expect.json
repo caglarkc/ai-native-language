@@ -1,0 +1,55 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "73747275637420533b20696d706c2053207b20756e7361666520666e2066282673656c6629207b7d207d0a",
+  "edition": 2024,
+  "known_construct": "unsafe inherent method",
+  "opacity_expectation": {
+    "classes": [
+      "unsafe"
+    ],
+    "rule": "D14 opaque construct carried without expansion; edits cannot enter region"
+  },
+  "semantic_context": "selected source roles; macro input occurrences are opaque or unresolved; no expansion executed",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "valid outer source syntax; nightly feature availability and compiler target are separate from lossless import",
+  "level_expected": "L2 when syntax is recognized and lossless; otherwise first verified L1 or L0 with fallback report",
+  "expected_error_class": null,
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        29,
+        30
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "S",
+      "byte_span": [
+        7,
+        8
+      ],
+      "role": "struct-definition",
+      "binding_or_reason": "S"
+    },
+    {
+      "spelling": "S",
+      "byte_span": [
+        15,
+        16
+      ],
+      "role": "type-use",
+      "binding_or_reason": "S"
+    },
+    {
+      "spelling": "self",
+      "byte_span": [
+        32,
+        36
+      ],
+      "role": "self-parameter",
+      "binding_or_reason": "self"
+    }
+  ]
+}

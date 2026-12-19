@@ -1,0 +1,20 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "636f72653a3a617263683a3a676c6f62616c5f61736d21282222293b0a",
+  "edition": 2024,
+  "known_construct": "global assembly macro",
+  "opacity_expectation": {
+    "classes": [
+      "assembly macro",
+      "global assembly macro"
+    ],
+    "rule": "D14 opaque construct carried without expansion; edits cannot enter region"
+  },
+  "semantic_context": "selected source roles; macro input occurrences are opaque or unresolved; no expansion executed",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "valid outer source syntax; nightly feature availability and compiler target are separate from lossless import",
+  "level_expected": "L2 when syntax is recognized and lossless; otherwise first verified L1 or L0 with fallback report",
+  "expected_error_class": null,
+  "annotations": [],
+  "no_symbol_reason": "no asserted source symbol definitions; macro or attribute contents remain opaque"
+}

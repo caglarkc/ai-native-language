@@ -1,0 +1,29 @@
+{
+  "source": "hand-authored from P-Rust v0.2 §4–5",
+  "entries": [
+    {
+      "path_hex": "6c696e6b",
+      "kind": "symlink",
+      "target_hex": "6d697373696e67"
+    }
+  ],
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "note": "Kırık bağ takip edilmeden hedef baytları korunur.",
+  "file_expectations": [
+    {
+      "path_hex": "6c696e6b",
+      "kind": "symlink",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "symlink, not Rust source; target never followed",
+      "target_hex": "6d697373696e67",
+      "target_error_class": "unrepresentable symlink or target must be an explicit export error"
+    }
+  ],
+  "cargo_model_manual": "no Cargo manifest; dangling target retained, never followed",
+  "default_context": "edition 2021 where a manifest states it; default feature set; no build scripts or macros executed"
+}

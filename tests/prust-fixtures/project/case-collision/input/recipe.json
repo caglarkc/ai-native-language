@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "path_hex": "41",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "41"
+    },
+    {
+      "path_hex": "61",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "61"
+    }
+  ],
+  "materialization": "isolated test root; no symlink traversal"
+}

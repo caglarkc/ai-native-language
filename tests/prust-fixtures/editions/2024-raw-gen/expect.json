@@ -1,0 +1,22 @@
+{
+  "source": "manual PLAN §9.3 and P-Rust v0.2 §4–5",
+  "edition": 2024,
+  "expected_content_hex": "666e20722367656e2829207b7d0a",
+  "edition_specific_expectation": "raw identifier permits keyword spelling",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "r#gen",
+      "byte_span": [
+        3,
+        8
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "gen"
+    }
+  ],
+  "source_parse_expectation": "valid source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
+}

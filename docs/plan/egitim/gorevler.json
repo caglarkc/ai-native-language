@@ -57,8 +57,10 @@
         "EGT-01",
         "EGT-18"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "done",
+      "evidence": [
+        "docs/evidence/EGT-02-bound-verifier.md"
+      ],
       "outputs": [
         "Aksiyon hash/revision/atomiklik, dokunulmayan bayt, cargo ve yalıtım negatif testleri"
       ],
@@ -73,8 +75,12 @@
       "deps": [
         "EGT-00"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "done",
+      "evidence": [
+        "experiments/egitim/egt03/PROFILE.md",
+        "experiments/egitim/egt03/test_checkpoint.py",
+        "experiments/egitim/egt03/test_model_files.py"
+      ],
       "outputs": [
         "Pinli ortam ve allowlist, atomik checkpoint, sahte kesinti ve restore testleri"
       ],
@@ -91,8 +97,11 @@
         "EGT-01",
         "EGT-02"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "done",
+      "evidence": [
+        "docs/evidence/EGT-04-05-cpu-acceptance.md",
+        "docs/evidence/EGT-02-bound-verifier.md"
+      ],
       "outputs": [
         "Completion mask ve eksik truncation red testleri, sabit payda ve bağımsız fixture"
       ],
@@ -108,8 +117,11 @@
         "EGT-00",
         "EGT-02"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "done",
+      "evidence": [
+        "docs/evidence/EGT-04-05-cpu-acceptance.md",
+        "docs/evidence/EGT-02-bound-verifier.md"
+      ],
       "outputs": [
         "Tek tarif ve sentetik gradyan/optimizer testleri, gizli test ve sandbox ayrımı"
       ],
@@ -122,9 +134,11 @@
       "role": "manager",
       "title": "Donanım ve yetki kontrolü",
       "deps": [],
-      "status": "in_progress",
+      "status": "done",
       "evidence": [
-        "docs/operations/2026-12-18-colab-donanim-gozlemi.md"
+        "docs/operations/2026-12-18-colab-donanim-gozlemi.md",
+        "docs/operations/2026-12-19-egt06-ilk-tahsis.md",
+        "docs/operations/2026-12-19-egt06-07-ikinci-tahsis.md"
       ],
       "outputs": [
         "A100 veya G4 gerçek profili, ortam ve F00 koşulları kaydedildi"
@@ -144,14 +158,18 @@
         "EGT-06",
         "EGT-18"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "blocked",
+      "evidence": [
+        "docs/operations/2026-12-19-egt06-07-ikinci-tahsis.md",
+        "docs/operations/2026-12-19-egt07-parite-sonucu.md"
+      ],
       "outputs": [
         "Kısa profilde sonlu gradyan, gerçek update, tam restore ve parite doğrulandı"
       ],
       "acceptance": [
         "Yalnız ayrık atılacak sentetik örneklerle gradyan, gerçek update, template mask ve tam restore kanıtlandı. Bu adapter ve optimizer eğitime taşınmadı"
-      ]
+      ],
+      "blocker": "Son yetkili sentetik restore denemesinde adapter, optimizer ve sabit logit strict paritesi başarısız; kök neden kanıtlanmadı. Yeni GPU koşusu yetkisi yok."
     },
     {
       "id": "EGT-08",
@@ -341,9 +359,10 @@
       "deps": [
         "EGT-01"
       ],
-      "status": "blocked",
+      "status": "done",
       "evidence": [
-        "docs/evidence/EGT-18-vz-probe.md"
+        "docs/evidence/EGT-18-vz-probe.md",
+        "docs/evidence/EGT-18-trusted-cargo-smoke.md"
       ],
       "outputs": [
         "Yetkili verifier hedefi, köprü ve setup/self-smoke kaydı"

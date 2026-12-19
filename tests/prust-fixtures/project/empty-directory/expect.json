@@ -1,0 +1,26 @@
+{
+  "source": "hand-authored from P-Rust v0.2 §4–5",
+  "entries": [
+    {
+      "path_hex": "656d707479",
+      "kind": "directory",
+      "mode": "0755"
+    }
+  ],
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "note": "Boş dizin korunur.",
+  "file_expectations": [
+    {
+      "path_hex": "656d707479",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": []
+    }
+  ],
+  "cargo_model_manual": "no Cargo project; empty directory retained",
+  "target_error": null
+}

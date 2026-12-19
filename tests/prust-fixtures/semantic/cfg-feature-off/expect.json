@@ -1,0 +1,38 @@
+{
+  "source": "manual D14-K2 and v0.2 semantics",
+  "expected_content_hex": "235b6366672866656174757265203d20227822295d20666e20672829207b7d20235b636667286e6f742866656174757265203d2022782229295d20666e20672829207b7d20666e20662829207b206728293b207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "g",
+      "byte_span": [
+        25,
+        26
+      ],
+      "role": "definition-inactive",
+      "binding_or_reason": "inactive cfg"
+    },
+    {
+      "spelling": "g",
+      "byte_span": [
+        62,
+        63
+      ],
+      "role": "definition-active",
+      "binding_or_reason": "active"
+    },
+    {
+      "spelling": "g",
+      "byte_span": [
+        78,
+        79
+      ],
+      "role": "call",
+      "binding_or_reason": "active"
+    }
+  ],
+  "analysis_context": "feature x disabled",
+  "opacity": "macro and attribute tokens opaque where present",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

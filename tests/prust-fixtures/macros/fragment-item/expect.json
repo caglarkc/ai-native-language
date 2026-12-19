@@ -1,0 +1,56 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "6d6163726f5f72756c657321206d207b202824783a6974656d29203d3e207b7d3b207d0a6d212873747275637420533b293b0a",
+  "edition": 2024,
+  "known_construct": "macro_rules fragment item",
+  "opacity_expectation": "opaque macro definition, invocation, or attribute as appropriate; do not expand",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "m",
+      "byte_span": [
+        13,
+        14
+      ],
+      "role": "macro-definition",
+      "binding_or_reason": "m"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        19,
+        20
+      ],
+      "role": "metavariable-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "m",
+      "byte_span": [
+        36,
+        37
+      ],
+      "role": "macro-call",
+      "binding_or_reason": "m"
+    }
+  ],
+  "opaque_regions": [
+    {
+      "byte_span": [
+        0,
+        35
+      ],
+      "class": "opaque macro_rules definition"
+    },
+    {
+      "byte_span": [
+        36,
+        50
+      ],
+      "class": "opaque macro invocation"
+    }
+  ],
+  "source_parse_expectation": "valid outer token-tree syntax; expansion and name resolution not assumed",
+  "level_expected": "L2",
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution"
+}

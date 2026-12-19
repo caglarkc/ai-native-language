@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "path_hex": "6c696e6b",
+      "kind": "symlink",
+      "mode": "0777",
+      "target_hex": "2f6e6f6e6578697374656e742d70727573742d746172676574"
+    }
+  ],
+  "materialization": "isolated root; lstat/readlink only; symlinks are never followed",
+  "environment": {}
+}

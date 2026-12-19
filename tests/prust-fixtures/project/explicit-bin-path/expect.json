@@ -1,0 +1,72 @@
+{
+  "source": "manual v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d2022637573746f6d220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303231220a6175746f62696e73203d2066616c73650a5b5b62696e5d5d0a6e616d65203d202272756e6e6572220a70617468203d2022746f6f6c732f72756e2e7273220a"
+    },
+    {
+      "path_hex": "746f6f6c73",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "746f6f6c732f72756e2e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "666e206d61696e2829207b7d0a"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "cargo_model": "binary runner target tools/run.rs edition 2021",
+  "source_identifiers_declared": [
+    "main"
+  ],
+  "occurrences": "none asserted beyond listed declarations",
+  "rust_level": "deepest verified L2, else L1, else L0 with reported fallback",
+  "other_file_level": "L0",
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust source"
+    },
+    {
+      "path_hex": "746f6f6c73",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "746f6f6c732f72756e2e7273",
+      "kind": "file",
+      "level_expected": "L2 under successful lossless validation",
+      "opacity": "none",
+      "symbols": [
+        {
+          "name": "main",
+          "role": "definition",
+          "span": [
+            3,
+            7
+          ]
+        }
+      ],
+      "occurrences": [],
+      "semantic_reason": "main definition; no identifier uses",
+      "spec_question": "L2 validation failure requires L1/L0 fallback and explicit reason; precise parser outcome untested"
+    }
+  ],
+  "cargo_model_manual": "custom 2021 explicit runner binary tools/run.rs; autobins off",
+  "default_context": "edition and target per cargo_model_manual; no build or proc-macro execution; unix dependency only when target cfg unix"
+}
