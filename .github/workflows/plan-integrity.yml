@@ -19,6 +19,8 @@ jobs:
         run: python3 scripts/validate_plan.py
       - name: Validate editor plan and fixture manifest
         run: python3 scripts/validate_editor_plan.py
+      - name: Test offline editor verifier contract
+        run: python3 scripts/editor/test_verifier_contract.py
       - name: Validate training task graph and gates
         run: python3 scripts/validate_training_plan.py --self-test
       - name: Validate original training fixtures
