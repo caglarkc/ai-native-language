@@ -1,6 +1,6 @@
 # EDT-04 işlem sınırı: yürütülmemiş test taslağı
 
-Bu matris test beklentisidir. Modül normal girişe bağlandı; kısmi sentetik test kanıtı ve sınırlar [durum kaydında](../../operations/EDITOR-STATUS.md) belirtilir. EDT-01 manifest sürücüsü henüz çalıştırılmadı. `SlotGate`, `CandidateChecks` ve `AtomicStore` güvenilir arayüzlerdir; basit mock implementasyonlar parser, verifier, izolasyon veya atomik yayın kanıtı değildir. Test sürücüsü bağımsız EDT-01 manifestinden uygun vakaları seçip beklentilerle karşılaştırmalıdır.
+Bu matris test beklentisidir. Modül normal girişe bağlandı; kısmi sentetik test kanıtı ve sınırlar [durum kaydında](../../operations/EDITOR-STATUS.md) belirtilir. EDT-01 manifestinden sekiz vaka çalıştırıldı; tam manifest çalıştırılmadı. `SlotGate`, `CandidateChecks` ve `AtomicStore` güvenilir arayüzlerdir; basit mock implementasyonlar parser, verifier, izolasyon veya atomik yayın kanıtı değildir. Test sürücüsü bağımsız EDT-01 manifestinden uygun vakaları seçip beklentilerle karşılaştırmalıdır.
 
 | Durum | Girdi/önkoşul | Beklenen sonuç | Yayın |
 | --- | --- | --- | --- |

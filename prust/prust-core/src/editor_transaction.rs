@@ -560,6 +560,35 @@ mod tests {
     #[derive(serde::Deserialize)]
     struct FixtureExpected {
         code: String,
+        terminal: String,
+        calls: FixtureCalls,
+    }
+    #[derive(serde::Deserialize)]
+    struct FixtureCalls {
+        baseline: usize,
+        check: usize,
+        test: usize,
+        publish: usize,
+    }
+    #[derive(Default)]
+    struct ManifestChecks {
+        baseline: std::cell::Cell<usize>,
+        check: std::cell::Cell<usize>,
+        test: std::cell::Cell<usize>,
+    }
+    impl CandidateChecks for ManifestChecks {
+        fn baseline(&self, _: &str) -> Result<(), Reject> {
+            self.baseline.set(self.baseline.get() + 1);
+            Ok(())
+        }
+        fn check(&self, _: &str) -> Result<(), Reject> {
+            self.check.set(self.check.get() + 1);
+            Ok(())
+        }
+        fn test(&self, _: &str) -> Result<(), Reject> {
+            self.test.set(self.test.get() + 1);
+            Ok(())
+        }
     }
     #[test]
     fn independent_manifest_transaction_subset() {
@@ -622,10 +651,7 @@ mod tests {
             let Ok(store) = MemoryStore::new(&b, source, start, end) else {
                 panic!("store {id}")
             };
-            let checks = StepChecks {
-                fail: 0,
-                calls: std::cell::Cell::new(0),
-            };
+            let checks = ManifestChecks::default();
             let edition = if id == "expr-ok" {
                 RustEdition::E2021
             } else {
@@ -651,12 +677,21 @@ mod tests {
                     source.replacen(&case.base.span, action.replacement(), 1),
                     "{id}"
                 );
-                assert_eq!(checks.calls.get(), 3);
             } else {
                 assert_eq!(revision, case.base.revision);
                 assert_eq!(output, *source);
-                assert_eq!(checks.calls.get(), 0);
             }
+            let published = usize::from(revision != case.base.revision);
+            let terminal = if published == 1 {
+                "COMMITTED"
+            } else {
+                "REJECTED"
+            };
+            assert_eq!(terminal, case.expect.terminal, "{id}");
+            assert_eq!(published, case.expect.calls.publish, "{id}");
+            assert_eq!(checks.baseline.get(), case.expect.calls.baseline, "{id}");
+            assert_eq!(checks.check.get(), case.expect.calls.check, "{id}");
+            assert_eq!(checks.test.get(), case.expect.calls.test, "{id}");
         }
     }
 }
