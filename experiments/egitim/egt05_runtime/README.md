@@ -100,3 +100,13 @@ operator-attested published Colab runtime label, OS-release file hash and EGT-03
 lock hash. The worker independently observes every field except the label. Split
 resume and all three parity results require identical profiles; a changed profile
 requires a new approved short preflight. No GPU serial or account data is recorded.
+
+The private run lease stores only SHA-256 of the Linux boot ID. Every check
+compares the current boot digest and fails closed on change even if monotonic
+uptime exceeds the earlier value. A new runtime requires a separately authorized
+lease carrying the complete prior allocation ledger; no automatic cross-reboot
+continuation is implemented. Same-boot fresh child restart is the only parity
+candidate. Allocation family is manager-attested A100 or G4; A100 names are
+checked, while G4 hardware identity is checked against the observed approved
+profile without guessing its GPU model. The worker validates installed package
+metadata against the lock before first importing torch.

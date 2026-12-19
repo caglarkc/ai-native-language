@@ -24,7 +24,7 @@ class TestPreflight(unittest.TestCase):
     def test_compare_rejects_mismatch(self):
         ids = synthetic_snapshot.stream_order(4)
         profile = {"gpu_name":"A100","gpu_total_bytes":123,"compute_capability":[8,0],
-                   "driver_version":"1","torch_version":"2","cuda_version":"12.8",
+                   "driver_version":"1","allocation_family":"A100","torch_version":"2","cuda_version":"12.8",
                    "python_version":"3.12.13","runtime_label":"2026.07",
                    "os_release_sha256":"a"*64,"lock_sha256":"b"*64}
         shared = {"run_id":"one","manifest_sha256":"a"*64,"lease_sha256":"c"*64,"bundle_sha256":"d"*64,

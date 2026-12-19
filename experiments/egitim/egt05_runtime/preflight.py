@@ -95,6 +95,8 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
         raise ValueError("runtime environment root mismatch")
     if repo_root != root and root not in repo_root.parents:
         raise ValueError("source tree outside measured runtime root")
+    # Check installed distribution versions and lock before importing torch.
+    guard.existing_module("egt03_profile_before_torch", "runtime_profile.py").installed(lock_path)
     import torch
     if not torch.cuda.is_available():
         raise ValueError("GPU unavailable")
@@ -112,6 +114,7 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
                 "driver_version":drivers[0], "torch_version":torch.__version__,
                 "cuda_version":torch.version.cuda, "python_version":platform.python_version(),
                 "runtime_label":authorization["profile"]["runtime_label"],
+                "allocation_family":authorization["profile"]["allocation_family"],
                 "os_release_sha256":hashlib.sha256(Path("/etc/os-release").read_bytes()).hexdigest(),
                 "lock_sha256":guard.sha_file(Path(lock_path))}
     safety.validate_profile(observed)

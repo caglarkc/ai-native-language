@@ -93,11 +93,19 @@ def _size_roots(roots):
     for root in roots: visit(root)
     return size
 
+def current_boot_digest():
+    # No raw boot identifier is returned or logged.
+    boot_id = Path("/proc/sys/kernel/random/boot_id").read_bytes().strip()
+    if not boot_id:
+        raise ValueError("boot identity unavailable")
+    return hashlib.sha256(boot_id).hexdigest()
+
 def check_lease(lease_path, lease_sha256, run_id, manifest_sha256, runtime_root,
-                model_root, phase_seconds, predicted_bytes, now_wall_ns=None, now_boot_ns=None):
+                model_root, phase_seconds, predicted_bytes, now_wall_ns=None, now_boot_ns=None,
+                now_boot_identity=None):
     lease = _read_json(lease_path, lease_sha256)
     keys = {"schema","run_id","manifest_sha256","wall_start_ns","boot_start_ns",
-            "historic_ns","roots","deadline_wall_ns"}
+            "historic_ns","roots","deadline_wall_ns","boot_id_sha256"}
     if not isinstance(lease, dict) or set(lease) != keys or lease["schema"] != 1:
         raise ValueError("lease schema")
     if lease["run_id"] != run_id or lease["manifest_sha256"] != manifest_sha256:
@@ -109,6 +117,10 @@ def check_lease(lease_path, lease_sha256, run_id, manifest_sha256, runtime_root,
         raise ValueError("historic reserve")
     if lease["deadline_wall_ns"] > lease["wall_start_ns"] + MAX_WALL_NS - lease["historic_ns"]:
         raise ValueError("lease exceeds total wall")
+    identity = current_boot_digest() if now_boot_identity is None else now_boot_identity
+    expected = lease["boot_id_sha256"]
+    if not isinstance(expected, str) or len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected) or identity != expected:
+        raise ValueError("runtime boot identity mismatch")
     wall = time.time_ns() if now_wall_ns is None else now_wall_ns
     boot = time.clock_gettime_ns(time.CLOCK_BOOTTIME) if now_boot_ns is None else now_boot_ns
     if wall < lease["wall_start_ns"] or boot < lease["boot_start_ns"]:
@@ -131,7 +143,7 @@ def check_lease(lease_path, lease_sha256, run_id, manifest_sha256, runtime_root,
         raise ValueError("insufficient project disk budget")
     return {"used_bytes":used,"free_bytes":free,"remaining_ns":remaining,"elapsed_ns":elapsed}
 
-PROFILE_KEYS = {"gpu_name", "gpu_total_bytes", "compute_capability", "driver_version",
+PROFILE_KEYS = {"gpu_name", "gpu_total_bytes", "compute_capability", "driver_version", "allocation_family",
                 "torch_version", "cuda_version", "python_version", "runtime_label",
                 "os_release_sha256", "lock_sha256"}
 
@@ -140,6 +152,12 @@ def validate_profile(profile):
         raise ValueError("hardware profile schema")
     if type(profile["gpu_total_bytes"]) is not int or profile["gpu_total_bytes"] <= 0:
         raise ValueError("GPU memory")
+    if profile["allocation_family"] not in ("A100", "G4"):
+        raise ValueError("unauthorized allocation family")
+    if not isinstance(profile["gpu_name"], str):
+        raise ValueError("GPU name type")
+    if profile["allocation_family"] == "A100" and "A100" not in profile["gpu_name"].upper():
+        raise ValueError("A100 allocation name mismatch")
     cap = profile["compute_capability"]
     if not isinstance(cap, list) or len(cap) != 2 or any(type(x) is not int or x < 0 for x in cap):
         raise ValueError("compute capability")
