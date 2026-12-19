@@ -20,6 +20,6 @@ Fixture names below refer to `project/<name>/input/recipe.json`. These are sourc
 
 Original package and true two-member workspace source tests: `roundtrip-package-assertion` and `roundtrip-workspace-path-dependency`; precomputed tree digests and separate offline Cargo checks do not establish converter roundtrip.
 
-Per-file expectations have been added to 10 existing cases plus `png-asset` and the two source projects; the other 45 existing cases remain to be upgraded. Collision export has an explicit expected error class but is untested.
+Per-file expectations are present for all 58 project recipes, including `png-asset` and the two source projects. Completeness of semantic roles, exact parser results, and all error conditions requires independent review; these fields do not imply converter test passes. Collision export has an explicit expected error class but is untested.
 
 Open: target filesystem collision export; source-to-package-to-source runtime; exact per-file semantic records and opacity; full 400-fixture cross-category catalogue. No Cargo, build scripts, proc macros, or converter are executed by the materialization workflow.

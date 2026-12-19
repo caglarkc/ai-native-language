@@ -15,10 +15,35 @@
   ],
   "excluded_paths_hex": [],
   "normal_file_level": "L0 (non-Rust files)",
-  "opacity": "not applicable",
   "symbols": [],
   "occurrences": [],
   "export_error_class": null,
   "coverage": "parent traversal stored as data and never followed",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "646972",
+      "kind": "directory",
+      "mode": "0755",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory, no Rust source"
+    },
+    {
+      "path_hex": "6469722f6c696e6b",
+      "kind": "symlink",
+      "mode": "0777",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "symlink, not Rust source; target never followed",
+      "target_hex": "2e2e2f6f757473696465",
+      "target_error_class": "unrepresentable symlink or target must be an explicit export error"
+    }
+  ],
+  "cargo_model_manual": "no Cargo manifest; parent-relative target stored without traversal",
+  "default_context": "edition 2021 where a manifest states it; default feature set; no build scripts or macros executed"
 }

@@ -16,10 +16,35 @@
   ],
   "excluded_paths_hex": [],
   "normal_file_level": "L0 (non-Rust files)",
-  "opacity": "not applicable",
   "symbols": [],
   "occurrences": [],
   "export_error_class": null,
   "coverage": "relative file link not followed",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "64617461",
+      "kind": "file",
+      "mode": "0644",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust file"
+    },
+    {
+      "path_hex": "6c696e6b",
+      "kind": "symlink",
+      "mode": "0777",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "symlink, not Rust source; target never followed",
+      "target_hex": "64617461",
+      "target_error_class": "unrepresentable symlink or target must be an explicit export error"
+    }
+  ],
+  "cargo_model_manual": "no Cargo manifest; relative link and target file retained without following link",
+  "default_context": "edition 2021 where a manifest states it; default feature set; no build scripts or macros executed"
 }

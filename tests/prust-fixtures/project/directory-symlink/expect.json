@@ -12,10 +12,33 @@
       "target_hex": "646972"
     }
   ],
-  "level": "L0 for normal non-Rust files; not applicable to directories and links",
-  "opacity": "not applicable",
   "symbols": [],
   "occurrences": [],
   "export_error_class": null,
-  "note": "Dizin bağı takip edilmez."
+  "note": "Dizin bağı takip edilmez.",
+  "file_expectations": [
+    {
+      "path_hex": "646972",
+      "kind": "directory",
+      "mode": "0755",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory, no Rust source"
+    },
+    {
+      "path_hex": "6c696e6b",
+      "kind": "symlink",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "symlink, not Rust source; target never followed",
+      "target_hex": "646972",
+      "target_error_class": "unrepresentable symlink or target must be an explicit export error"
+    }
+  ],
+  "cargo_model_manual": "no Cargo manifest; directory symlink retained, never followed",
+  "default_context": "edition 2021 where a manifest states it; default feature set; no build scripts or macros executed"
 }

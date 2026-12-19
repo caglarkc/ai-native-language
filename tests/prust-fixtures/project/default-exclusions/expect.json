@@ -13,10 +13,23 @@
     "746172676574"
   ],
   "normal_file_level": "L0 (non-Rust files)",
-  "opacity": "not applicable",
   "symbols": [],
   "occurrences": [],
   "export_error_class": null,
   "coverage": "default .git and workspace target exclusions",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "736f757263652e747874",
+      "kind": "file",
+      "mode": "0644",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust file"
+    }
+  ],
+  "cargo_model_manual": "no Cargo manifest; .git and target excluded, source.txt retained",
+  "default_context": "edition 2021 where a manifest states it; default feature set; no build scripts or macros executed"
 }
