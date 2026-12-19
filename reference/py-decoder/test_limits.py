@@ -1,7 +1,7 @@
 """Resource caps and excluded path boundary regression tests."""
 import hashlib
 import unittest
-from prust_decoder import FormatError, decode_package, _read_chunks
+from prust_decoder import FormatError, decode_package, _read_chunks, read_blob_store
 from test_vectors import get_vector, directory, sha, u, field
 
 def exclude_from_frozen(name, exclusion):
@@ -21,6 +21,15 @@ def exclude_from_frozen(name, exclusion):
     return prefix+d+b"".join(sections[k] for k in sorted(sections))
 
 class LimitsTests(unittest.TestCase):
+    def test_aggregate_blob_store_limit(self):
+        blobs = sorted((b"abc", b"def"), key=lambda b:(hashlib.sha256(b).digest(), b))
+        # Independent literal content and standard SHA; each is one 3-byte chunk.
+        payload = b"\x02" + b"".join(hashlib.sha256(b).digest() + b"\x03\x01" +
+            hashlib.sha256(b).digest() + b"\x03" + b for b in blobs)
+        with self.assertRaisesRegex(FormatError,"blob resource limit"):
+            read_blob_store(payload,max_blob_bytes=3)
+        self.assertEqual(read_blob_store(payload,max_blob_bytes=6), blobs)
+
     def test_repeated_token_limit_before_join(self):
         entry={"kind":0,"level":1,"content_hash":hashlib.sha256(b"aaa").digest()}
         payload=bytes.fromhex("01 00 03 76 00 76 00 76 00")

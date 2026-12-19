@@ -183,15 +183,20 @@ def read_string_pool(data):
     return result
 
 def read_blob_store(data, max_blob_bytes=(1 << 30)):
+    """Decode blobs under a cumulative uncompressed byte budget."""
     import hashlib
     r = Reader(data)
     result = []
     previous = None
+    remaining = max_blob_bytes
+    if remaining < 0:
+        raise FormatError("blob resource limit")
     for _ in range(bounded_count(r)):
         digest = r.take(32)
         length, count = r.u(), r.u()
-        if length > max_blob_bytes:
+        if length > remaining:
             raise FormatError("blob resource limit")
+        remaining -= length
         expected_count = length // 1048576 + bool(length % 1048576)
         if count != expected_count or count > (len(r.data) - r.pos) // 33:
             raise FormatError("blob chunk count")
