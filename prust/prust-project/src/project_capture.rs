@@ -1,5 +1,7 @@
 //! Stacked DN-30 preparation; integration must expose this module and add codec dependencies.
-//! Descriptor-relative bounded capture; concurrent changes cause a typed error when detected.
+//! The caller-supplied root is a trusted anchor, canonicalized and identity-checked.
+//! Descendants are opened relative to descriptors without following symlinks.
+//! Detected concurrent changes fail; this is not an atomic filesystem snapshot.
 
 #[cfg(unix)]
 mod unix {
@@ -198,7 +200,28 @@ mod unix {
             }
             let mode = u64::from(metadata.st_mode & 0o7777);
             if kind.is_symlink() {
-                let target = fs::readlinkat(&frame.fd, name, Vec::new())?.into_bytes();
+                let remaining = limits
+                    .max_total_bytes
+                    .checked_sub(total)
+                    .ok_or(Error::Limit)?;
+                let ceiling = remaining.checked_add(1).ok_or(Error::Limit)?;
+                let mut size = ceiling.min(128);
+                let mut target = Vec::new();
+                loop {
+                    target
+                        .try_reserve_exact(size.saturating_sub(target.len()))
+                        .map_err(|_| Error::Limit)?;
+                    target.resize(size, 0);
+                    let used = fs::readlinkat_raw(&frame.fd, name, target.as_mut_slice())?;
+                    if used < size {
+                        target.truncate(used);
+                        break;
+                    }
+                    if size == ceiling {
+                        return Err(Error::Limit);
+                    }
+                    size = size.saturating_mul(2).min(ceiling);
+                }
                 if !same(
                     &metadata,
                     &fs::statat(&frame.fd, name, AtFlags::SYMLINK_NOFOLLOW)?,
@@ -425,6 +448,30 @@ mod tests {
         let captured = result.map_err(|e| format!("{e:?}"))?;
         assert_eq!(captured.entries.len(), 3);
         assert_eq!(captured.blobs, vec![b"hello".to_vec()]);
+        Ok(())
+    }
+    #[test]
+    fn symlink_target_respects_remaining_budget() -> Result<(), Box<dyn std::error::Error>> {
+        use prust_format::files::Payload;
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        let root = fs::canonicalize(std::env::temp_dir())?
+            .join(format!("prust-capture-link-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let raw = b"a\xffbc";
+        symlink(OsStr::from_bytes(raw), root.join("link"))?;
+        let limits = |max_total_bytes| Limits {
+            max_depth: 4,
+            max_entries: 10,
+            max_total_bytes,
+            max_file_bytes: 100,
+        };
+        let exact = capture(&root, &[], limits(8));
+        let over = capture(&root, &[], limits(7));
+        fs::remove_dir_all(&root)?;
+        let exact = exact.map_err(|e| format!("{e:?}"))?;
+        let entry = exact.entries.first().ok_or("missing link")?;
+        assert!(matches!(&entry.payload, Payload::Symlink(value) if value == raw));
+        assert!(matches!(over, Err(super::Error::Limit)));
         Ok(())
     }
 }
