@@ -134,16 +134,18 @@
       "role": "manager",
       "title": "Donanım ve yetki kontrolü",
       "deps": [],
-      "status": "in_progress",
+      "status": "blocked",
       "evidence": [
-        "docs/operations/2026-12-18-colab-donanim-gozlemi.md"
+        "docs/operations/2026-12-18-colab-donanim-gozlemi.md",
+        "docs/operations/2026-12-19-egt06-ilk-tahsis.md"
       ],
       "outputs": [
         "A100 veya G4 gerçek profili, ortam ve F00 koşulları kaydedildi"
       ],
       "acceptance": [
         "A100 veya G4 gerçek profilinde boş/toplam bellek, native BF16, donanım ve yetki ölçülüp ilk kapasite olasılığı kaydedildi. Modelin gerçek fit kanıtı EGT-07 ve uzun koşu uygunluğu EGT-17 kapsamındadır"
-      ]
+      ],
+      "blocker": "İlk canlı tahsiste CPython 3.12.16, pinli ortam kilidindeki 3.12.13 ile uyuşmuyor; native BF16 ve kilitli ABI ölçülmedi."
     },
     {
       "id": "EGT-07",
