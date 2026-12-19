@@ -521,6 +521,153 @@ fn main() {
         assert!(format!("{error:?}").contains(expected), "{error:?}");
     }
 
+    // Captured root and nested manifest families: typed tree, explicit manifest records.
+    for (name, paths, dirs, kinds, expected_digest) in [
+        (
+            "prep-manifest-family",
+            vec![
+                ".cargo",
+                ".cargo/config",
+                ".cargo/config.toml",
+                "Cargo.lock",
+                "Cargo.toml",
+                "rust-toolchain",
+                "rust-toolchain.toml",
+            ],
+            vec![0usize],
+            vec![(1u64, 2u64), (2, 2), (3, 1), (4, 0), (5, 3), (6, 3)],
+            "6bca25763199516c2ba25e48059d84abc6a4446e16758d87464b374298c3bd1a",
+        ),
+        (
+            "prep-nested-manifest",
+            vec![
+                "member",
+                "member/.cargo",
+                "member/.cargo/config",
+                "member/.cargo/config.toml",
+            ],
+            vec![0usize, 1],
+            vec![(2u64, 2u64), (3, 2)],
+            "1b2b07b73fb54d91415ba067d2ffb2992e3012737f7679591aa3edcc051292ad",
+        ),
+    ] {
+        let expected = unhex(&std::fs::read_to_string(format!("{vectors}/{name}.hex")).unwrap());
+        let empty_digest: [u8; 32] = Sha256::digest(b"").into();
+        let entries: Vec<_> = paths
+            .iter()
+            .enumerate()
+            .map(|(i, p)| files::Entry {
+                path: p.as_bytes().to_vec(),
+                mode: 0,
+                payload: if dirs.contains(&i) {
+                    files::Payload::Directory
+                } else {
+                    files::Payload::File {
+                        level: 0,
+                        edition: 0,
+                        content_ref: 0,
+                        content_hash: empty_digest,
+                    }
+                },
+            })
+            .collect();
+        let blob_wire = blob::write(&[b"".as_slice()], lim().blobs).unwrap();
+        let table = files::write(&entries, &[vec![]], lim().files).unwrap();
+        let records: Vec<Vec<u64>> = kinds.iter().map(|&(id, kind)| vec![id, kind, 0]).collect();
+        let refs: Vec<&[u64]> = records.iter().map(Vec::as_slice).collect();
+        let manifest = rows(&refs);
+        let z = [0u8];
+        let payloads: Vec<(u64, &[u8])> = vec![
+            (2, &z),
+            (3, &blob_wire),
+            (4, &table),
+            (5, &z),
+            (6, &z),
+            (7, &z),
+            (8, &z),
+            (9, &manifest),
+            (10, &z),
+            (11, &z),
+            (12, &z),
+            (14, &z),
+        ];
+        let header = container::Header {
+            minor: 2,
+            rustc: "1".into(),
+            ra: "1".into(),
+            kind_version: 1,
+            tree_digest: files::tree_digest(&entries),
+            exclusions: vec![],
+            contexts: vec![container::Context {
+                target: "x86_64-unknown-linux-gnu".into(),
+                flags: 0,
+                features: vec![],
+                cfg: vec![],
+            }],
+        };
+        assert_eq!(
+            header
+                .tree_digest
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+            expected_digest
+        );
+        let typed = container::Container {
+            header,
+            sections: payloads
+                .into_iter()
+                .map(|(kind, data)| container::Section {
+                    kind,
+                    critical: true,
+                    data,
+                })
+                .collect(),
+        };
+        assert_eq!(
+            package::encode(&typed, lim()).unwrap(),
+            expected,
+            "{name} typed packet"
+        );
+        let out = package::decode(&expected, lim()).unwrap();
+        assert_eq!(
+            out.files.iter().map(|e| e.path.clone()).collect::<Vec<_>>(),
+            paths
+                .iter()
+                .map(|p| p.as_bytes().to_vec())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(out.contents.len(), kinds.len());
+        let mut wrong = records.clone();
+        wrong[0][1] = 1;
+        let wrong_refs: Vec<&[u64]> = wrong.iter().map(Vec::as_slice).collect();
+        let wrong_wire = rows(&wrong_refs);
+        let mut changed = typed.clone();
+        changed
+            .sections
+            .iter_mut()
+            .find(|s| s.kind == 9)
+            .unwrap()
+            .data = &wrong_wire;
+        assert!(matches!(
+            package::encode(&changed, lim()),
+            Err(package::Error::UnsupportedNonCoreRecord)
+        ));
+        let missing_refs: Vec<&[u64]> = records.iter().skip(1).map(Vec::as_slice).collect();
+        let missing_wire = rows(&missing_refs);
+        let mut changed = typed.clone();
+        changed
+            .sections
+            .iter_mut()
+            .find(|s| s.kind == 9)
+            .unwrap()
+            .data = &missing_wire;
+        assert!(matches!(
+            package::encode(&changed, lim()),
+            Err(package::Error::Missing)
+        ));
+    }
+
     // Frozen single-byte corruption recipes, with the section digest repaired where specified.
     let original = unhex(&std::fs::read_to_string(format!("{vectors}/empty-rs-l2.hex")).unwrap());
     for (name, expected) in [
