@@ -131,10 +131,10 @@ mod unix {
         }
         let before = fs::fstat(&fd)?;
         let after = std::fs::metadata(root)?;
-        if expected.dev() != before.st_dev as u64
-            || expected.ino() != before.st_ino as u64
-            || after.dev() != before.st_dev as u64
-            || after.ino() != before.st_ino as u64
+        if u128::from(expected.dev()) != before.st_dev as u128
+            || u128::from(expected.ino()) != before.st_ino as u128
+            || u128::from(after.dev()) != before.st_dev as u128
+            || u128::from(after.ino()) != before.st_ino as u128
             || std::fs::canonicalize(root)? != anchor
         {
             return Err(Error::Changed(root.to_path_buf()));
