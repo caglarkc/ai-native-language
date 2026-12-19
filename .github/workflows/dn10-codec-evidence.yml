@@ -92,7 +92,7 @@ jobs:
         run: |
           git rev-parse HEAD > mutation-sha.txt
           set +e
-          cargo mutants --package prust-format --no-shuffle --shard ${{ matrix.shard }}/8 --baseline=skip --in-place
+          cargo mutants --package prust-format --no-shuffle --shard ${{ matrix.shard }}/8 --baseline=skip --in-place --timeout 30
           result=$?
           echo "$result" > mutation-exit.txt
           case "$result" in 0|2|3) exit 0 ;; *) exit "$result" ;; esac

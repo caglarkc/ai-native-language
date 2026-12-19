@@ -50,7 +50,7 @@ fn semantic_boundaries_and_scope_links() {
         max_bytes: 100,
     };
     let base = vec![0, 42, 38, 0, 0, 1, 1, 0, 2, 2, 31, 1];
-    assert!(semantic_wire::symbols(&pack(&[base.clone()]), &context).is_ok());
+    assert!(semantic_wire::symbols(&pack(std::slice::from_ref(&base)), &context).is_ok());
     for (index, value) in [(0, 1), (2, 39), (3, 1), (8, 3), (9, 3), (10, 32), (11, 3)] {
         let mut row = base.clone();
         row[index] = value;
@@ -62,7 +62,9 @@ fn semantic_boundaries_and_scope_links() {
     assert!(semantic_wire::symbols(&pack(&[base.clone(), base]), &context).is_err());
     let ids: BTreeSet<_> = [(0, 42)].into_iter().collect();
     let valid = vec![0, 0, 0, 0, 3, 0, 42, 16, 15];
-    assert!(semantic_wire::occurrences(&pack(&[valid.clone()]), &context, &ids).is_ok());
+    assert!(
+        semantic_wire::occurrences(&pack(std::slice::from_ref(&valid)), &context, &ids).is_ok()
+    );
     for (index, value) in [
         (0, 1),
         (2, 1),
@@ -85,7 +87,12 @@ fn semantic_boundaries_and_scope_links() {
     let contents = [(0, b"abc".to_vec())];
     let scope = vec![0, 0, 0, 0, 0, 3, 0, 1, 42, 0];
     assert_eq!(
-        scopes::validate(&pack(&[scope.clone()]), &symbol, &context, &contents),
+        scopes::validate(
+            &pack(std::slice::from_ref(&scope)),
+            &symbol,
+            &context,
+            &contents
+        ),
         Ok(())
     );
     for (index, value) in [
