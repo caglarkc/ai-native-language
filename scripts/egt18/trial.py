@@ -3,12 +3,11 @@ import hashlib
 import os
 from pathlib import Path
 import secrets
-import shutil
-import tempfile
 
 from overlay import build_overlay
 from blackbox import make_overlay, compare_output, parse_check
-from disk_budget import reserve, START_FREE, OWNED
+from disk_budget import START_FREE, OWNED
+from clone_staging import staged_clone
 from runner import run_trusted
 
 KERNEL_SHA = '9704c5270982d8e4fabf85a9aa3a0457c130c582be47ec1b8396e784486a779a'
@@ -44,21 +43,11 @@ def run_trial(raw, assets, launcher, trusted_base_sha, trusted_launcher_sha,
         raise ValueError('untrusted base')
     if digest(kernel) != KERNEL_SHA or digest(launcher) != trusted_launcher_sha:
         raise ValueError('untrusted launcher or kernel')
-    reserve(base.stat().st_size + len(overlay), START_FREE)
-    name = None
-    try:
-        with tempfile.NamedTemporaryFile(prefix='trial-', suffix='.gz', dir=assets, delete=False) as output:
-            name = output.name
-            with base.open('rb') as source:
-                shutil.copyfileobj(source, output, length=1024 * 1024)
-            output.write(overlay)
+    with staged_clone(base, assets, overlay, trusted_base_sha) as name:
         stat = os.statvfs(assets)
         if stat.f_bavail * stat.f_frsize < 6442450944:
             raise ValueError('insufficient free space before boot')
         return run_trusted(Path(launcher).resolve(strict=True), kernel, name, nonce)
-    finally:
-        if name:
-            Path(name).unlink(missing_ok=True)
 
 
 def run_blackbox(raw, assets, launcher, trusted_base_sha, trusted_launcher_sha,
@@ -85,19 +74,9 @@ def run_blackbox(raw, assets, launcher, trusted_base_sha, trusted_launcher_sha,
         raise ValueError('untrusted base')
     if digest(kernel) != KERNEL_SHA or digest(launcher) != trusted_launcher_sha:
         raise ValueError('untrusted launcher or kernel')
-    reserve(image.stat().st_size + len(overlay), START_FREE)
-    name = None
-    try:
-        with tempfile.NamedTemporaryFile(prefix='trial-', suffix='.gz', dir=assets, delete=False) as output:
-            name = output.name
-            with image.open('rb') as source:
-                shutil.copyfileobj(source, output, length=1024 * 1024)
-            output.write(overlay)
+    with staged_clone(image, assets, overlay, trusted_base_sha) as name:
         stat = os.statvfs(assets)
         if stat.f_bavail * stat.f_frsize < 6442450944:
             raise ValueError('insufficient free space before boot')
         parser = (lambda data, token: compare_output(data, token, expected)) if mode == 'final' else parse_check
         return run_trusted(Path(launcher).resolve(strict=True), kernel, name, nonce, parser=parser)
-    finally:
-        if name:
-            Path(name).unlink(missing_ok=True)
