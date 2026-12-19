@@ -50,6 +50,7 @@ mod unix {
         pub tree_digest: [u8; 32],
         pub exclusions: Vec<Vec<u8>>,
         pub special: Vec<Vec<u8>>,
+        pub collisions: Vec<(Vec<u8>, Vec<u8>)>,
     }
     struct Pending {
         path: Vec<u8>,
@@ -297,12 +298,15 @@ mod unix {
         }
         pending.sort_by(|a, b| a.path.cmp(&b.path));
         special.sort();
-        let mut folded = BTreeMap::new();
+        let mut folded: BTreeMap<Vec<u8>, Vec<Vec<u8>>> = BTreeMap::new();
+        let mut collisions = Vec::new();
         for entry in &pending {
             let key: Vec<u8> = entry.path.iter().map(u8::to_ascii_lowercase).collect();
-            if let Some(previous) = folded.insert(key, entry.path.clone()) {
-                return Err(Error::Collision(previous, entry.path.clone()));
+            let previous = folded.entry(key).or_default();
+            for old in previous.iter() {
+                collisions.push((old.clone(), entry.path.clone()));
             }
+            previous.push(entry.path.clone());
         }
         let mut blobs = BTreeSet::new();
         for e in &pending {
@@ -346,6 +350,7 @@ mod unix {
             tree_digest,
             exclusions,
             special,
+            collisions,
         })
     }
 }
