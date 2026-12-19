@@ -5,3 +5,5 @@ pub mod manifest;
 pub mod project;
 
 pub mod metadata;
+
+pub mod manifest_index;
