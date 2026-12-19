@@ -61,9 +61,9 @@ _PHASE="egt17_capacity"
 def _lease(active,seconds=None):
     return safety.check_lease(active["lease_path"],active["lease_sha"],active["run_id"],
         active["manifest_sha"],active["runtime_root"],active["model_root"],
-        active["phase_seconds"] if seconds is None else seconds,active["predicted_bytes"])
+        (active["phase_seconds"] if seconds is None else seconds)+active["close_reserve_seconds"],active["predicted_bytes"])
 
-def _admit(request_path, request_sha):
+def _admit(request_path, request_sha, in_phase=False):
     config=_bootstrap(request_path,request_sha)
     if config["status_path"]!=str(_REPO/"docs/plan/egitim/gorevler.json"):
         raise ValueError("status source")
@@ -74,10 +74,10 @@ def _admit(request_path, request_sha):
         raise ValueError("EGT-07 is not accepted")
     active=config["active"]
     keys={"manifest_path","manifest_sha","lease_path","lease_sha","run_id","runtime_root",
-          "model_root","auth_path","auth_sha","phase_seconds","predicted_bytes","profile","lock_path"}
-    if not isinstance(active,dict) or set(active)!=keys or type(active["phase_seconds"]) is not int or active["phase_seconds"]<6:
+          "model_root","auth_path","auth_sha","phase_seconds","predicted_bytes","profile","lock_path","close_reserve_seconds"}
+    if not isinstance(active,dict) or set(active)!=keys or type(active["phase_seconds"]) is not int or active["phase_seconds"]<6 or type(active["close_reserve_seconds"]) is not int or active["close_reserve_seconds"]<1:
         raise ValueError("active scope")
-    _lease(active)
+    _lease(active,1 if in_phase else None)
     lease=safety._read_json(active["lease_path"],active["lease_sha"])
     if lease["historic_ns"]<3058*10**9: raise ValueError("historic reserve")
     manifest=guard.inspect(active["manifest_path"],active["manifest_sha"],"synthetic_preflight")
@@ -94,6 +94,11 @@ def _admit(request_path, request_sha):
         raise ValueError("proof schema")
     if manifest["inputs"]["code"]["sha256"]!=proof["bundle_sha"] or manifest["inputs"]["environment"]["path"]!=active["lock_path"]:
         raise ValueError("active bundle or lock")
+    for name in ("dataset","tokenizer","environment","code"):
+        if manifest["inputs"][name]["sha256"]!=proof["checkpoint_identity"][name]:
+            raise ValueError("active input identity")
+    if active["profile"]["lock_sha256"]!=proof["checkpoint_identity"]["environment"]:
+        raise ValueError("active profile lock")
     verified=proof_guard.verify(safety=safety,guard=guard,preflight=preflight,
         snapshot=synthetic_snapshot,model_files=model_files,repo_root=str(_REPO),
         model_root=active["model_root"],profile=active["profile"],**proof)
@@ -103,7 +108,7 @@ def _admit(request_path, request_sha):
     if Path(sys.prefix).resolve()!=Path(lease["roots"]["environment"]):
         raise ValueError("environment root")
     guard.existing_module("egt17_profile","runtime_profile.py").installed(active["lock_path"])
-    _lease(active)
+    _lease(active,1 if in_phase else None)
     return config,verified
 
 def launch(request_path,request_sha):
@@ -117,10 +122,16 @@ def launch(request_path,request_sha):
     if receipt.exists() or receipt.is_symlink():
         raise ValueError("existing receipt")
     _lease(active)
+    authorization=safety.check_authorization(active["auth_path"],active["auth_sha"],active["run_id"],_PHASE)
+    if authorization["profile"]!=active["profile"]: raise ValueError("profile approval")
     preflight._exclusive(root/"egt17-capacity-claim.json",{"schema":1,"request_sha256":request_sha,"parent_pid":os.getpid()})
     allowed=("PATH","HOME","VIRTUAL_ENV","LD_LIBRARY_PATH","CUDA_VISIBLE_DEVICES","LANG")
     env={k:os.environ[k] for k in allowed if k in os.environ}
-    env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","PYTHONNOUSERSITE":"1"})
+    lease=safety._read_json(active["lease_path"],active["lease_sha"])
+    cache=lease["roots"]["cache"]
+    env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","PYTHONNOUSERSITE":"1",
+                "HOME":cache,"HF_HOME":cache,"XDG_CACHE_HOME":cache,"TORCH_HOME":cache,
+                "PIP_CACHE_DIR":cache,"TMPDIR":cache})
     raw=preflight._watch([sys.executable,str(_WORKER),str(request),request_sha],b"",
                          active["phase_seconds"]-5,env)
     if raw:

@@ -25,13 +25,14 @@ def _claim_and_import():
     try:
         os.write(fd,b"claimed");os.fsync(fd)
     finally: os.close(fd)
+    os.chdir(repo)
     import launcher
     return launcher,expected
 
 def main():
     launcher,request_sha=_claim_and_import()
     request_path=sys.argv[1]
-    config,proof=launcher._admit(request_path,request_sha)
+    config,proof=launcher._admit(request_path,request_sha,in_phase=True)
     safety=launcher.safety
     active=config["active"]
     import torch
@@ -55,16 +56,16 @@ def main():
       "lock_sha256":safety._sha(active["lock_path"])}
     safety.validate_profile(observed)
     if observed!=active["profile"]: raise ValueError("observed profile")
-    launcher._lease(active)
+    launcher._lease(active,1)
     start=time.monotonic()
     model=AutoModelForCausalLM.from_pretrained(active["model_root"],local_files_only=True,
           trust_remote_code=False,torch_dtype=torch.bfloat16,device_map={"":0})
     for param in model.parameters(): param.requires_grad_(False)
     torch.cuda.synchronize()
     loaded=time.monotonic()-start
-    launcher._lease(active)
+    launcher._lease(active,1)
     measurement=measure_kernel.observe(model,torch)
-    launcher._lease(active)
+    launcher._lease(active,1)
     result={"schema":1,"request_sha256":request_sha,"profile_sha256":proof["profile_sha256"],
             "eg07_parity_sha256":proof["eg07_parity_sha256"],"load_seconds":loaded,**measurement}
     launcher.preflight._exclusive(Path(active["runtime_root"])/"egt17-capacity-result.json",result)
