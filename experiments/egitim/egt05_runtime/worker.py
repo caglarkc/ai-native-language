@@ -14,4 +14,17 @@ def main():
     import preflight
     preflight._run_phase(**config)
 
-if __name__ == "__main__": main()
+if __name__ == "__main__":
+    try:
+        main()
+    except BaseException:
+        # Suppress exception text and traceback. The parent accepts only known stages.
+        module = sys.modules.get("preflight")
+        stage = getattr(module, "_current_stage", "admission")
+        allowed = {"admission", "build", "training", "consumed_stream",
+                   "probe", "publish", "final_receipt"}
+        if stage not in allowed:
+            stage = "admission"
+        sys.stderr.write("EGT07_STAGE=" + stage + "\n")
+        sys.exit(1)
+

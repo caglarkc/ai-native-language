@@ -22,3 +22,7 @@ measurements and acceptance separately; no live evidence exists in this PR.
 
 CPU test command (not a model run):
 `python -B -m unittest discover -s experiments/egitim/egt17_runtime -v`
+
+The disk projection requires a fresh owned-size/free-space measurement and
+accounts for future growth plus at least 4 GiB reserve against 48 GiB owned
+and 56 GiB free. It is arithmetic, not a resource authorization or monitor.

@@ -8,17 +8,22 @@ def rows(split,n): return [{"metadata":{"fixture_id":f"{split}-{i}","split":spli
 class Trainer:
     def __init__(self, data, dev=None):
         self.dev_dataset=dev or rows("dev",16)
-        self.train_dataset=data; self.data_collator=lambda batch: batch
+        self.train_dataset=data; self.data_collator=lambda batch: {"tokens": batch}
         self.args=SimpleNamespace(num_train_epochs=1,gradient_accumulation_steps=4,per_device_train_batch_size=1,save_steps=16,save_only_model=False,load_best_model_at_end=False,bf16=True,fp16=False,output_dir="/fake")
         self.state=SimpleNamespace(global_step=0,max_steps=32); self.cb=None; self.resume=None
     def add_callback(self,cb): self.cb=cb
+    def training_step(self, model, inputs):
+        if "_egtrun_ids" in inputs: raise ValueError("metadata reached model")
     def train(self,resume_from_checkpoint=None):
         self.resume=resume_from_checkpoint
         start=64 if self.resume else 0
+        pending = self.data_collator([self.train_dataset[start]])
         for i in range(start,128):
-            self.data_collator([self.train_dataset[i]])
+            following = self.data_collator([self.train_dataset[i+1]]) if i+1 < 128 else None
+            self.training_step(None, pending)
             if (i+1)%64==0:
                 self.state.global_step=(i+1)//4; self.cb.on_save(self.args,self.state,None)
+            pending = following
         # Epoch evaluation uses the same collator, after the last save.
         for row in self.dev_dataset: self.data_collator([row])
 class Tests(unittest.TestCase):
@@ -35,6 +40,8 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError): trainer.data_collator([{"metadata":{"fixture_id":"dev-0","split":"train"}}])
             with self.assertRaises(ValueError): trainer.data_collator([train[0],dev[0]])
             with self.assertRaises(ValueError): trainer.data_collator([])
+            with self.assertRaises(ValueError): trainer.training_step(None, {"tokens": []})
+            with self.assertRaises(ValueError): trainer.training_step(None, {"_egtrun_ids": ["dev-0"]})
             self.assertEqual(bridge.publish.call_count,1 if resume else 2)
             trainer.cb.on_step_begin(trainer.args,trainer.state,None)
             trainer.cb.on_pre_optimizer_step(trainer.args,trainer.state,None)

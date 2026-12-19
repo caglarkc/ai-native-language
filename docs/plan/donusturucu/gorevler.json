@@ -44,7 +44,7 @@
       "deps": ["DN-02"],
       "outputs": ["reference/py-decoder/: yalnız stdlib; paket → dosya ağacı + tree_digest", "docs/spec/vectors/: her vektör için girdi ağacı, beklenen hex, açıklama"],
       "acceptance": ["Ajan prust/ kaynak koduna erişmeden çalıştı (prompt kısıtı + rapor beyanı)", "Spec'te belirsiz bulunan her nokta soru olarak DN-02'ye döndü", "Rust kodlayıcı ile vektörlerde %100 uyum (DN-10 bitince)"],
-      "status": "planned", "evidence": []
+      "status": "done", "evidence": ["https://github.com/caglarkc/ai-native-language/pull/81", "docs/spec/vectors/POSITIVE-PROVENANCE.md", "docs/spec/vectors/manifest-scope.md", "https://github.com/caglarkc/ai-native-language/pull/81#pullrequestreview-6421121898", "https://github.com/caglarkc/ai-native-language/actions/runs/50434345798", "https://github.com/caglarkc/ai-native-language/actions/runs/50425952166"]
     },
     {
       "id": "DN-12", "milestone": "M1", "role": "implementer",
