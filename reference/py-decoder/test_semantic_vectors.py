@@ -39,6 +39,24 @@ class SemanticRecordVectors(unittest.TestCase):
         with self.assertRaises(FormatError):
             validate_scopes(bad_parent,self.files,self.contexts,{})
 
+    def test_occurrence_l1_context_isolation(self):
+        files=[{"kind":0,"level":1,"path":b"a.rs","content":b"a"}]
+        bound=hx("01 09 01 00 00 00 01 00 00 01 00")
+        validate_occurrences(bound,files,[0,0],{0:[(0,1,118)]},{(1,0):None})
+        with self.assertRaisesRegex(FormatError,"binding"):
+            validate_occurrences(bound,files,[0,0],{0:[(0,1,118)]},{(0,0):None})
+
+    def test_scope_same_file_and_preorder(self):
+        files=[{"kind":0,"level":2,"path":b"a", "content":b"abcd"}]
+        # Root [0,1), same-file child [0,2) violates containment.
+        bad_span=hx("02 09 00 00 00 00 00 01 00 00 00 09 00 01 01 00 00 02 03 00 00")
+        with self.assertRaisesRegex(FormatError,"scope span"):
+            validate_scopes(bad_span,files,self.contexts,{})
+        # root, its sibling root, then first root child violates preorder.
+        bad_order=hx("03 09 00 00 00 00 00 04 00 00 00 09 00 01 00 00 01 04 00 00 00 09 00 02 01 00 00 01 03 00 00")
+        with self.assertRaisesRegex(FormatError,"scope preorder"):
+            validate_scopes(bad_order,files,self.contexts,{})
+
     def test_cache_tags_and_unknown(self):
         data = hx("01 04 06 00 00 00 00 01 00 06 00 01 00 00 01 00 06 00 02 00 00 01 00 06 00 03 00 00 01 00")
         validate_cache(data,self.files,[b"value"],self.contexts)
