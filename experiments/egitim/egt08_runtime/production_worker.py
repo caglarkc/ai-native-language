@@ -54,9 +54,23 @@ def run(*, guard, builder, bridge, callback_type, sequential_sampler, tokenizer,
         if not rows or len(batch_splits) != 1:
             raise ValueError("empty or mixed collator batch")
         result = original_collator(rows)
-        seen.extend(batch_train)
+        if not isinstance(result, dict) or "_egtrun_ids" in result:
+            raise ValueError("invalid collator output")
+        if batch_train:
+            result["_egtrun_ids"] = batch_train
         return result
     trainer.data_collator = collator
+    original_training_step = trainer.training_step
+    def training_step(self, model, inputs, *args, **kwargs):
+        # A loader can collate ahead; count only batches entering training_step.
+        inputs = dict(inputs)
+        ids = inputs.pop("_egtrun_ids", None)
+        if not isinstance(ids, list) or len(ids) != 1 or any(i not in order for i in ids):
+            raise ValueError("missing consumed train ID")
+        result = original_training_step(model, inputs, *args, **kwargs)
+        seen.extend(ids)
+        return result
+    trainer.training_step = MethodType(training_step, trainer)
     published = {}
     root = Path(checkpoint_root)
     class Publisher(callback_type):
