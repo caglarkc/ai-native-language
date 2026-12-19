@@ -17,6 +17,7 @@ jobs:
           python-version: '3.12.16'
       - run: python -m venv .egt08-cpu-env
       - run: echo "3eabbf6ad3f76c1c3073244cef56bc949c8f4d8a16177059a7422a70b1fe0f18  experiments/egitim/egt03/requirements.lock" | sha256sum -c -
-      - run: .egt08-cpu-env/bin/python -m pip install --no-cache-dir --require-hashes --only-binary :all: --index-url https://pypi.org/simple -r experiments/egitim/egt03/requirements.lock
+      - run: |
+          .egt08-cpu-env/bin/python -m pip install --no-cache-dir --require-hashes --only-binary :all: --index-url https://pypi.org/simple -r experiments/egitim/egt03/requirements.lock
       - run: .egt08-cpu-env/bin/python -m pip check
       - run: .egt08-cpu-env/bin/python -B experiments/egitim/egt08_runtime/cpu_consumed_repro.py
