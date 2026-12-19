@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "path_hex": "7461626c652e62696e",
+      "kind": "file",
+      "mode": "0644",
+      "content_parts": [
+        {
+          "hex": "302c",
+          "repeat": 5000000
+        }
+      ]
+    }
+  ],
+  "edition": 2024,
+  "environment": {},
+  "materialization": "isolated root; 11000000-byte per-file bound"
+}

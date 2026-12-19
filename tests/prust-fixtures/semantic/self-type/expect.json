@@ -1,0 +1,38 @@
+{
+  "source": "manual D14-K2 and v0.2 semantic rules",
+  "expected_content_hex": "73747275637420533b20696d706c2053207b20666e2066285f3a2053656c6629207b7d207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "S",
+      "byte_span": [
+        7,
+        8
+      ],
+      "role": "type-definition",
+      "binding": "s0"
+    },
+    {
+      "spelling": "S",
+      "byte_span": [
+        15,
+        16
+      ],
+      "role": "type-use",
+      "binding": "s0"
+    },
+    {
+      "spelling": "Self",
+      "byte_span": [
+        27,
+        31
+      ],
+      "role": "self-type-use",
+      "binding": "s0"
+    }
+  ],
+  "analysis_context": "single source, matching 2024 context; dependencies unresolved with reason when unavailable",
+  "opacity": "none for annotated constructs",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

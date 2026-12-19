@@ -84,7 +84,7 @@
       "deps": ["DN-02"],
       "outputs": ["tests/prust-fixtures/: PLAN §9.3 kategorileri; her fixture için expect.json (seviye, opaklık, semboller/geçişler)", "Kategori kapsama tablosu"],
       "acceptance": ["PLAN §9.3'teki her madde en az bir fixture ile karşılanmış", "Beklentiler dönüştürücü çıktısından kopyalanmamış (ajan uygulamaya erişmeden yazdı)", "Üçüncü taraf koddan alınan örnekler lisans uyumlu veya elle yeniden yazılmış"],
-      "status": "planned", "evidence": []
+      "status": "done", "evidence": ["https://github.com/caglarkc/ai-native-language/pull/89", "tests/prust-fixtures/PLAN_9_3_CROSSWALK.md", "https://github.com/caglarkc/ai-native-language/commit/141ffbea50b295ffe59fcf00b0687e4045f4b44b", "https://github.com/caglarkc/ai-native-language/actions/runs/50421267013", "https://github.com/caglarkc/ai-native-language/actions/runs/50421266884"]
     },
     {
       "id": "DN-30", "milestone": "M3", "role": "implementer",

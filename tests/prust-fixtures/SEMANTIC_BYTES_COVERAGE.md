@@ -1,0 +1,9 @@
+# DN-23 semantic and byte coverage
+
+Primary category `semantic/`: sequential/nested/triple shadowing, item/local, parameter reads and writes, captures and closure shadowing, pattern scopes, labels/lifetimes, generic/const parameters, fields/methods/associated items/Self, imports/re-exports/modules, format capture and intra-doc link. Hand-authored annotations are UTF-8 byte spans, source roles and binding labels; they are hypotheses for a matching analysis context, not executed semantic tests.
+
+Primary `bytes/`: empty/whitespace, tabs, BOM, shebang versus inner attribute, CRLF/LF/lone CR/mixed, missing final newline, NUL and invalid UTF-8 sequences. `size/` supplies generated 10 MB table, depth 10,000, 100,000 array entries and 1 MiB line. PLAN project, item, macro, Unicode, comment, literal and edition coverage is in separate maps. Additional candidates cover glob conflict, separate cfg contexts and opaque metavariable hygiene. The complete semantic graph and some edition/malformed outcomes remain unverified. A source-materialization pass never closes these semantic gaps.
+
+Exact-source overlap audit at 394 recipes found three repeated source scenarios: items/closure-capture vs semantic/closure-capture, items/for-loop vs semantic/for-binding, and items/labeled-loop vs semantic/label-break. Count these pairs once toward the meaningful threshold. Identical script bytes with distinct executable modes are distinct metadata scenarios. The cfg on/off pair uses identical source with explicitly distinct analysis contexts. Further semantic-coverage and near-duplicate review remain necessary.
+
+Byte expectation quality: 28 records now carry exact source SHA-256, L0 for invalid UTF-8/NUL cases, nominal L2 for valid controls, and an explicit lone-CR parser question. This is a source oracle, not a test pass.

@@ -1,0 +1,56 @@
+{
+  "source": "manual D14-K2 and v0.2 semantic rules",
+  "expected_content_hex": "666e20663c543e28783a205429202d3e2054207b2078207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "T",
+      "byte_span": [
+        5,
+        6
+      ],
+      "role": "type-parameter",
+      "binding": "t0"
+    },
+    {
+      "spelling": "T",
+      "byte_span": [
+        11,
+        12
+      ],
+      "role": "type-use",
+      "binding": "t0"
+    },
+    {
+      "spelling": "T",
+      "byte_span": [
+        17,
+        18
+      ],
+      "role": "type-use",
+      "binding": "t0"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        8,
+        9
+      ],
+      "role": "parameter",
+      "binding": "x0"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        21,
+        22
+      ],
+      "role": "read",
+      "binding": "x0"
+    }
+  ],
+  "analysis_context": "single source, matching 2024 context; dependencies unresolved with reason when unavailable",
+  "opacity": "none for annotated constructs",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

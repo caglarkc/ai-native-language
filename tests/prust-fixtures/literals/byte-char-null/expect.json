@@ -1,0 +1,23 @@
+{
+  "source": "manual PLAN §9.3 literals and P-Rust v0.2 §4–5",
+  "edition": 2021,
+  "expected_content_hex": "666e20662829207b206c6574205f203d2062275c30273b207d0a",
+  "known_construct": "NUL byte character",
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2021 source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "single source; known definitions and uses listed; primitive types are builtins, not source definitions",
+  "source_preservation": "exact original bytes; no source normalization"
+}

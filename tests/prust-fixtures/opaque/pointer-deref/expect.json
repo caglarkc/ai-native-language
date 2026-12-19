@@ -1,0 +1,47 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "756e7361666520666e206628783a202a636f6e737420753829202d3e207538207b20756e73616665207b202a78207d207d0a",
+  "edition": 2024,
+  "known_construct": "raw pointer dereference",
+  "opacity_expectation": {
+    "classes": [
+      "unsafe",
+      "raw pointer"
+    ],
+    "rule": "D14 opaque construct carried without expansion; edits cannot enter region"
+  },
+  "semantic_context": "selected source roles; macro input occurrences are opaque or unresolved; no expansion executed",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "valid outer source syntax; nightly feature availability and compiler target are separate from lossless import",
+  "level_expected": "L2 when syntax is recognized and lossless; otherwise first verified L1 or L0 with fallback report",
+  "expected_error_class": null,
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        10,
+        11
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        12,
+        13
+      ],
+      "role": "parameter-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        44,
+        45
+      ],
+      "role": "read",
+      "binding_or_reason": "x"
+    }
+  ]
+}

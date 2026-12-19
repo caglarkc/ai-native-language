@@ -1,0 +1,25 @@
+{
+  "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
+  "expected_content_hex": "235b646f63203d20226d616e75616c225d0a666e20662829207b7d0a",
+  "edition": 2021,
+  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
+  "coverage": "doc attribute",
+  "runtime_evidence": "not run",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "attribute opaque",
+  "semantic_reason": "hand-annotated definitions and doc-link occurrences only",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        21,
+        22
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    }
+  ],
+  "source_sha256": "f0f2b7d1a601c9305bf85a2d852d7e60855d668de6ebdc0e429fe2a3e92c069a",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
+}

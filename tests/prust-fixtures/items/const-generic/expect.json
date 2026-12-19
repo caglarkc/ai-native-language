@@ -1,0 +1,41 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "73747275637420413c636f6e7374204e3a207573697a653e285b75383b204e5d293b0a",
+  "edition": 2024,
+  "known_construct": "const generic parameter",
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "A",
+      "byte_span": [
+        7,
+        8
+      ],
+      "role": "struct-definition",
+      "binding_or_reason": "A"
+    },
+    {
+      "spelling": "N",
+      "byte_span": [
+        15,
+        16
+      ],
+      "role": "const-parameter",
+      "binding_or_reason": "N"
+    },
+    {
+      "spelling": "N",
+      "byte_span": [
+        30,
+        31
+      ],
+      "role": "read",
+      "binding_or_reason": "N"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
+}

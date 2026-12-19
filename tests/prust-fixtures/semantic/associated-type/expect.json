@@ -1,0 +1,40 @@
+{
+  "source": "manual D14-K2 and v0.2 semantic rules",
+  "expected_content_hex": "74726169742054207b2074797065204974656d3b207d20666e20663c583a20543e285f3a20583a3a4974656d29207b7d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "Item",
+      "byte_span": [
+        15,
+        19
+      ],
+      "role": "associated-type-definition",
+      "binding": "t0"
+    },
+    {
+      "spelling": "Item",
+      "byte_span": [
+        40,
+        44
+      ],
+      "role": "associated-type-use",
+      "binding": "t0"
+    },
+    {
+      "spelling": "T",
+      "byte_span": [
+        31,
+        32
+      ],
+      "role": "TypeRef",
+      "namespace": "type",
+      "binding_or_reason": "trait/type parameter T when matching source context resolves it; otherwise explicit unresolved reason"
+    }
+  ],
+  "analysis_context": "single source, matching 2024 context; dependencies unresolved with reason when unavailable",
+  "opacity": "none for annotated constructs",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run",
+  "semantic_scope": "Selected source occurrences; this list is not a claim of a complete OCCURRENCES graph. Every other detected occurrence must resolve or carry a spec-defined reason (§7.7); compiler inputs and context control resolution."
+}

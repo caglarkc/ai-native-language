@@ -1,0 +1,62 @@
+{
+  "source": "hand-authored P-Rust v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "76656e646f72",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "76656e646f722f6974656d",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "76656e646f722f6974656d2f4e4f54494345",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "6f726967696e616c20666978747572650a"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "normal_file_level": "L0 (non-Rust files)",
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "coverage": "vendor content retained unless explicitly excluded",
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "76656e646f72",
+      "kind": "directory",
+      "mode": "0755",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory, no Rust source"
+    },
+    {
+      "path_hex": "76656e646f722f6974656d",
+      "kind": "directory",
+      "mode": "0755",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory, no Rust source"
+    },
+    {
+      "path_hex": "76656e646f722f6974656d2f4e4f54494345",
+      "kind": "file",
+      "mode": "0644",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust file"
+    }
+  ],
+  "cargo_model_manual": "no Cargo manifest; vendor content retained unless explicitly excluded",
+  "default_context": "edition 2021 where a manifest states it; default feature set; no build scripts or macros executed"
+}

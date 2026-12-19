@@ -57,8 +57,10 @@
         "EGT-01",
         "EGT-18"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "done",
+      "evidence": [
+        "docs/evidence/EGT-02-bound-verifier.md"
+      ],
       "outputs": [
         "Aksiyon hash/revision/atomiklik, dokunulmayan bayt, cargo ve yalıtım negatif testleri"
       ],
@@ -95,8 +97,11 @@
         "EGT-01",
         "EGT-02"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "done",
+      "evidence": [
+        "docs/evidence/EGT-04-05-cpu-acceptance.md",
+        "docs/evidence/EGT-02-bound-verifier.md"
+      ],
       "outputs": [
         "Completion mask ve eksik truncation red testleri, sabit payda ve bağımsız fixture"
       ],
@@ -112,8 +117,11 @@
         "EGT-00",
         "EGT-02"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "done",
+      "evidence": [
+        "docs/evidence/EGT-04-05-cpu-acceptance.md",
+        "docs/evidence/EGT-02-bound-verifier.md"
+      ],
       "outputs": [
         "Tek tarif ve sentetik gradyan/optimizer testleri, gizli test ve sandbox ayrımı"
       ],

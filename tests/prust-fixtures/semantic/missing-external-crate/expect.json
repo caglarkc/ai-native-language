@@ -1,0 +1,20 @@
+{
+  "source": "manual D14-K2 and v0.2 semantics",
+  "expected_content_hex": "757365206d697373696e675f63726174653a3a5468696e673b0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "Thing",
+      "byte_span": [
+        19,
+        24
+      ],
+      "role": "unresolved",
+      "binding_or_reason": "missing dependency"
+    }
+  ],
+  "analysis_context": "feature x single source, absent dependencies not executed",
+  "opacity": "macro and attribute tokens opaque where present",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

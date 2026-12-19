@@ -1,0 +1,23 @@
+{
+  "source": "manual D14-K1 and v0.2 §5",
+  "expected_content_hex": "666e20662829207b206c6574205f203d20722322616263223b207d0a",
+  "edition": 2024,
+  "failure_shape": "unterminated raw string",
+  "opacity_expectation": "ParseError opaque region; bytes retained",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "intentional syntax error: unterminated raw string",
+  "level_expected": "L2 if error-containing CST reproduces all bytes; otherwise L1 then L0 with first difference and fallback reason",
+  "expected_error_class": "parse error recorded; exact code not specified",
+  "semantic_context": "selected lexical names only; no complete resolved graph assumed for malformed syntax",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "lexical-function-name",
+      "binding_or_reason": "partial syntax; binding depends on error recovery"
+    }
+  ]
+}

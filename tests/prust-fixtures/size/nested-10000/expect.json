@@ -1,0 +1,39 @@
+{
+  "source": "manual PLAN §9.3 and v0.2 §1, §4–5",
+  "expected_content_parts": [
+    {
+      "hex": "666e20662829207b206c6574205f203d20",
+      "repeat": 1
+    },
+    {
+      "hex": "28",
+      "repeat": 10000
+    },
+    {
+      "hex": "30",
+      "repeat": 1
+    },
+    {
+      "hex": "29",
+      "repeat": 10000
+    },
+    {
+      "hex": "3b207d0a",
+      "repeat": 1
+    }
+  ],
+  "expected_length": 20022,
+  "known_construct": "10000 nested parenthesized expressions",
+  "runtime_evidence": "not run",
+  "expected_sha256": "e4915680dff57e0327818c9b45a3ffa67e486aaac7255bd06d822f39967c6c1e",
+  "materializer_profile": {
+    "max_file_bytes": 11000000,
+    "expected_length": 20022,
+    "proves": "source byte reconstruction only; no parser or semantic execution"
+  },
+  "level_expected": "L2 when CST successfully reproduces bytes; otherwise first byte-verified L1 or L0 with explicit recorded cause",
+  "opacity_expectation": "none for this source unless a parse error is actually recorded",
+  "parser_limit_spec_question": "v0.2 does not fix parser depth/memory limits; a reported resource limit is not a successful full parser test",
+  "semantic_expectation": "f is the only source definition",
+  "source_parse_expectation": "valid Rust source; runtime parser success is unverified"
+}

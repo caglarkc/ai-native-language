@@ -1,0 +1,32 @@
+{
+  "source": "hand-authored P-Rust v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "e8b387e696992e747874",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "e69687e5ad970a"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "normal_file_level": "L0 (non-Rust files)",
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "coverage": "UTF-8 path and contents",
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "e8b387e696992e747874",
+      "kind": "file",
+      "mode": "0644",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust file"
+    }
+  ],
+  "cargo_model_manual": "no Cargo manifest; Unicode path and bytes retained",
+  "default_context": "edition 2021 where a manifest states it; default feature set; no build scripts or macros executed"
+}

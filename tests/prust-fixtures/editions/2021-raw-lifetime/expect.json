@@ -1,0 +1,49 @@
+{
+  "source": "manual PLAN §9.3 and P-Rust v0.2 §4–5",
+  "edition": 2021,
+  "expected_content_hex": "666e20663c277223613e28783a2026277223612073747229207b7d0a",
+  "edition_specific_expectation": "raw lifetime lexical spelling preserved",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "'r#a",
+      "byte_span": [
+        5,
+        9
+      ],
+      "role": "lifetime-definition",
+      "binding_or_reason": "a"
+    },
+    {
+      "spelling": "'r#a",
+      "byte_span": [
+        15,
+        19
+      ],
+      "role": "lifetime-use",
+      "binding_or_reason": "a"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        11,
+        12
+      ],
+      "role": "parameter-definition",
+      "binding_or_reason": "x"
+    }
+  ],
+  "source_parse_expectation": "valid source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
+}

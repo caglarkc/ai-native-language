@@ -1,0 +1,29 @@
+{
+  "source": "manual D14-K2 and v0.2 semantics",
+  "expected_content_hex": "666e20662829207b206c6574206e616d65203d20313b206c6574205f203d20666f726d61742128227b6e616d657d22293b207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "name",
+      "byte_span": [
+        13,
+        17
+      ],
+      "role": "definition",
+      "binding_or_reason": "n0"
+    },
+    {
+      "spelling": "name",
+      "byte_span": [
+        41,
+        45
+      ],
+      "role": "format-capture",
+      "binding_or_reason": "n0"
+    }
+  ],
+  "analysis_context": "feature x single source, absent dependencies not executed",
+  "opacity": "macro and attribute tokens opaque where present",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

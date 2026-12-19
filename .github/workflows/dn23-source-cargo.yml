@@ -1,0 +1,20 @@
+name: DN-23 own source Cargo checks
+on:
+  pull_request:
+    paths:
+      - 'tests/prust-fixtures/**'
+      - '.github/workflows/dn23-source-cargo.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-cargo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: tests/prust-fixtures
+      - name: Verify frozen trees and run original source tests offline
+        run: python3 tests/prust-fixtures/check_source_cargo.py

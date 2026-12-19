@@ -1,0 +1,29 @@
+{
+  "source": "manual D14-K2 and v0.2 semantics",
+  "expected_content_hex": "74726169742054207b20666e206d282673656c66293b207d20666e20663c583a20543e28783a205829207b20782e6d28293b207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "m",
+      "byte_span": [
+        13,
+        14
+      ],
+      "role": "trait-method-definition",
+      "binding_or_reason": "m0"
+    },
+    {
+      "spelling": "m",
+      "byte_span": [
+        46,
+        47
+      ],
+      "role": "trait-method-call",
+      "binding_or_reason": "m0"
+    }
+  ],
+  "analysis_context": "feature x single source, absent dependencies not executed",
+  "opacity": "macro and attribute tokens opaque where present",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

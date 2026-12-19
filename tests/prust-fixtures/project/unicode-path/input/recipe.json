@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "path_hex": "e8b387e696992e747874",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "e69687e5ad970a"
+    }
+  ],
+  "materialization": "isolated root; lstat/readlink only; symlinks are never followed",
+  "environment": {}
+}

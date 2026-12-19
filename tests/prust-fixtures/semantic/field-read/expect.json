@@ -1,0 +1,47 @@
+{
+  "source": "manual D14-K2 and v0.2 semantic rules",
+  "expected_content_hex": "7374727563742053207b20783a20693332207d20666e206628733a205329202d3e20693332207b20732e78207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "x",
+      "byte_span": [
+        11,
+        12
+      ],
+      "role": "field-definition",
+      "binding": "field"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        42,
+        43
+      ],
+      "role": "field-read",
+      "binding": "field"
+    },
+    {
+      "spelling": "s",
+      "byte_span": [
+        25,
+        26
+      ],
+      "role": "parameter",
+      "binding": "s0"
+    },
+    {
+      "spelling": "s",
+      "byte_span": [
+        40,
+        41
+      ],
+      "role": "read",
+      "binding": "s0"
+    }
+  ],
+  "analysis_context": "single source, matching 2024 context; dependencies unresolved with reason when unavailable",
+  "opacity": "none for annotated constructs",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

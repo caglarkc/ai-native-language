@@ -1,0 +1,41 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "756e696f6e2055207b20783a207533322c20793a20663332207d0a",
+  "edition": 2024,
+  "known_construct": "union item",
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "U",
+      "byte_span": [
+        6,
+        7
+      ],
+      "role": "union-definition",
+      "binding_or_reason": "U"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        10,
+        11
+      ],
+      "role": "field-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "y",
+      "byte_span": [
+        18,
+        19
+      ],
+      "role": "field-definition",
+      "binding_or_reason": "y"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "D14 opaque region: union item",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
+}
