@@ -288,3 +288,5 @@ mod property_tests {
 pub mod struct_index;
 
 pub mod project_model;
+
+pub mod import_report;

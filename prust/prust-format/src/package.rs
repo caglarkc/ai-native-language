@@ -27,6 +27,7 @@ pub enum Error {
     ExcludedPath,
     StructIndex(crate::struct_index::Error),
     ProjectModel(crate::project_model::Error),
+    ImportReport(crate::import_report::Error),
     UnsupportedNonCoreRecord,
 }
 impl From<container::Error> for Error {
@@ -225,7 +226,7 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
         limits.syntax,
         &mut total_bytes,
     )?;
-    let (_, token_data) = syntax::read_budget(
+    let (tokens, token_data) = syntax::read_budget(
         section(&container, 6)?,
         &files,
         &strings,
@@ -278,7 +279,22 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
                 limits.noncore_record_bytes,
             )
             .map_err(Error::ProjectModel)?;
-        } else if (9..=12).contains(&s.kind) || s.kind == 14 {
+        } else if s.kind == 14 {
+            crate::import_report::validate(
+                s.data,
+                crate::import_report::Context {
+                    files: &files,
+                    contents: &contents,
+                    strings: &strings,
+                    cst: &cst,
+                    tokens: &tokens,
+                    sema,
+                    max_records: limits.noncore_records,
+                    max_bytes: limits.noncore_record_bytes,
+                },
+            )
+            .map_err(Error::ImportReport)?;
+        } else if (9..=12).contains(&s.kind) {
             let count = noncore(s.data, s.kind, limits, &files, &contents, &strings)?;
             if !sema && (10..=12).contains(&s.kind) && count != 0 {
                 return Err(Error::NoSema);
