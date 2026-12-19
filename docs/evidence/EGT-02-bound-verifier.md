@@ -12,6 +12,8 @@ Gerçek VZ üzerinde bağlanmış 40/40 referans PASS/PASS ve beş sınıftan 5/
 
 Bağımsız sentetik kontroller: [#98](https://github.com/caglarkc/ai-native-language/pull/98) doğrulayıcı üzerinde üç geçersiz manifest guest öncesi reddi, iki gerçek guest'te loopback dışında arayüz bulunmaması, seçili virtiofs/9p mount ve sahte host canary yokluğu, önceki guest dosyası yokluğu. Aynı sabit SHA'da ayrı bir gerçek guest'te iki bilinen Drive yolu ve seçili Google Drive/virtiofs/9p mount'ları yoktu. Bu gözlemler genel izolasyon garantisi değildir. Host overlay kontrolünde check alanında driver/vaka yokluğu ve final overlay'de sentetik expected canary yokluğu sınandı; eksik, yinelenen, fazla ID ve bozuk değer için 4/4 ret. `PYTHONDONTWRITEBYTECODE=1 python3 scripts/egt18/test_manifest.py` 8 test geçti. Gerçek guest'ler tek kullanımlıktır; host üzerinde model kaynaklı Rust yürütülmedi.
 
+Custodian, APFS clone doğrulayıcısının merge edilmiş `bf4e598af09fa7c4f0f34a62630a87b7e1cb40c7` üzerinde `scripts/egt18` dosyalarının 40+5 denemelerindeki `57cb99a0b3aa556ad0adc1a6075690a599fa7686` ile byte-eşit olduğunu ve asset hash'lerini doğruladı. Bu son kimlikte `PYTHONDONTWRITEBYTECODE=1 python3 scripts/egt18/independent-smoke.py` tekrarında üç manifest guest öncesi reddedildi, iki taze pasif guest geçti; ayrı Drive yolu/seçili mount kontrolü üçüncü guest'te PASS/PASS verdi. Bu kontroller yalnız açıklanan yapılandırma ve yolları kapsar.
+
 Sabit asset SHA-256: kernel `9704c5270982d8e4fabf85a9aa3a0457c130c582be47ec1b8396e784486a779a`; base `4616103d455cd89b9b98ce647ae98a8518fa98f1133a38c7b2677cf1366e8801`; launcher `431787d16d7407e97af1115f38d2719782a65bc87f85b8919b37ddeba5b14532`. Verifier kaynak SHA-256:
 
 | Kaynak | SHA-256 |
@@ -23,6 +25,7 @@ Sabit asset SHA-256: kernel `9704c5270982d8e4fabf85a9aa3a0457c130c582be47ec1b839
 | `overlay.py` | `6d60f2934dbde585b17f47fe4ce815408c824639e515b1c763a96237c03873e1` |
 | `result.py` | `9788a1062d6eb67ef469f4c2e91dc9bdc55de65ec589b78fcbe1c8a6232dbadb` |
 | `disk_budget.py` | `1f73987a49dbcd02ca635d178a4b2d837f6d187789a13253eec5f868e8cd59dc` |
+| `clone_staging.py` | `e3bb460b8c34a56d2b5ffe1b6a205cacb86ad98c8f956d38f6a6a81fed5f9399` |
 
 EGT-01 açık 144 kaynak sonrası tek guest compile `PASS/NOT_RUN`: manifest SHA-256 `40f83c2f9dfb647e0cb3da2e2702bd4abfaf52108af18b36e6793e7a69abdc42`, aggregate SHA-256 `9dd2916e7732c8d65edf33fc4c26334e5a889b6a1053f37772feca2773e652f4`. Bu yalnız derlemedir, davranış testi değildir.
 
