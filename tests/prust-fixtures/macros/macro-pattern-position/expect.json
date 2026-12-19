@@ -1,0 +1,11 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "666e206628783a20753829207b206d617463682078207b20756e6b6e6f776e212829203d3e2028292c205f203d3e202829207d207d0a",
+  "edition": 2024,
+  "known_construct": "macro in pattern position",
+  "opacity_expectation": "opaque",
+  "binding_expectation": "f,x; unknown macro unresolved with reason",
+  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
+  "error_class": "parse error reported if source malformed; import remains lossless",
+  "runtime_evidence": "not run"
+}

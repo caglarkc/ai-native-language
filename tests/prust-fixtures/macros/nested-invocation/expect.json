@@ -1,0 +1,11 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "6d6163726f5f72756c657321206d207b202824783a747429203d3e207b7d3b207d0a6d2128696e6e6572212876616c756529293b0a",
+  "edition": 2024,
+  "known_construct": "nested macro invocation in token tree",
+  "opacity_expectation": "opaque",
+  "binding_expectation": "m,x; nested body opaque",
+  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
+  "error_class": "parse error reported if source malformed; import remains lossless",
+  "runtime_evidence": "not run"
+}

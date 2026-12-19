@@ -1,0 +1,11 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "666e206628783a2069333229207b206c6574205f203d20666f726d61742128227b7d222c2078293b207d0a",
+  "edition": 2024,
+  "known_construct": "format expression list",
+  "opacity_expectation": "semi-opaque if expression parse succeeds",
+  "binding_expectation": "f,x",
+  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
+  "error_class": "parse error reported if source malformed; import remains lossless",
+  "runtime_evidence": "not run"
+}

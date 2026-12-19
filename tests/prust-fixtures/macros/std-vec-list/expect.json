@@ -1,0 +1,11 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "666e20662829207b206c6574205f203d20766563215b312c20322c20335d3b207d0a",
+  "edition": 2024,
+  "known_construct": "vec expression list",
+  "opacity_expectation": "semi-opaque if expression parse succeeds",
+  "binding_expectation": "f",
+  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
+  "error_class": "parse error reported if source malformed; import remains lossless",
+  "runtime_evidence": "not run"
+}

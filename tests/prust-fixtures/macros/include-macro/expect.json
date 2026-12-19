@@ -1,0 +1,11 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "696e636c7564652128226d697373696e672e727322293b0a",
+  "edition": 2024,
+  "known_construct": "include macro with absent source",
+  "opacity_expectation": "opaque macro; do not execute",
+  "binding_expectation": "include target absent; unresolved reason required",
+  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
+  "error_class": "parse error reported if source malformed; import remains lossless",
+  "runtime_evidence": "not run"
+}

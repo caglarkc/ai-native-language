@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "path_hex": "6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "6d6163726f5f72756c657321206d207b2028242820246b3a6964656e74203d3e2024763a6578707220292c2a29203d3e207b7d3b207d0a6d212861203d3e20312c62203d3e2032293b0a"
+    }
+  ],
+  "edition": 2024,
+  "environment": {},
+  "materialization": "isolated root; never expand macros"
+}

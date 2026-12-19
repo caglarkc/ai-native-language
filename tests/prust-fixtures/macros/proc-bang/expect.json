@@ -1,0 +1,11 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "666e20662829207b206c6574205f203d20637573746f6d5f70726f63212878293b207d0a",
+  "edition": 2024,
+  "known_construct": "unknown proc-macro bang reference",
+  "opacity_expectation": "opaque; do not execute",
+  "binding_expectation": "f; custom_proc and x unresolved absent analysis context",
+  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
+  "error_class": "parse error reported if source malformed; import remains lossless",
+  "runtime_evidence": "not run"
+}

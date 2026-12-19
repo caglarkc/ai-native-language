@@ -1,0 +1,11 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "666e20662829207b207072696e746c6e2128227b7d222c20293b207d0a",
+  "edition": 2024,
+  "known_construct": "trailing comma expression-list boundary",
+  "opacity_expectation": "conditional: semi-opaque if list grammar allows trailing comma, otherwise opaque",
+  "binding_expectation": "f; spec question trailing comma",
+  "level": "deepest byte-verified L2 else L1 else L0 with reported fallback",
+  "error_class": "parse error reported if source malformed; import remains lossless",
+  "runtime_evidence": "not run"
+}
