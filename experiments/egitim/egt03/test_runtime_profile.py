@@ -14,6 +14,20 @@ class ProfileTests(unittest.TestCase):
         with patch.object(p.sys, "platform", "darwin"):
             with self.assertRaises(ValueError): p.target()
 
+    def test_exact_target(self):
+        with patch.object(p.sys.implementation, "name", "cpython"), \
+             patch.object(p.sys, "version_info", (3, 12, 16)), \
+             patch.object(p.sys, "platform", "linux"), \
+             patch.object(p.platform, "machine", return_value="x86_64"), \
+             patch.object(p.platform, "libc_ver", return_value=("glibc", "2.35")):
+            p.target()
+            for version in ((3,12,13), (3,12,15), (3,13,0)):
+                with patch.object(p.sys, "version_info", version), self.assertRaises(ValueError): p.target()
+            with patch.object(p.sys.implementation, "name", "pypy"), self.assertRaises(ValueError): p.target()
+            with patch.object(p.platform, "machine", return_value="aarch64"), self.assertRaises(ValueError): p.target()
+            for libc in (("glibc", "2.27"), ("musl", "1.2")):
+                with patch.object(p.platform, "libc_ver", return_value=libc), self.assertRaises(ValueError): p.target()
+
     def test_bad_lock_is_rejected(self):
         with patch.object(p, "LOCK_SHA256", "0" * 64):
             with self.assertRaises(ValueError):
