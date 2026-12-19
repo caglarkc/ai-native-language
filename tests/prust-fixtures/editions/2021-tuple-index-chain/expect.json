@@ -1,0 +1,21 @@
+{
+  "source": "manual PLAN §9.3 and P-Rust v0.2 §4–5",
+  "edition": 2021,
+  "expected_content_hex": "666e206628783a2028286933322c20693332292c2929207b206c6574205f203d20782e302e313b207d0a",
+  "edition_specific_expectation": "tuple index chain distinguished from float",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
+  "opacity": "parse errors opaque and reported; otherwise no asserted opaque region",
+  "known_identifiers": [
+    {
+      "spelling": "f",
+      "role": "definition",
+      "byte_span": [
+        3,
+        4
+      ]
+    }
+  ],
+  "semantic_scope": "only explicitly named definitions asserted; unresolved names require reason",
+  "error_class": null,
+  "runtime_evidence": "not run"
+}

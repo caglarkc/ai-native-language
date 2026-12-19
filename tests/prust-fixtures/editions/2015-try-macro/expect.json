@@ -1,0 +1,21 @@
+{
+  "source": "manual PLAN §9.3 and P-Rust v0.2 §4–5",
+  "edition": 2015,
+  "expected_content_hex": "666e20662829207b207472792128672829293b207d0a",
+  "edition_specific_expectation": "try macro preserved without expansion",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
+  "opacity": "macro call opaque",
+  "known_identifiers": [
+    {
+      "spelling": "f",
+      "role": "definition",
+      "byte_span": [
+        3,
+        4
+      ]
+    }
+  ],
+  "semantic_scope": "only explicitly named definitions asserted; unresolved names require reason",
+  "error_class": null,
+  "runtime_evidence": "not run"
+}

@@ -1,0 +1,12 @@
+{
+  "source": "manual PLAN §9.3 and P-Rust v0.2 §4–5",
+  "edition": 2018,
+  "expected_content_hex": "666e207472792829207b7d0a",
+  "edition_specific_expectation": "try reserved as identifier",
+  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
+  "opacity": "parse errors opaque and reported; otherwise no asserted opaque region",
+  "known_identifiers": [],
+  "semantic_scope": "only explicitly named definitions asserted; unresolved names require reason",
+  "error_class": "parse error expected",
+  "runtime_evidence": "not run"
+}
