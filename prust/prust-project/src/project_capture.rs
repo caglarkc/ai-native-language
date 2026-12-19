@@ -10,7 +10,7 @@ mod unix {
         ffi::OsStr,
         fs::File,
         io::{self, Read},
-        os::unix::ffi::OsStrExt,
+        os::unix::{ffi::OsStrExt, fs::MetadataExt},
         path::{Component, Path, PathBuf},
     };
 
@@ -108,9 +108,11 @@ mod unix {
         special: &mut Vec<Vec<u8>>,
         limits: Limits,
     ) -> Result<(), Error> {
+        let anchor = std::fs::canonicalize(root)?;
+        let expected = std::fs::metadata(root)?;
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let mut fd = fs::open(
-            if root.is_absolute() {
+            if anchor.is_absolute() {
                 Path::new("/")
             } else {
                 Path::new(".")
@@ -118,7 +120,7 @@ mod unix {
             flags,
             Mode::empty(),
         )?;
-        for component in root.components() {
+        for component in anchor.components() {
             match component {
                 Component::RootDir | Component::CurDir => {}
                 Component::Normal(name) => {
@@ -128,6 +130,15 @@ mod unix {
             }
         }
         let before = fs::fstat(&fd)?;
+        let after = std::fs::metadata(root)?;
+        if expected.dev() != before.st_dev as u64
+            || expected.ino() != before.st_ino as u64
+            || after.dev() != before.st_dev as u64
+            || after.ino() != before.st_ino as u64
+            || std::fs::canonicalize(root)? != anchor
+        {
+            return Err(Error::Changed(root.to_path_buf()));
+        }
         let dir = Dir::read_from(&fd)?;
         let mut stack = vec![Frame {
             fd,
