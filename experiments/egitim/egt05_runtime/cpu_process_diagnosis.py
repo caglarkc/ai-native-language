@@ -108,10 +108,14 @@ def child(mode, root, diagnostic=False):
                 "lease_sha256":"b"*64, "bundle_sha256":"c"*64, "profile_sha256":"d"*64}
         if phase == "split_first": mock["checkpoint_manifest_sha256"] = diagnostics["published"]["manifest_sha256"]
         checkpoint_hash = mock.get("checkpoint_manifest_sha256")
-        envelope = preflight.diagnostic_envelope(mock,diagnostics,None,checkpoint_hash)
-        require(preflight.verify_diagnostics(mock,envelope,None,checkpoint_hash),"diagnostic envelope")
+        prior_hash = None
+        if phase == "resume":
+            checkpoint_hash = hashlib.sha256((checkpoint / "manifest.json").read_bytes()).hexdigest()
+            prior_hash = "f" * 64
+        envelope = preflight.diagnostic_envelope(mock,diagnostics,prior_hash,checkpoint_hash)
+        require(preflight.verify_diagnostics(mock,envelope,prior_hash,checkpoint_hash),"diagnostic envelope")
         broken = dict(envelope); broken["result_sha256"] = "0"*64
-        try: preflight.verify_diagnostics(mock,broken,None,checkpoint_hash)
+        try: preflight.verify_diagnostics(mock,broken,prior_hash,checkpoint_hash)
         except ValueError: pass
         else: raise ValueError("bad envelope accepted")
     print("CPU_RECEIPT="+json.dumps({"pid":os.getpid(),"seen":seen,"states":observations,"diagnostics":diagnostics},sort_keys=True))
