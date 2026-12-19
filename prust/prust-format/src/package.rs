@@ -76,6 +76,16 @@ fn section<'a>(c: &container::Container<'a>, kind: u64) -> Result<&'a [u8], Erro
         .map(|s| s.data)
         .ok_or(Error::Missing)
 }
+fn manifest_kind(path: &[u8]) -> Option<u64> {
+    let name = path.rsplit(|b| *b == b'/').next()?;
+    match name {
+        b"Cargo.toml" => Some(0),
+        b"Cargo.lock" => Some(1),
+        b"config" if path == b".cargo/config" || path.ends_with(b"/.cargo/config") => Some(2),
+        b"rust-toolchain" => Some(3),
+        _ => None,
+    }
+}
 fn noncore(
     data: &[u8],
     kind: u64,
@@ -93,14 +103,15 @@ fn noncore(
         return Err(Error::NonCoreLimit);
     }
     let mut previous: Option<Vec<u64>> = None;
+    let mut manifest_ids = std::collections::BTreeSet::new();
     for _ in 0..n {
         let record = r.bytes(limits.noncore_record_bytes)?;
         let mut record = Reader::new(record);
         let key = match kind {
             9 => {
                 let file = record.integer()?;
-                let manifest_kind = record.integer()?;
-                if manifest_kind > 3 {
+                let manifest_type = record.integer()?;
+                if manifest_type > 3 {
                     return Err(Error::UnsupportedNonCoreRecord);
                 }
                 let index = usize::try_from(file).map_err(|_| Error::ContentReference)?;
@@ -108,6 +119,10 @@ fn noncore(
                 if !matches!(f.payload, files::Payload::File { .. }) {
                     return Err(Error::ContentReference);
                 }
+                if manifest_kind(&f.path) != Some(manifest_type) {
+                    return Err(Error::UnsupportedNonCoreRecord);
+                }
+                manifest_ids.insert(index);
                 let length = contents
                     .iter()
                     .find(|(id, _)| *id == index)
@@ -176,6 +191,16 @@ fn noncore(
         previous = Some(key);
     }
     r.finish()?;
+    if kind == 9 {
+        for (id, entry) in files.iter().enumerate() {
+            if matches!(entry.payload, files::Payload::File { .. })
+                && manifest_kind(&entry.path).is_some()
+                && !manifest_ids.contains(&id)
+            {
+                return Err(Error::Missing);
+            }
+        }
+    }
     Ok(n)
 }
 /// Validates core data and supported non-core wire shapes; this is not full semantic validation.

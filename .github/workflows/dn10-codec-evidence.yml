@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: cargo test --locked -p prust-format
       - run: cargo install --locked cargo-mutants --version 27.1.0
       - run: cargo mutants --list --package prust-format > mutant-inventory.txt
@@ -39,6 +40,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: rustup toolchain install nightly-2026-12-01 --profile minimal
       - run: cargo install --locked cargo-fuzz --version 0.13.2
       - run: cargo +nightly-2026-12-01 fuzz run decode_package -- -max_total_time=60 -timeout=5 -print_final_stats=1
@@ -48,3 +50,52 @@ jobs:
           name: dn10-fuzz-findings
           path: prust/fuzz/artifacts/
           if-no-files-found: ignore
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    defaults:
+      run:
+        working-directory: prust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: cargo test --locked -p prust-format
+      - run: cargo install --locked cargo-mutants --version 27.1.0
+      - name: Run complete shard
+        run: |
+          git rev-parse HEAD > mutation-sha.txt
+          cargo mutants --package prust-format --no-shuffle --shard ${{ matrix.shard }}/8 --baseline=skip --in-place
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dn10-mutation-${{ matrix.shard }}
+          path: |
+            prust/mutants.out/
+            prust/mutation-sha.txt
+          if-no-files-found: warn
+  mutation-summary:
+    if: always()
+    needs: [inventory, mutation]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: dn10-*
+          path: evidence
+      - run: python3 scripts/dn10_mutation_summary.py evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dn10-mutation-summary
+          path: evidence/summary.json
+          if-no-files-found: warn
