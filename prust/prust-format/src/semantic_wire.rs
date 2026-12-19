@@ -66,7 +66,7 @@ fn token_span(context: &Context<'_>, file: u64, ordinal: u64) -> Result<(u64, u6
     }
     Err(Error::Reference)
 }
-fn records(data: &[u8], context: &Context<'_>) -> Result<Vec<Vec<u8>>, Error> {
+pub(crate) fn records(data: &[u8], context: &Context<'_>) -> Result<Vec<Vec<u8>>, Error> {
     let mut r = Reader::new(data);
     let count = usize::try_from(r.integer()?).map_err(|_| Error::Limit)?;
     if count > context.max_records {

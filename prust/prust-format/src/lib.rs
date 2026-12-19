@@ -292,3 +292,5 @@ pub mod project_model;
 pub mod import_report;
 
 pub mod semantic_wire;
+
+pub mod scopes;

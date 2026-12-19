@@ -29,6 +29,7 @@ pub enum Error {
     ProjectModel(crate::project_model::Error),
     ImportReport(crate::import_report::Error),
     SemanticWire(crate::semantic_wire::Error),
+    Scopes(crate::scopes::Error),
     UnsupportedNonCoreRecord,
 }
 impl From<container::Error> for Error {
@@ -273,7 +274,17 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
         .map_err(Error::SemanticWire)?;
     crate::semantic_wire::occurrences(section(&container, 11)?, &semantic_context, &symbols)
         .map_err(Error::SemanticWire)?;
+    crate::scopes::validate(
+        section(&container, 12)?,
+        section(&container, 10)?,
+        &semantic_context,
+        &contents,
+    )
+    .map_err(Error::Scopes)?;
     if !sema && !symbols.is_empty() {
+        return Err(Error::NoSema);
+    }
+    if !sema && section(&container, 12)? != [0] {
         return Err(Error::NoSema);
     }
     if !sema && section(&container, 11)? != [0] {
@@ -314,7 +325,7 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
                 },
             )
             .map_err(Error::ImportReport)?;
-        } else if s.kind == 9 || s.kind == 12 {
+        } else if s.kind == 9 {
             let count = noncore(s.data, s.kind, limits, &files, &contents, &strings)?;
             if !sema && (10..=12).contains(&s.kind) && count != 0 {
                 return Err(Error::NoSema);
@@ -323,7 +334,7 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
             if !sema {
                 return Err(Error::NoSema);
             }
-            noncore(s.data, s.kind, limits, &files, &contents, &strings)?;
+            crate::scopes::cache(s.data, &semantic_context, &contents).map_err(Error::Scopes)?;
         }
     }
     Ok(Decoded {
