@@ -7,6 +7,8 @@ module to authorize or run an actual diagnostic.
 import argparse
 import hashlib
 import json
+import os
+import time
 from pathlib import Path
 import runtime_safety as safety
 
@@ -153,12 +155,175 @@ def _allocation_remaining(plan, wall_ns, boot_ns, boot_id):
     return remaining
 
 
-def main():
-    parser=argparse.ArgumentParser(description="Offline bundle preparation only")
-    parser.add_argument("--repo",required=True)
-    parser.add_argument("--output",required=True)
-    args=parser.parse_args()
-    print(make_bundle(Path(args.repo),Path(args.output)))
+def _exclusive(path, value):
+    import preflight
+    preflight._exclusive(Path(path), value)
+
+
+def _clock_check(plan):
+    return _allocation_remaining(plan, time.time_ns(),
+                                 time.clock_gettime_ns(time.CLOCK_BOOTTIME),
+                                 safety.current_boot_digest())
+
+
+class _LiveBackend:
+    """One owned, synchronous, fail-closed synthetic matrix execution."""
+    def __init__(self, plan):
+        import guard
+        import preflight
+        import synthetic_snapshot
+        self.plan, self.guard, self.preflight, self.snapshot = plan, guard, preflight, synthetic_snapshot
+        self.results = {}
+        a, b = (safety._root(plan[k]["root"]) for k in ("primary", "secondary"))
+        if b.parent != a or a == b:
+            raise ValueError("nested roots required")
+        if Path(__file__).resolve().parents[3] != b / "repo":
+            raise ValueError("single approved source root required")
+        if safety._sha(Path(__file__)) != plan["operator_sha256"]:
+            raise ValueError("operator fingerprint")
+        safety.verify_bundle(b / "repo", plan["bundle_path"], plan["bundle_sha256"])
+        self.roots = (a,b)
+        manifests, leases = [], []
+        for name in ("primary", "secondary"):
+            slot = plan[name]
+            manifest = guard.inspect(slot["manifest_path"], slot["manifest_sha256"], "synthetic_preflight")
+            if manifest["run_id"] != slot["identity"]["run"]:
+                raise ValueError("run identity")
+            for key in ("dataset", "code", "tokenizer", "environment"):
+                if manifest["inputs"][key]["sha256"] != slot["identity"][key]:
+                    raise ValueError("input identity")
+            if manifest["inputs"]["code"]["sha256"] != plan["bundle_sha256"] or manifest["inputs"]["code"]["path"] != plan["bundle_path"]:
+                raise ValueError("bundle identity")
+            lease = safety._read_json(slot["lease_path"], slot["lease_sha256"])
+            if lease["roots"]["runtime"] != slot["root"]:
+                raise ValueError("lease root")
+            manifests.append(manifest); leases.append(lease)
+        if any(leases[0]["roots"][k] != leases[1]["roots"][k] for k in ("model","environment","cache")):
+            raise ValueError("shared roots mismatch")
+        if leases[0]["roots"]["model"] != plan["model_dir"]:
+            raise ValueError("model root mismatch")
+        if any(leases[i][k] != plan["allocation"][k] for i in (0,1)
+               for k in ("wall_start_ns","boot_start_ns","historic_ns","deadline_wall_ns","boot_id_sha256")):
+            raise ValueError("lease allocation mismatch")
+        if plan["primary"]["identity"]["run"] == plan["secondary"]["identity"]["run"]:
+            raise ValueError("duplicate run identity")
+        if any(plan["primary"]["identity"][k] != plan["secondary"]["identity"][k]
+               for k in ("dataset","model","tokenizer","environment","code")):
+            raise ValueError("cross-slot inputs")
+        self.leases=leases
+        _clock_check(plan)
+
+    def _resources(self, slot_index):
+        plan=self.plan
+        _clock_check(plan)
+        lease=self.leases[slot_index]
+        common=[safety._root(lease["roots"][k]) for k in ("model","environment","cache")]
+        outer=safety._size_roots([self.roots[0]]+common)
+        inner=safety._size_roots([self.roots[slot_index]]+common)
+        predicted=nested_prediction(outer,inner,plan["predicted_bytes"])
+        name=("primary","secondary")[slot_index]; slot=plan[name]
+        safety.check_lease(slot["lease_path"],slot["lease_sha256"],slot["identity"]["run"],
+                           slot["manifest_sha256"],slot["root"],plan["model_dir"],
+                           plan["phase_seconds"],predicted)
+        return predicted
+
+    def run(self, phase, slot_name):
+        p=self.plan; i=0 if slot_name=="a" else 1
+        if (phase,slot_name) not in (("continuous","a"),("continuous","b"),("split_first","a"),("resume","a")):
+            raise ValueError("phase slot")
+        slot=p[("primary","secondary")[i]]
+        root=Path(slot["root"])
+        predicted=self._resources(i)
+        auth_path=root/("operator-"+phase+"-authorization.json")
+        now=time.time_ns()
+        expires=min(now+240*10**9,p["allocation"]["deadline_wall_ns"])
+        if expires<=now:
+            raise ValueError("authorization expiry")
+        auth={"schema":1,"run_id":slot["identity"]["run"],"phase":phase,
+              "issued_ns":now,"expires_ns":expires,"profile":p["profile"]}
+        _exclusive(auth_path,auth)
+        auth_sha=safety._sha(auth_path)
+        safety.check_authorization(auth_path,auth_sha,slot["identity"]["run"],phase)
+        checkpoint=prior=prior_sha=None
+        if phase=="resume":
+            prior=root/"split_first.result.json"
+            prior_sha=safety._sha(prior)
+            checkpoint=root/"checkpoint-2"
+            self.snapshot.verify_resume(checkpoint,slot["identity"],4)
+        result=self.preflight.run_phase(phase=phase,root=root,manifest_path=slot["manifest_path"],
+            manifest_sha256=slot["manifest_sha256"],model_dir=p["model_dir"],lock_path=p["lock_path"],
+            identity=slot["identity"],lease_path=slot["lease_path"],lease_sha256=slot["lease_sha256"],
+            bundle_path=p["bundle_path"],bundle_sha256=p["bundle_sha256"],
+            authorization_path=str(auth_path),authorization_sha256=auth_sha,
+            phase_seconds=p["phase_seconds"],predicted_bytes=predicted,
+            checkpoint=checkpoint,prior_result=prior,prior_sha256=prior_sha,diagnostic=True)
+        self._resources(i)
+        result_path=root/(phase+".result.json"); sidecar_path=root/(phase+".diagnostics.json")
+        saved=safety._read_json(result_path,safety._sha(result_path))
+        sidecar=safety._read_json(sidecar_path,safety._sha(sidecar_path))
+        if result != saved or saved.get("run_id") != slot["identity"]["run"]:
+            raise ValueError("result binding")
+        for key,value in (("manifest_sha256",slot["manifest_sha256"]),("lease_sha256",slot["lease_sha256"]),
+                          ("bundle_sha256",p["bundle_sha256"])):
+            if saved.get(key)!=value:
+                raise ValueError("result provenance")
+        checkpoint_hash=saved.get("checkpoint_manifest_sha256") if phase=="split_first" else None
+        if phase=="resume":
+            checkpoint_hash=safety._sha(checkpoint/"manifest.json")
+        self.preflight.verify_diagnostics(saved,sidecar,prior_sha,checkpoint_hash,require_cuda=True)
+        expected=self.snapshot.stream_order(4)
+        expected_seen=expected if phase=="continuous" else expected[:8] if phase=="split_first" else expected[8:]
+        if saved.get("sample_ids")!=expected_seen or saved.get("global_step")!=(2 if phase=="split_first" else 4):
+            raise ValueError("phase stream")
+        if phase=="continuous" and any(not _hashes([saved.get(k)]) for k in FINAL_KEYS):
+            raise ValueError("baseline hashes")
+        if phase=="split_first":
+            self.snapshot.verify_resume(root/"checkpoint-2",slot["identity"],4)
+            if safety._sha(root/"checkpoint-2"/"manifest.json")!=checkpoint_hash:
+                raise ValueError("checkpoint hash")
+        self.results[(phase,slot_name)]=saved
+        return saved,sidecar
+
+    def compare(self, a, first, resumed):
+        return self.preflight.compare(a,first,resumed)
+
+
+class _Ledger:
+    def __init__(self, root):
+        self.root=Path(root)
+    def record(self, phase, status):
+        if phase not in ("admission","baseline_a","baseline_b","split","resume") or status!="failed":
+            raise ValueError("ledger event")
+        _exclusive(self.root/"diagnostic-operator-failed.json",{"schema":1,"phase":phase,"status":status})
+
+
+def run_plan(plan_path, approved_plan_sha):
+    plan=safety._read_json(plan_path,approved_plan_sha)
+    _validate_plan_shape(plan)
+    backend=_LiveBackend(plan)
+    root=backend.roots[0]
+    _exclusive(root/"diagnostic-operator-claim.json",{"schema":1,"plan_sha256":approved_plan_sha})
+    result=matrix(backend,plan["profile"],{"bundle_sha256":plan["bundle_sha256"]},
+                  backend.snapshot.stream_order(4),time.time_ns,plan["allocation"]["deadline_wall_ns"],
+                  plan["allocation"]["close_reserve_ns"],_Ledger(root))
+    _clock_check(plan)
+    _exclusive(root/"diagnostic-operator-result.json",{"schema":1,"status":result["status"],
+                                                       "plan_sha256":approved_plan_sha})
+    return result
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description="Explicit synthetic diagnostic operator")
+    sub=parser.add_subparsers(dest="command",required=True)
+    bundle=sub.add_parser("bundle")
+    bundle.add_argument("--repo",required=True); bundle.add_argument("--output",required=True)
+    run=sub.add_parser("run")
+    run.add_argument("--plan",required=True); run.add_argument("--plan-sha",required=True)
+    args=parser.parse_args(argv)
+    if args.command=="bundle":
+        print(make_bundle(Path(args.repo),Path(args.output)))
+    else:
+        print(json.dumps(run_plan(args.plan,args.plan_sha),sort_keys=True))
 
 if __name__=="__main__":
     main()
