@@ -1,0 +1,26 @@
+{
+  "source": "manual PLAN §9.3 and v0.2 §1, §4–5",
+  "expected_content_parts": [
+    {
+      "hex": "666e20662829207b206c6574205f203d205b",
+      "repeat": 1
+    },
+    {
+      "hex": "302c",
+      "repeat": 100000
+    },
+    {
+      "hex": "5d3b207d0a",
+      "repeat": 1
+    }
+  ],
+  "expected_length": 200023,
+  "known_construct": "100000 array elements",
+  "level": "non-Rust file L0; Rust deepest byte-verified L2 else L1 else L0 with recorded reason",
+  "opacity": "parse errors opaque if present; no truncation",
+  "known_identifiers": [
+    "f"
+  ],
+  "error_class": "resource limit may be reported explicitly; never silently truncate",
+  "runtime_evidence": "not run"
+}

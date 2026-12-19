@@ -28,6 +28,19 @@ def validate(entries):
                 raise ValueError("missing or non-directory parent")
     return seen
 
+def content(entry):
+    if "content_hex" in entry:
+        return bytes.fromhex(entry["content_hex"])
+    parts = entry["content_parts"]
+    result = bytearray()
+    for part in parts:
+        raw = bytes.fromhex(part["hex"])
+        count = part["repeat"]
+        if not isinstance(count, int) or count < 0 or len(raw) * count > 11000000 - len(result):
+            raise ValueError("fixture exceeds materialization bound")
+        result.extend(raw * count)
+    return bytes(result)
+
 def run(recipe):
     entries = recipe["entries"]
     validate(entries)
@@ -43,7 +56,7 @@ def run(recipe):
                 elif kind == "file":
                     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
                     with os.fdopen(fd, "wb") as out:
-                        out.write(bytes.fromhex(entry["content_hex"]))
+                        out.write(content(entry))
                 else:
                     os.symlink(bytes.fromhex(entry["target_hex"]), path)
             for entry in reversed(ordered):
@@ -59,7 +72,7 @@ def run(recipe):
                 if kind == "file":
                     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
                     with os.fdopen(fd, "rb") as inp:
-                        assert inp.read() == bytes.fromhex(entry["content_hex"])
+                        assert inp.read() == content(entry)
                 elif kind == "symlink":
                     assert os.readlink(path) == bytes.fromhex(entry["target_hex"])
         except (OSError, NotImplementedError) as exc:
