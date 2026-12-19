@@ -50,6 +50,8 @@ editions/2021-tuple-index-chain
 editions/2024-raw-gen
 editions/2024-raw-lifetime
 editions/2024-tuple-index-chain
+expressions/array-repeat
+expressions/unit
 items/array-const
 items/associated-const
 items/associated-type

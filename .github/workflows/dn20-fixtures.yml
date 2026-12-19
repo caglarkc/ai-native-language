@@ -27,7 +27,7 @@ jobs:
           echo EOF >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 296636e47c6a557f1afaf2a926b5db9ceae46f6b
+          ref: 246eff766ac0ed1fbadcfa4dce0eaa664a77a1f5
           path: independent-fixtures
           sparse-checkout: ${{ steps.fixture-paths.outputs.paths }}
           persist-credentials: false
@@ -39,7 +39,7 @@ jobs:
           fixture=$(git -C independent-fixtures rev-parse HEAD)
           printf 'Subject: %s\nFixture: %s\n' "$subject" "$fixture"
           test "$subject" = "$SUBJECT_SHA"
-          test "$fixture" = 296636e47c6a557f1afaf2a926b5db9ceae46f6b
+          test "$fixture" = 246eff766ac0ed1fbadcfa4dce0eaa664a77a1f5
       - name: Build ordinary CST example
         working-directory: prust
         run: cargo build --locked -p prust-ra-adapter --example dn20_fixture
