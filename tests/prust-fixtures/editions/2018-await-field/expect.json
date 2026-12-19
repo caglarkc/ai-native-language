@@ -3,19 +3,47 @@
   "edition": 2018,
   "expected_content_hex": "666e206628783a205829207b20782e61776169743b207d0a",
   "edition_specific_expectation": "await postfix syntax; X may be unresolved",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "parse errors opaque and reported; otherwise no asserted opaque region",
-  "known_identifiers": [
+  "runtime_evidence": "not run",
+  "annotations": [
     {
       "spelling": "f",
-      "role": "definition",
       "byte_span": [
         3,
         4
-      ]
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        5,
+        6
+      ],
+      "role": "parameter-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        13,
+        14
+      ],
+      "role": "read",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "X",
+      "byte_span": [
+        8,
+        9
+      ],
+      "role": "unresolved-type",
+      "binding_or_reason": "missing definition"
     }
   ],
-  "semantic_scope": "only explicitly named definitions asserted; unresolved names require reason",
-  "error_class": null,
-  "runtime_evidence": "not run"
+  "source_parse_expectation": "valid source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
 }

@@ -17,3 +17,5 @@ Literal fixtures preserve exact input bytes and record a construct-specific rati
 | legacy identifiers, bare trait, try! | editions/2015-async-name, 2015-dyn-name, 2015-try-name, 2015-bare-trait, 2015-try-macro |
 
 Individual parser acceptance, error codes, semantic graph, opacity, and literal interpretation remain subject to converter/runtime testing. Materialization does not validate any of those claims. Some lexical distinctions may be represented as the same parser outcome; count no test as a pass until a relevant oracle executes.
+
+All 24 edition expectations now state valid syntax versus intentional parse error, expected L2 for valid cases, and selected hand-authored symbol/occurrence byte spans. Full binding graphs and parser execution remain unverified.

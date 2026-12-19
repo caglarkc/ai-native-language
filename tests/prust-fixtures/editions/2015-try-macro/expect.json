@@ -3,19 +3,29 @@
   "edition": 2015,
   "expected_content_hex": "666e20662829207b207472792128672829293b207d0a",
   "edition_specific_expectation": "try macro preserved without expansion",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "macro call opaque",
-  "known_identifiers": [
+  "runtime_evidence": "not run",
+  "annotations": [
     {
       "spelling": "f",
-      "role": "definition",
       "byte_span": [
         3,
         4
-      ]
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "g",
+      "byte_span": [
+        14,
+        15
+      ],
+      "role": "unresolved",
+      "binding_or_reason": "opaque macro token tree"
     }
   ],
-  "semantic_scope": "only explicitly named definitions asserted; unresolved names require reason",
-  "error_class": null,
-  "runtime_evidence": "not run"
+  "source_parse_expectation": "valid source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "macro call opaque; token tree not expanded",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
 }

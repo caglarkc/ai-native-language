@@ -3,19 +3,20 @@
   "edition": 2024,
   "expected_content_hex": "666e20722367656e2829207b7d0a",
   "edition_specific_expectation": "raw identifier permits keyword spelling",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "parse errors opaque and reported; otherwise no asserted opaque region",
-  "known_identifiers": [
+  "runtime_evidence": "not run",
+  "annotations": [
     {
       "spelling": "r#gen",
-      "role": "definition",
       "byte_span": [
         3,
         8
-      ]
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "gen"
     }
   ],
-  "semantic_scope": "only explicitly named definitions asserted; unresolved names require reason",
-  "error_class": null,
-  "runtime_evidence": "not run"
+  "source_parse_expectation": "valid source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
 }

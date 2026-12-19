@@ -3,10 +3,10 @@
   "edition": 2015,
   "expected_content_hex": "6173796e6320666e20662829207b7d0a",
   "edition_specific_expectation": "2015 async is not async function keyword",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "parse errors opaque and reported; otherwise no asserted opaque region",
-  "known_identifiers": [],
-  "semantic_scope": "only explicitly named definitions asserted; unresolved names require reason",
-  "error_class": "parse error expected",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "annotations": [],
+  "source_parse_expectation": "parse error expected; exact error code unspecified",
+  "level_expected": "L2 for lossless CST including parse error when supported; §5 fallback only if reproduction fails",
+  "opacity_expectation": "parse error opaque",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
 }
