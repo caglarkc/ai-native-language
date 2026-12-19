@@ -310,7 +310,13 @@ fn main() {
             );
         }
         assert_eq!(bytes.len(), expected_size);
-        assert_eq!(format!("{:x}", Sha256::digest(&bytes)), expected_hash);
+        assert_eq!(
+            Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+            expected_hash
+        );
         assert_eq!(package::decode(&bytes, limits).unwrap().contents[0].1, data);
     }
 }
