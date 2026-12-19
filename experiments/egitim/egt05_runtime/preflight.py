@@ -15,6 +15,29 @@ import subprocess
 import platform
 from pathlib import Path
 
+_FAILURE_STAGES = frozenset({"admission", "build", "training", "consumed_stream",
+                             "probe", "publish", "final_receipt"})
+_current_stage = "admission"
+
+
+def _set_stage(stage):
+    global _current_stage
+    if stage not in _FAILURE_STAGES:
+        raise ValueError("invalid diagnostic stage")
+    _current_stage = stage
+
+
+def _diagnostic_stage(stderr):
+    # Never forward stderr. Only the final exact allowlisted sentinel is used.
+    if not isinstance(stderr, bytes):
+        return "unknown"
+    tail = stderr[-256:].splitlines()
+    if not tail:
+        return "unknown"
+    valid = {("EGT07_STAGE=" + name).encode(): name for name in _FAILURE_STAGES}
+    return valid.get(tail[-1], "unknown")
+
+
 def _module(filename, name):
     path = Path(__file__).resolve().with_name(filename)
     spec = importlib.util.spec_from_file_location(name, path)
@@ -62,6 +85,7 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
               identity, lease_path, lease_sha256, bundle_path, bundle_sha256,
               authorization_path, authorization_sha256, phase_seconds, predicted_bytes,
               checkpoint=None, prior_result=None, prior_sha256=None):
+    _set_stage("admission")
     if phase not in ("continuous", "split_first", "resume"):
         raise ValueError("unknown phase")
     root = Path(root)
@@ -141,6 +165,7 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
 
     # Single-use phase claim; never automatically delete or retry after failure.
     _exclusive(root / (phase + ".claim.json"), {"schema":1, "manifest_sha256":manifest_sha256, "phase":phase})
+    _set_stage("build")
     builder = _module("synthetic_builder.py", "egt05_phase_builder")
     prior_probe = previous["probe"] if previous else None
     trainer, probe, order, seen = builder.build(manifest_path, manifest_sha256, model_dir,
@@ -149,6 +174,7 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
     torch.cuda.reset_peak_memory_stats()
     torch.cuda.synchronize()
     start = time.monotonic()
+    _set_stage("training")
     trainer.train(resume_from_checkpoint=str(checkpoint) if phase == "resume" else None)
     torch.cuda.synchronize()
     seconds = time.monotonic() - start
@@ -157,9 +183,11 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
     expected_step = 2 if phase == "split_first" else 4
     if trainer.state.global_step != expected_step or trainer.state.max_steps != 4:
         raise ValueError("unexpected global or scheduled step count")
+    _set_stage("consumed_stream")
     expected_seen = order[:8] if phase == "split_first" else order[8:] if phase == "resume" else order
     if seen != expected_seen:
         raise ValueError("sampler stream mismatch")
+    _set_stage("probe")
     evidence = probe.evidence()
     if len(evidence["updates"]) != expected_step:
         raise ValueError("probe update count mismatch")
@@ -173,6 +201,7 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
               "lease_sha256":lease_sha256, "bundle_sha256":bundle_sha256,
               "authorization_sha256":authorization_sha256, "resources":resource_check()}
     if phase == "split_first":
+        _set_stage("publish")
         target = root / "checkpoint-2"
         snapshot.publish(root / (phase + "-trainer") / "checkpoint-2", target, identity, 4, 2)
         result["checkpoint_manifest_sha256"] = guard.sha_file(target / "manifest.json")
@@ -187,6 +216,7 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
         with torch.inference_mode():
             logits = trainer.model(input_ids=torch.tensor([[1,1082,1616]], device="cuda")).logits
         result["logits_sha256"] = _digest(logits, torch)
+    _set_stage("final_receipt")
     _exclusive(root / (phase + ".result.json"), result)
     return result
 
@@ -203,7 +233,7 @@ def _watch(command, payload, timeout_seconds, environment):
             raise RuntimeError("watchdog termination uncertain; operator must end own runtime") from exc
         raise TimeoutError("phase watchdog killed its child process group")
     if proc.returncode:
-        raise RuntimeError("phase worker failed with exit code " + str(proc.returncode))
+        raise RuntimeError("phase worker failed at stage: " + _diagnostic_stage(stderr))
     return stdout
 
 def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path, identity,
