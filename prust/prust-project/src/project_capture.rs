@@ -11,7 +11,7 @@ mod unix {
         fs::File,
         io::{self, Read},
         os::unix::ffi::OsStrExt,
-        path::{Path, PathBuf},
+        path::{Component, Path, PathBuf},
     };
 
     use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, Stat};
@@ -107,11 +107,25 @@ mod unix {
         special: &mut Vec<Vec<u8>>,
         limits: Limits,
     ) -> Result<(), Error> {
-        let fd = fs::open(
-            root,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let mut fd = fs::open(
+            if root.is_absolute() {
+                Path::new("/")
+            } else {
+                Path::new(".")
+            },
+            flags,
             Mode::empty(),
         )?;
+        for component in root.components() {
+            match component {
+                Component::RootDir | Component::CurDir => {}
+                Component::Normal(name) => {
+                    fd = fs::openat(&fd, name, flags, Mode::empty())?;
+                }
+                _ => return Err(Error::UnsupportedRoot),
+            }
+        }
         let before = fs::fstat(&fd)?;
         let dir = Dir::read_from(&fd)?;
         let mut stack = vec![Frame {
@@ -275,6 +289,12 @@ mod unix {
         let mut pending = Vec::new();
         let mut special = Vec::new();
         walk(root, extra_exclusions, &mut pending, &mut special, limits)?;
+        for name in [b".git".as_slice(), b"target".as_slice()] {
+            if !extra_exclusions.iter().any(|e| e == name) && pending.iter().any(|e| e.path == name)
+            {
+                exclusions.retain(|e| e != name);
+            }
+        }
         pending.sort_by(|a, b| a.path.cmp(&b.path));
         special.sort();
         let mut folded = BTreeMap::new();
@@ -333,8 +353,24 @@ mod unix {
 pub use unix::{Capture, Error, Limits, capture};
 
 #[cfg(not(unix))]
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub max_depth: usize,
+    pub max_entries: usize,
+    pub max_total_bytes: usize,
+    pub max_file_bytes: usize,
+}
+#[cfg(not(unix))]
 #[derive(Debug)]
-pub struct UnsupportedPlatform;
+pub enum Error {
+    UnsupportedPlatform,
+}
+#[cfg(not(unix))]
+pub struct Capture;
+#[cfg(not(unix))]
+pub fn capture(_: &std::path::Path, _: &[Vec<u8>], _: Limits) -> Result<Capture, Error> {
+    Err(Error::UnsupportedPlatform)
+}
 
 #[cfg(all(test, unix))]
 mod tests {
