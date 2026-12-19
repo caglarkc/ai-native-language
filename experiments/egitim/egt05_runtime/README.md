@@ -39,3 +39,9 @@ instrumentation, but has only mock tests: it is not a synthetic preflight
 runner. It checks frozen gradients, finite LoRA gradients, first B/second A
 nonzero gradients and corresponding parameter changes. Real training,
 throughput, VRAM, resume and sampler proof remain unimplemented.
+
+checkpoint_bridge stages actual Trainer-format files plus an explicit dataset
+hash/order/cursor sampler.json into the EGT-03 verified publisher; it never
+unpickles those files. Its CPU test uses fake bytes only. Trainer sampling and
+fresh-process continuation must still be wired and proven; an asserted sampler
+manifest is not evidence that Trainer used that order.
