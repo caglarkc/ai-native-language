@@ -142,7 +142,7 @@ def diagnostic_envelope(result, stages, prior_sha256, checkpoint_sha256=None):
             "prior_receipt_sha256":prior_sha256, "result_sha256":hashlib.sha256(data).hexdigest(),
             "checkpoint_manifest_sha256":checkpoint_sha256, "stages":stages}
 
-def verify_diagnostics(result, envelope, prior_sha256, checkpoint_sha256=None):
+def verify_diagnostics(result, envelope, prior_sha256, checkpoint_sha256=None, require_cuda=False):
     if not isinstance(envelope, dict) or "stages" not in envelope:
         raise ValueError("diagnostic envelope")
     stages = envelope["stages"]
@@ -162,6 +162,11 @@ def verify_diagnostics(result, envelope, prior_sha256, checkpoint_sha256=None):
         raise ValueError("step2 stage")
     if phase == "split_first" and (stages["published"].get("manifest_sha256") != result.get("checkpoint_manifest_sha256") or checkpoint_sha256 != result.get("checkpoint_manifest_sha256")):
         raise ValueError("publication binding")
+    if phase == "resume" and (not isinstance(prior_sha256, str) or not isinstance(checkpoint_sha256, str)):
+        raise ValueError("resume binding")
+    for value in (prior_sha256, checkpoint_sha256):
+        if value is not None and (not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value)):
+            raise ValueError("invalid binding hash")
     keys = {"adapter", "gradient", "optimizer", "scheduler", "torch_rng", "python_rng", "numpy_rng", "cuda_rng", "microbatches", "global_step"}
     for name, values in stages.items():
         if name == "published":
@@ -172,7 +177,13 @@ def verify_diagnostics(result, envelope, prior_sha256, checkpoint_sha256=None):
         else:
             if not isinstance(values, dict) or set(values) != keys:
                 raise ValueError("stage hashes")
+            if type(values["microbatches"]) is not int or type(values["global_step"]) is not int:
+                raise ValueError("invalid stage counter")
+            if name == "run_start" and (values["microbatches"] != 0 or values["global_step"] != (2 if phase == "resume" else 0)):
+                raise ValueError("run start stage")
             hashes = [values[k] for k in keys - {"microbatches", "global_step", "cuda_rng"}]
+            if require_cuda and values["cuda_rng"] is None:
+                raise ValueError("missing CUDA hash")
             if values["cuda_rng"] is not None:
                 hashes.append(values["cuda_rng"])
         if any(not isinstance(h, str) or len(h) != 64 or any(c not in "0123456789abcdef" for c in h) for h in hashes):
@@ -325,7 +336,7 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
     if diagnostic:
         checkpoint_hash = previous.get("checkpoint_manifest_sha256") if previous else result.get("checkpoint_manifest_sha256")
         sidecar = diagnostic_envelope(result, diagnostics, prior_sha256, checkpoint_hash)
-        verify_diagnostics(result, sidecar, prior_sha256, checkpoint_hash)
+        verify_diagnostics(result, sidecar, prior_sha256, checkpoint_hash, require_cuda=True)
         resource_check()
         _exclusive(root / (phase + ".diagnostics.json"), sidecar)
         resource_check()
@@ -403,7 +414,7 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
             checkpoint_hash = prior["checkpoint_manifest_sha256"]
             if guard.sha_file(Path(checkpoint) / "manifest.json") != checkpoint_hash:
                 raise ValueError("prior checkpoint hash")
-        verify_diagnostics(result, sidecar, prior_sha256, checkpoint_hash)
+        verify_diagnostics(result, sidecar, prior_sha256, checkpoint_hash, require_cuda=True)
     return result
 
 def compare(continuous, first, resumed):
