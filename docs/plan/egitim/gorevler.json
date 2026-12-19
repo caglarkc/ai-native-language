@@ -73,8 +73,12 @@
       "deps": [
         "EGT-00"
       ],
-      "status": "planned",
-      "evidence": [],
+      "status": "done",
+      "evidence": [
+        "experiments/egitim/egt03/PROFILE.md",
+        "experiments/egitim/egt03/test_checkpoint.py",
+        "experiments/egitim/egt03/test_model_files.py"
+      ],
       "outputs": [
         "Pinli ortam ve allowlist, atomik checkpoint, sahte kesinti ve restore testleri"
       ],
@@ -341,9 +345,10 @@
       "deps": [
         "EGT-01"
       ],
-      "status": "blocked",
+      "status": "done",
       "evidence": [
-        "docs/evidence/EGT-18-vz-probe.md"
+        "docs/evidence/EGT-18-vz-probe.md",
+        "docs/evidence/EGT-18-trusted-cargo-smoke.md"
       ],
       "outputs": [
         "Yetkili verifier hedefi, köprü ve setup/self-smoke kaydı"
