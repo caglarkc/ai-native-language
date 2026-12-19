@@ -20,6 +20,8 @@ def _lease(active):
         active["phase_seconds"],active["predicted_bytes"])
 
 def _admit(request_path, request_sha):
+    if safety._regular(request_path).stat().st_size > 65536:
+        raise ValueError("request size")
     config=safety._read_json(request_path,request_sha)
     if not isinstance(config,dict) or set(config)!={"schema","repo_root","source_sha256","status_path","status_sha256","active","proof"} or config["schema"]!=1:
         raise ValueError("request schema")
@@ -88,6 +90,8 @@ def launch(request_path,request_sha):
     if raw:
         raise ValueError("unexpected worker output")
     _lease(active)
+    if safety._regular(receipt).stat().st_size > 4096:
+        raise ValueError("receipt size")
     result=safety._read_json(receipt,safety._sha(receipt))
     keys={"schema","request_sha256","profile_sha256","eg07_parity_sha256","load_seconds",
           "prompt_tokens","generated_tokens","generation_seconds","peak_cuda_bytes","max_new_tokens"}
