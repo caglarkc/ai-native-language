@@ -1,0 +1,128 @@
+"""Isolated synthetic CPU diagnostic. No model downloads or GPU."""
+import hashlib
+import json
+import os
+import pickle
+import random
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+import numpy as np
+import torch
+from peft import LoraConfig, get_peft_model
+from transformers import Trainer, TrainerCallback, TrainingArguments
+import preflight
+import synthetic_snapshot
+from synthetic_builder import collate_with_ids, record_consumed
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+class Tiny(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.linear = torch.nn.Linear(1, 1, bias=False)
+        with torch.no_grad(): self.linear.weight.fill_(0.5)
+    def forward(self, input_ids, labels, **kwargs):
+        logits = self.linear(input_ids.float().unsqueeze(-1)).squeeze(-1)
+        return {"loss": ((logits-labels.float())**2).mean(), "logits": logits}
+
+class Halt(TrainerCallback):
+    def on_step_end(self, args, state, control, **kwargs):
+        if state.global_step == 2:
+            control.should_save = True
+            control.should_training_stop = True
+        return control
+
+def child(mode, root):
+    root = Path(root)
+    ids = [f"egtsyn-{i:02}" for i in range(15)]
+    rows = [{"input_ids":[i+1], "labels":[i+1], "metadata":{"synthetic_id":ids[i]}} for i in range(15)]
+    seen, observations = [], {}
+    identity = {"run":"cpu-process", "dataset":synthetic_snapshot.dataset_hash(4),
+                "model":"a"*64, "tokenizer":"b"*64, "environment":"c"*64, "code":"d"*64}
+    checkpoint = root / "published-2"
+    if mode == "resume":
+        info = synthetic_snapshot.verify_resume(checkpoint, identity, 4)
+        require((info["global_step"], info["next_index"]) == (2, 8), "checkpoint cursor")
+    def collate(values):
+        def inner(v):
+            return {"input_ids":torch.tensor([x["input_ids"] for x in v]),
+                    "labels":torch.tensor([x["labels"] for x in v])}
+        return collate_with_ids(values, inner)
+    def snapshot(model, optimizer, scheduler):
+        params = {n:p.detach() for n,p in model.named_parameters() if p.requires_grad}
+        training = model.training
+        model.eval()
+        with torch.no_grad():
+            logits = model(input_ids=torch.tensor([[1]]), labels=torch.tensor([[1]]))["logits"]
+        model.train(training)
+        return {"adapter":preflight._digest(params,torch),
+                "optimizer":preflight._digest(optimizer.state_dict(),torch),
+                "scheduler":preflight._digest(scheduler.state_dict(),torch),
+                "torch_rng":hashlib.sha256(torch.get_rng_state().numpy().tobytes()).hexdigest(),
+                "python_rng":hashlib.sha256(pickle.dumps(random.getstate())).hexdigest(),
+                "numpy_rng":hashlib.sha256(pickle.dumps(np.random.get_state())).hexdigest(),
+                "logits":preflight._digest(logits,torch)}
+    class Observe(TrainerCallback):
+        def on_step_end(self, args, state, control, **kw):
+            if state.global_step == 2:
+                observations["step2"] = snapshot(kw["model"],kw["optimizer"],kw["lr_scheduler"])
+            return control
+        def on_step_begin(self, args, state, control, **kw):
+            if mode == "resume" and state.global_step == 2:
+                observations["restore"] = snapshot(kw["model"],kw["optimizer"],kw["lr_scheduler"])
+            return control
+    class Ordered(Trainer):
+        def _get_train_sampler(self, train_dataset=None):
+            return torch.utils.data.SequentialSampler(self.train_dataset if train_dataset is None else train_dataset)
+        def training_step(self, model, inputs, num_items_in_batch=None):
+            return super().training_step(model, record_consumed(inputs,seen), num_items_in_batch)
+    args = TrainingArguments(output_dir=str(root/mode),use_cpu=True,num_train_epochs=1,
+        max_steps=-1,per_device_train_batch_size=1,gradient_accumulation_steps=4,
+        learning_rate=1e-4,warmup_steps=4,save_strategy="steps",save_steps=2,
+        save_total_limit=2,remove_unused_columns=False,dataloader_drop_last=False,
+        ignore_data_skip=False,report_to="none",disable_tqdm=True,seed=3407,data_seed=3407)
+    torch.manual_seed(3407)
+    model = get_peft_model(Tiny(),LoraConfig(r=2,lora_alpha=4,target_modules=["linear"],lora_dropout=0.05))
+    trainer = Ordered(model=model,args=args,train_dataset=rows,data_collator=collate,
+                      callbacks=[Observe()]+([Halt()] if mode=="split" else []))
+    trainer.train(resume_from_checkpoint=str(checkpoint) if mode=="resume" else None)
+    require(trainer.state.max_steps==4, "schedule")
+    require(trainer.state.global_step==(2 if mode=="split" else 4), "step")
+    observations["end"]=snapshot(trainer.model,trainer.optimizer,trainer.lr_scheduler)
+    if mode=="split":
+        synthetic_snapshot.publish(root/mode/"checkpoint-2",checkpoint,identity,4,2)
+        synthetic_snapshot.verify_resume(checkpoint,identity,4)
+    print("CPU_RECEIPT="+json.dumps({"pid":os.getpid(),"seen":seen,"states":observations},sort_keys=True))
+
+def main():
+    if len(sys.argv)==4 and sys.argv[1]=="--child":
+        child(sys.argv[2],sys.argv[3]); return
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        def run(mode):
+            p=subprocess.run([sys.executable,"-B",__file__,"--child",mode,str(root)],
+                             capture_output=True,text=True,timeout=120,check=True)
+            rows=[line[12:] for line in p.stdout.splitlines() if line.startswith("CPU_RECEIPT=")]
+            require(len(rows)==1,"receipt")
+            return json.loads(rows[0])
+        expected=synthetic_snapshot.stream_order(4)
+        first=run("continuous-a"); second=run("continuous-b")
+        require(first["pid"]!=second["pid"],"baseline process identities")
+        require(first["seen"]==expected and second["seen"]==expected,"baseline order")
+        require(first["states"]==second["states"],"baseline state divergence; stop")
+        split=run("split")
+        require(split["pid"] not in (first["pid"],second["pid"]),"split process identity")
+        require(split["seen"]==expected[:8],"split order")
+        require(split["states"]["step2"]==first["states"]["step2"],"step2 mismatch")
+        resumed=run("resume")
+        require(resumed["pid"] not in (first["pid"],second["pid"],split["pid"]),"resume process identity")
+        require(resumed["states"]["restore"]==split["states"]["step2"],"restore state mismatch")
+        require(resumed["seen"]==expected[8:] and split["seen"]+resumed["seen"]==expected,"resume order")
+        require(resumed["states"]["end"]==first["states"]["end"],"final state mismatch")
+        print("fresh CPU processes: 2 baseline, split and verified restore passed")
+
+if __name__=="__main__": main()

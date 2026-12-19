@@ -33,3 +33,5 @@ jobs:
           .egt03-cpu-env/bin/python -B -c "import torch, transformers, trl, peft, accelerate, datasets, tokenizers, safetensors; assert torch.__version__ == '2.8.0+cu128'; assert torch.tensor([1, 2]).sum().item() == 3; print('CPU imports and tensor passed')"
       - name: Reproduce lookahead and consumed stream on pinned CPU Trainer
         run: .egt03-cpu-env/bin/python -B experiments/egitim/egt05_runtime/cpu_stream_repro.py
+      - name: Fresh-process CPU checkpoint diagnosis
+        run: .egt03-cpu-env/bin/python -B experiments/egitim/egt05_runtime/cpu_process_diagnosis.py
