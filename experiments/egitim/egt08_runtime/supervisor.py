@@ -8,6 +8,8 @@ import json
 import os
 import re
 import signal
+import selectors
+import time
 import subprocess
 from pathlib import Path
 
@@ -15,7 +17,7 @@ PHASES = {"start", "resume"}
 
 def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sha,
            authorization_path, authorization_sha, phase_seconds, predicted_bytes,
-           worker_path, worker_sha, request, safety, verify_bundles, verify_capsule):
+           worker_path, worker_sha, request, safety, verify_bundles, verify_capsule, verify_receipt):
     if phase not in PHASES or not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}",run_id):
         raise ValueError("invalid phase or run")
     if type(phase_seconds) is not int or phase_seconds < 6:
@@ -45,20 +47,35 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
     allowed=("PATH","HOME","VIRTUAL_ENV","LD_LIBRARY_PATH","CUDA_VISIBLE_DEVICES","LANG")
     env={k:os.environ[k] for k in allowed if k in os.environ}
     env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"})
+    # Bounded binary pipe protocol. Input is sent then closed before reads.
+    payload=json.dumps(request,sort_keys=True,separators=(",", ":")).encode()
+    if len(payload)>65536: raise ValueError("worker request limit")
     proc=subprocess.Popen([os.sys.executable,str(worker)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE,start_new_session=True,env=env)
+                          stderr=subprocess.STDOUT,start_new_session=True,env=env)
+    selector=selectors.DefaultSelector(); data=bytearray(); deadline=time.monotonic()+phase_seconds-5
     try:
-        out,err=proc.communicate(json.dumps(request).encode(),timeout=phase_seconds-5)
-    except subprocess.TimeoutExpired:
-        try: os.killpg(proc.pid,signal.SIGKILL)
-        except ProcessLookupError: pass
-        try: proc.communicate(timeout=5)
-        except subprocess.TimeoutExpired as exc: raise RuntimeError("termination uncertain") from exc
-        raise TimeoutError("owned worker deadline; inspect checkpoint before any retry")
-    if proc.returncode:
-        raise RuntimeError("worker failed; no automatic retry")
-    if len(out)>65536: raise ValueError("worker output limit")
-    result=json.loads(out)
-    if not isinstance(result,dict) or result.get("run_id")!=run_id or result.get("status") not in ("complete","environmental_interruption"):
-        raise ValueError("invalid worker receipt")
-    return result
+        proc.stdin.write(payload); proc.stdin.close()
+        selector.register(proc.stdout,selectors.EVENT_READ)
+        while True:
+            remaining=deadline-time.monotonic()
+            if remaining <= 0 or not selector.select(remaining): raise TimeoutError("owned worker deadline")
+            chunk=os.read(proc.stdout.fileno(),4096)
+            if not chunk: break
+            data.extend(chunk)
+            if len(data)>65536: raise ValueError("worker output limit")
+        if proc.wait(timeout=max(0.01,deadline-time.monotonic())) != 0:
+            raise RuntimeError("worker failed; no automatic retry")
+        result=json.loads(bytes(data))
+        if not isinstance(result,dict) or set(result) != {"run_id","status","checkpoint"} or result["run_id"]!=run_id or result["status"] not in ("complete","environmental_interruption"):
+            raise ValueError("invalid worker receipt")
+        # Trusted verifier checks same-run/dataset full checkpoint, status and cursor.
+        verify_receipt(result,request)
+        return result
+    finally:
+        selector.close()
+        if proc.poll() is None:
+            try: os.killpg(proc.pid,signal.SIGKILL)
+            except ProcessLookupError: pass
+            try: proc.wait(timeout=5)
+            except subprocess.TimeoutExpired as exc: raise RuntimeError("termination uncertain") from exc
+        if proc.stdout: proc.stdout.close()
