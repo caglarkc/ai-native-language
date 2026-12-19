@@ -290,6 +290,103 @@ fn main() {
     assert_eq!(decoded.files[0].path, b"a.rs");
     assert_eq!(decoded.contents[0].1, b"a");
     assert_eq!(package::encode(&decoded.container, lim()).unwrap(), linked);
+
+    let strings = vec!["a"];
+    let entries = vec![files::Entry {
+        path: b"a.rs".to_vec(),
+        mode: 0,
+        payload: files::Payload::File {
+            level: 2,
+            edition: 0,
+            content_ref: 0,
+            content_hash: Sha256::digest(b"a").into(),
+        },
+    }];
+    let pool = prust_format::write_string_pool(&strings).unwrap();
+    let blob = blob::write(&[], lim().blobs).unwrap();
+    let table = files::write(&entries, &[], lim().files).unwrap();
+    let nodes = vec![syntax::Chunk {
+        file: 0,
+        records: vec![
+            syntax::Record::Node {
+                kind: 269,
+                children: 1,
+            },
+            syntax::Record::Node {
+                kind: 102,
+                children: 1,
+            },
+            syntax::Record::Token {
+                kind: 118,
+                string: 0,
+            },
+        ],
+    }];
+    let cst = syntax::write(&nodes, &entries, &strings, 2, lim().syntax).unwrap();
+    fn rec(fields: &[u64]) -> Vec<u8> {
+        let mut b = Vec::new();
+        for &f in fields {
+            prust_format::write_u64(f, &mut b);
+        }
+        let mut out = vec![1];
+        prust_format::write_u64(b.len() as u64, &mut out);
+        out.extend(b);
+        out
+    }
+    let z = [0u8];
+    let s7 = rec(&[0, 1, 0, 1, 0, 0]);
+    let s10 = rec(&[0, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0]);
+    let s11 = rec(&[0, 0, 0, 0, 1, 0, 0, 1, 0]);
+    let s12 = rec(&[0, 0, 0, 0, 0, 1, 0, 1, 0, 0]);
+    let mut s13 = vec![1];
+    s13.extend(rec(&[0, 0, 0, 0, 1, 0]));
+    let s14 = rec(&[3, 0, 0]);
+    let sections: Vec<(u64, &[u8])> = vec![
+        (2, &pool),
+        (3, &blob),
+        (4, &table),
+        (5, &cst),
+        (6, &z),
+        (7, &s7),
+        (8, &z),
+        (9, &z),
+        (10, &s10),
+        (11, &s11),
+        (12, &s12),
+        (13, &s13),
+        (14, &s14),
+    ];
+    let header = container::Header {
+        minor: 2,
+        rustc: "1".into(),
+        ra: "1".into(),
+        kind_version: 1,
+        tree_digest: files::tree_digest(&entries),
+        exclusions: vec![],
+        contexts: vec![container::Context {
+            target: "x86_64-unknown-linux-gnu".into(),
+            flags: 2,
+            features: vec![],
+            cfg: vec![],
+        }],
+    };
+    let typed = container::Container {
+        header,
+        sections: sections
+            .into_iter()
+            .map(|(kind, data)| container::Section {
+                kind,
+                critical: kind != 13,
+                data,
+            })
+            .collect(),
+    };
+    assert_eq!(
+        package::encode(&typed, lim()).unwrap(),
+        linked,
+        "independent linked wire fields"
+    );
+
     // Frozen single-byte corruption recipes, with the section digest repaired where specified.
     let original = unhex(&std::fs::read_to_string(format!("{vectors}/empty-rs-l2.hex")).unwrap());
     for (name, expected) in [
