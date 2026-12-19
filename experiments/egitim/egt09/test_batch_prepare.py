@@ -33,6 +33,10 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             c=self.context(root);c[4].verify.return_value=False
             with self.assertRaises(ValueError): self.call(c)
+            c=self.context(root);c[4].verify.side_effect=RuntimeError("private sentinel")
+            with self.assertRaises(ValueError) as caught: self.call(c)
+            self.assertEqual(str(caught.exception), "readiness rejected")
+            self.assertTrue(caught.exception.__suppress_context__)
             c=self.context(root);c[5].count_user_prompt.return_value=1665
             out=self.call(c);self.assertEqual(len(out),80)
             self.assertTrue(all(x["status"]=="context_overflow" and "prompt" not in x for x in out))

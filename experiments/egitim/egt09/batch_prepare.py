@@ -18,7 +18,11 @@ def prepare(release, release_sha, summary, summary_sha, shot_rows, shot_ids, sho
     """
     if not isinstance(evidence, dict) or set(evidence) != GATES:
         raise ValueError("readiness evidence")
-    if readiness_guard.verify(evidence, release_sha, summary_sha, shot_sha) is not True:
+    try:
+        approved = readiness_guard.verify(evidence, release_sha, summary_sha, shot_sha)
+    except Exception:
+        raise ValueError("readiness rejected") from None
+    if approved is not True:
         raise ValueError("readiness rejected")
     if (not isinstance(release, dict) or set(release) != {"schema", "panel_commitment", "tasks"} or
         type(release["schema"]) is not int or release["schema"] != 1 or digest(release) != release_sha):
