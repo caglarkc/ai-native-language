@@ -26,6 +26,7 @@ pub enum Error {
     ContentReference,
     ExcludedPath,
     StructIndex(crate::struct_index::Error),
+    ProjectModel(crate::project_model::Error),
     UnsupportedNonCoreRecord,
 }
 impl From<container::Error> for Error {
@@ -267,7 +268,17 @@ pub fn decode(input: &[u8], limits: Limits) -> Result<Decoded<'_>, Error> {
                 limits.noncore_record_bytes,
             )
             .map_err(Error::StructIndex)?;
-        } else if (8..=12).contains(&s.kind) || s.kind == 14 {
+        } else if s.kind == 8 {
+            crate::project_model::validate(
+                s.data,
+                &files,
+                &strings,
+                &contents,
+                limits.noncore_records,
+                limits.noncore_record_bytes,
+            )
+            .map_err(Error::ProjectModel)?;
+        } else if (9..=12).contains(&s.kind) || s.kind == 14 {
             let count = noncore(s.data, s.kind, limits, &files, &contents, &strings)?;
             if !sema && (10..=12).contains(&s.kind) && count != 0 {
                 return Err(Error::NoSema);
