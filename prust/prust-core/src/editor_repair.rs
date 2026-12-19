@@ -199,3 +199,252 @@ pub fn run<M, E: ConstraintEngine<Mask = M>, T: Tokenizer, G: Generator<M>, C: L
         .apply(&repaired, edition, formatter, &attempt)
         .map_err(Error::Transaction)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor_transaction::Formatter;
+    use crate::{Binding, Op, TargetKind, bind};
+    struct Scope(Cell<usize>);
+    impl ScopeProvider for Scope {
+        fn query(&mut self, _: &Bound<'_>) -> String {
+            self.0.set(self.0.get() + 1);
+            "scope".into()
+        }
+    }
+    struct Tok;
+    impl Tokenizer for Tok {
+        fn count(&self, _: &str) -> usize {
+            1
+        }
+        fn revision(&self) -> &str {
+            "tok1"
+        }
+    }
+    struct Engine;
+    impl ConstraintEngine for Engine {
+        type Mask = (String, Op);
+        fn revision(&self) -> &str {
+            "mask1"
+        }
+        fn mask(&self, target: &str, op: Op) -> Self::Mask {
+            (target.into(), op)
+        }
+    }
+    struct Model {
+        calls: usize,
+        leak: bool,
+    }
+    impl Generator<(String, Op)> for Model {
+        fn generate(&mut self, context: &str, mask: &(String, Op)) -> Vec<u8> {
+            self.calls += 1;
+            assert_eq!(mask, &("T".into(), Op::ReplaceExpr));
+            if context.contains("SECRET-CANARY") {
+                self.leak = true;
+            }
+            if self.calls == 2 {
+                assert!(context.contains("E0308"));
+                assert!(context.contains("previous_replacement"));
+            }
+            let value = if self.calls == 1 { "2" } else { "3" };
+            format!(r#"{{"schema_version":1,"op":"replace_expr","target_id":"T","replacement":"{value}"}}"#).into_bytes()
+        }
+    }
+    struct Fmt;
+    impl Formatter for Fmt {
+        fn format(&self, source: &str, _: RustEdition) -> Result<String, Reject> {
+            Ok(source.into())
+        }
+    }
+    #[derive(Clone, Copy)]
+    enum Mode {
+        Recover,
+        Twice,
+        Status,
+        WrongFile,
+        BadSpan,
+        Baseline,
+        Test,
+    }
+    struct Checks {
+        mode: Mode,
+        baseline: Cell<usize>,
+        check: Cell<usize>,
+        test: Cell<usize>,
+    }
+    impl LocalChecks for Checks {
+        fn baseline(&self, _: &str) -> Result<(), Reject> {
+            self.baseline.set(self.baseline.get() + 1);
+            if matches!(self.mode, Mode::Baseline) {
+                Err(Reject::BaselineFailed)
+            } else {
+                Ok(())
+            }
+        }
+        fn check(&self, candidate: &str) -> Result<(), CheckFailure> {
+            self.check.set(self.check.get() + 1);
+            if self.check.get() == 1 || matches!(self.mode, Mode::Twice) {
+                if matches!(self.mode, Mode::Status) {
+                    return Err(CheckFailure::StatusOnly);
+                }
+                let rep = if self.check.get() == 1 { "2" } else { "3" };
+                return Err(CheckFailure::Local(Diagnostic {
+                    code: Code::TypeMismatch,
+                    run: "r".into(),
+                    file: if matches!(self.mode, Mode::WrongFile) {
+                        "bad"
+                    } else {
+                        "file"
+                    }
+                    .into(),
+                    item: "item".into(),
+                    node: "node".into(),
+                    candidate_digest: hash(candidate),
+                    replacement_digest: hash(rep),
+                    start: 0,
+                    end: if matches!(self.mode, Mode::BadSpan) {
+                        99
+                    } else {
+                        1
+                    },
+                }));
+            }
+            Ok(())
+        }
+        fn test(&self, _: &str) -> Result<(), Reject> {
+            self.test.set(self.test.get() + 1);
+            if matches!(self.mode, Mode::Test) {
+                Err(Reject::TestFailed)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    #[test]
+    fn one_repair_is_bound_and_terminal_paths_publish_nothing() {
+        for mode in [
+            Mode::Recover,
+            Mode::Twice,
+            Mode::Status,
+            Mode::WrongFile,
+            Mode::BadSpan,
+            Mode::Baseline,
+            Mode::Test,
+        ] {
+            let source = "// ü\r\nfn f() -> i32 { 1 }\r\n";
+            let Some(start) = source.find('1') else {
+                panic!("fixture")
+            };
+            let target_hash = hash("1");
+            let b = Binding {
+                authorized: true,
+                run_id: "r",
+                file_id: "file",
+                item_path: "item",
+                node_path: "node",
+                revision: "r1",
+                expected_hash: &target_hash,
+                target_id: "T",
+                op: Op::ReplaceExpr,
+                kind: TargetKind::Expression,
+            };
+            let Ok(bound) = bind(&b, "r1", &target_hash) else {
+                panic!("bind")
+            };
+            let Ok(store) = MemoryStore::new(&b, source, start, start + 1) else {
+                panic!("store")
+            };
+            let req = Request {
+                task: "change",
+                source,
+                signature: "fn f",
+                examples: vec![],
+                neighbors: vec![],
+                runtime_revision: "run1",
+                repair: None,
+            };
+            let mut scope = Scope(Cell::new(0));
+            let mut model = Model {
+                calls: 0,
+                leak: false,
+            };
+            let checks = Checks {
+                mode,
+                baseline: Cell::new(0),
+                check: Cell::new(0),
+                test: Cell::new(0),
+            };
+            let result = run(
+                &bound,
+                &store,
+                &req,
+                &mut scope,
+                &Tok,
+                &Engine,
+                &mut model,
+                &Fmt,
+                &checks,
+                RustEdition::E2024,
+            );
+            let Ok((revision, output)) = store.snapshot() else {
+                panic!("snapshot")
+            };
+            assert_eq!(scope.0.get(), 1);
+            assert!(!model.leak);
+            assert_eq!(checks.baseline.get(), 1);
+            if matches!(mode, Mode::Recover) {
+                assert!(result.is_ok());
+                assert_ne!(revision, "r1");
+                assert_eq!(output, source.replacen('1', "3", 1));
+                assert_eq!(
+                    (model.calls, checks.check.get(), checks.test.get()),
+                    (2, 2, 1)
+                );
+            } else {
+                assert!(result.is_err());
+                assert_eq!((revision.as_str(), output.as_str()), ("r1", source));
+                let expected = if matches!(mode, Mode::Twice | Mode::Test) {
+                    2
+                } else {
+                    1
+                };
+                assert_eq!(model.calls, expected);
+                assert_eq!(checks.test.get(), usize::from(matches!(mode, Mode::Test)));
+            }
+        }
+    }
+    #[test]
+    fn sanitizer_rejects_non_utf8_boundaries_and_wrong_digest() {
+        let h = hash("ü");
+        let b = Binding {
+            authorized: true,
+            run_id: "r",
+            file_id: "f",
+            item_path: "i",
+            node_path: "n",
+            revision: "v",
+            expected_hash: &h,
+            target_id: "T",
+            op: Op::ReplaceExpr,
+            kind: TargetKind::Expression,
+        };
+        let Ok(bound) = bind(&b, "v", &h) else {
+            panic!("bind")
+        };
+        let mut d = Diagnostic {
+            code: Code::LocalSyntax,
+            run: "r".into(),
+            file: "f".into(),
+            item: "i".into(),
+            node: "n".into(),
+            candidate_digest: hash("ü"),
+            replacement_digest: hash("ü"),
+            start: 1,
+            end: 2,
+        };
+        assert!(sanitized(&bound, "ü", "ü", "x", 0, 1, &d).is_none());
+        d.start = 0;
+        d.candidate_digest = "SECRET-CANARY".into();
+        assert!(sanitized(&bound, "ü", "ü", "x", 0, 1, &d).is_none());
+    }
+}
