@@ -696,6 +696,262 @@ fn main() {
         ));
     }
 
+    // SECTION-only synthetic structural profiles; not real Rust parse semantics.
+    let mut records = vec![syntax::Record::Node {
+        kind: 269,
+        children: 13,
+    }];
+    for i in 0..13 {
+        records.push(syntax::Record::Node {
+            kind: 102,
+            children: 1,
+        });
+        if i == 2 {
+            records.push(syntax::Record::Node {
+                kind: 102,
+                children: 1,
+            });
+        }
+        records.push(syntax::Record::Token {
+            kind: 118,
+            string: 0,
+        });
+    }
+    let chunks = vec![syntax::Chunk { file: 0, records }];
+    let profile = rows(&[
+        &[0, 1, 0, 1, 0, 0],
+        &[0, 3, 1, 2, 1, 3],
+        &[0, 5, 2, 3, 2, 0],
+        &[0, 6, 2, 3, 13, 0],
+        &[0, 8, 3, 4, 3, 3],
+        &[0, 10, 4, 5, 4, 3],
+        &[0, 12, 5, 6, 5, 3],
+        &[0, 14, 6, 7, 6, 3],
+        &[0, 16, 7, 8, 7, 3],
+        &[0, 18, 8, 9, 8, 3],
+        &[0, 20, 9, 10, 9, 3],
+        &[0, 22, 10, 11, 10, 3],
+        &[0, 24, 11, 12, 11, 3],
+        &[0, 26, 12, 13, 12, 3],
+    ]);
+    assert_eq!(
+        profile,
+        unhex(
+            "0e 06 00 01 00 01 00 00 06 00 03 01 02 01 03 06 00 05 02 03 02 00 06 00 06 02 03 0d 00 06 00 08 03 04 03 03 06 00 0a 04 05 04 03 06 00 0c 05 06 05 03 06 00 0e 06 07 06 03 06 00 10 07 08 07 03 06 00 12 08 09 08 03 06 00 14 09 0a 09 03 06 00 16 0a 0b 0a 03 06 00 18 0b 0c 0b 03 06 00 1a 0c 0d 0c 03"
+        )
+    );
+    assert_eq!(
+        prust_format::struct_index::validate(&profile, &chunks, &["a"], 100, 100),
+        Ok(())
+    );
+    assert_eq!(
+        prust_format::struct_index::validate(
+            &unhex(
+                "0e 06 00 01 00 01 00 00 06 00 03 01 02 01 03 06 00 05 02 03 02 01 06 00 06 02 03 0d 00 06 00 08 03 04 03 03 06 00 0a 04 05 04 03 06 00 0c 05 06 05 03 06 00 0e 06 07 06 03 06 00 10 07 08 07 03 06 00 12 08 09 08 03 06 00 14 09 0a 09 03 06 00 16 0a 0b 0a 03 06 00 18 0b 0c 0b 03 06 00 1a 0c 0d 0c 03"
+            ),
+            &chunks,
+            &["a"],
+            100,
+            100
+        ),
+        Err(prust_format::struct_index::Error::Flags)
+    );
+    assert_eq!(
+        prust_format::struct_index::validate(
+            &unhex(
+                "0e 06 00 01 00 01 00 00 06 00 03 01 02 01 03 06 00 05 02 03 00 00 06 00 06 02 03 0d 00 06 00 08 03 04 03 03 06 00 0a 04 05 04 03 06 00 0c 05 06 05 03 06 00 0e 06 07 06 03 06 00 10 07 08 07 03 06 00 12 08 09 08 03 06 00 14 09 0a 09 03 06 00 16 0a 0b 0a 03 06 00 18 0b 0c 0b 03 06 00 1a 0c 0d 0c 03"
+            ),
+            &chunks,
+            &["a"],
+            100,
+            100
+        ),
+        Err(prust_format::struct_index::Error::Owner)
+    );
+    let sample_files: Vec<_> = [
+        (b"A".as_slice(), 2u64),
+        (b"a".as_slice(), 2),
+        (b"x.rs".as_slice(), 0),
+    ]
+    .into_iter()
+    .map(|(p, level)| files::Entry {
+        path: p.to_vec(),
+        mode: 0,
+        payload: files::Payload::File {
+            level,
+            edition: 0,
+            content_ref: 0,
+            content_hash: [0; 32],
+        },
+    })
+    .collect();
+    let sample_content = vec![(0, b"a".to_vec()), (1, b"a".to_vec()), (2, vec![])];
+    let unknown = vec![syntax::Chunk {
+        file: 0,
+        records: vec![syntax::Record::Node {
+            kind: 334,
+            children: 0,
+        }],
+    }];
+    let empty_chunks: Vec<syntax::Chunk> = vec![];
+    for (tag, (fields, positive, negative, expected_error)) in [
+        (
+            &[0, 0, 2, 1, 1, 0][..],
+            "01 06 00 00 02 01 01 00",
+            "01 06 00 00 01 02 01 00",
+            prust_format::import_report::Error::Field,
+        ),
+        (
+            &[1, 1, 120, 0][..],
+            "01 04 01 01 78 00",
+            "01 04 01 01 78 03",
+            prust_format::import_report::Error::Field,
+        ),
+        (
+            &[2, 0, 1][..],
+            "01 03 02 00 01",
+            "01 03 02 0a 01",
+            prust_format::import_report::Error::Field,
+        ),
+        (
+            &[3, 0, 0][..],
+            "01 03 03 00 00",
+            "01 03 03 01 00",
+            prust_format::import_report::Error::Reference,
+        ),
+        (
+            &[4, 0, 1][..],
+            "01 03 04 00 01",
+            "01 03 04 01 00",
+            prust_format::import_report::Error::Field,
+        ),
+        (
+            &[5, 2, 7][..],
+            "01 03 05 02 07",
+            "01 03 05 02 08",
+            prust_format::import_report::Error::Field,
+        ),
+        (
+            &[6, 0, 2, 0, 0][..],
+            "01 05 06 00 02 00 00",
+            "01 05 06 00 02 00 01",
+            prust_format::import_report::Error::Reference,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let encoded = rows(&[fields]);
+        assert_eq!(encoded, unhex(positive), "report tag {tag}");
+        let cst = if tag == 6 { &unknown } else { &empty_chunks };
+        let ctx = || prust_format::import_report::Context {
+            files: &sample_files,
+            contents: &sample_content,
+            strings: &["tool"],
+            cst,
+            tokens: &empty_chunks,
+            sema: tag == 5,
+            max_records: 100,
+            max_bytes: 100,
+        };
+        assert_eq!(
+            prust_format::import_report::validate(&encoded, ctx()),
+            Ok(()),
+            "report tag {tag}"
+        );
+        assert_eq!(
+            prust_format::import_report::validate(&unhex(negative), ctx()),
+            Err(expected_error),
+            "report negative tag {tag}"
+        );
+    }
+
+    // Two contexts: symbol ID zero is a framing placeholder, not a semantic identity.
+    let ctx_files = vec![files::Entry {
+        path: b"a.rs".to_vec(),
+        mode: 0,
+        payload: files::Payload::File {
+            level: 2,
+            edition: 0,
+            content_ref: 0,
+            content_hash: Sha256::digest(b"a").into(),
+        },
+    }];
+    let ctx_chunks = vec![syntax::Chunk {
+        file: 0,
+        records: vec![
+            syntax::Record::Node {
+                kind: 269,
+                children: 1,
+            },
+            syntax::Record::Node {
+                kind: 102,
+                children: 1,
+            },
+            syntax::Record::Token {
+                kind: 118,
+                string: 0,
+            },
+        ],
+    }];
+    let no_chunks: Vec<syntax::Chunk> = vec![];
+    let ctx_strings = ["a"];
+    let ctx_contents = vec![(0, b"a".to_vec())];
+    let ctx = prust_format::semantic_wire::Context {
+        files: &ctx_files,
+        strings: &ctx_strings,
+        cst: &ctx_chunks,
+        tokens: &no_chunks,
+        contexts: 2,
+        max_records: 10,
+        max_bytes: 100,
+    };
+    let sym = rows(&[
+        &[0, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0],
+        &[1, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0],
+    ]);
+    let occ = rows(&[&[0, 0, 0, 0, 1, 0, 0, 1, 0], &[1, 0, 0, 0, 1, 0, 0, 1, 0]]);
+    let scp = rows(&[
+        &[0, 0, 0, 0, 0, 1, 0, 1, 0, 0],
+        &[1, 0, 0, 0, 0, 1, 0, 1, 0, 0],
+    ]);
+    assert_eq!(
+        sym,
+        unhex("02 0c 00 00 00 00 00 01 02 01 00 00 00 00 0c 01 00 00 00 00 01 02 01 00 00 00 00")
+    );
+    assert_eq!(
+        occ,
+        unhex("02 09 00 00 00 00 01 00 00 01 00 09 01 00 00 00 01 00 00 01 00")
+    );
+    assert_eq!(
+        scp,
+        unhex("02 0a 00 00 00 00 00 01 00 01 00 00 0a 01 00 00 00 00 01 00 01 00 00")
+    );
+    let ids = prust_format::semantic_wire::symbols(&sym, &ctx).unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(
+        prust_format::semantic_wire::occurrences(&occ, &ctx, &ids),
+        Ok(())
+    );
+    assert_eq!(
+        prust_format::scopes::validate(&scp, &sym, &ctx, &ctx_contents),
+        Ok(())
+    );
+    let mut missing = ids.clone();
+    missing.remove(&(1, 0));
+    assert_eq!(
+        prust_format::semantic_wire::occurrences(&occ, &ctx, &missing),
+        Err(prust_format::semantic_wire::Error::Reference)
+    );
+    let partial = rows(&[
+        &[0, 0, 0, 0, 0, 1, 0, 1, 0, 0],
+        &[1, 0, 0, 0, 0, 1, 0, 0, 0],
+    ]);
+    assert_eq!(
+        prust_format::scopes::validate(&partial, &sym, &ctx, &ctx_contents),
+        Err(prust_format::scopes::Error::Reference)
+    );
+
     // Frozen single-byte corruption recipes, with the section digest repaired where specified.
     let original = unhex(&std::fs::read_to_string(format!("{vectors}/empty-rs-l2.hex")).unwrap());
     for (name, expected) in [
