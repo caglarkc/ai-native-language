@@ -7,7 +7,8 @@ FILES = frozenset(("experiments/egitim/egt08_runtime/single_run.py",
                    "experiments/egitim/egt08_runtime/checkpoint_gate.py",
                    "experiments/egitim/egt08_runtime/integration.py",
                    "experiments/egitim/egt08_runtime/production_bundle.py",
-                   "experiments/egitim/egt08_runtime/production_worker.py"))
+                   "experiments/egitim/egt08_runtime/production_worker.py",
+                   "experiments/egitim/egt08_runtime/supervisor.py"))
 
 def verify(repo_root, manifest_path, approved_sha, shared_safety, shared_manifest, shared_sha):
     root = Path(repo_root)
