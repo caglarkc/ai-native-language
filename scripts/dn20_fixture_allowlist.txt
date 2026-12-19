@@ -4,7 +4,9 @@ bytes/bom-only
 bytes/crlf
 bytes/crlf-no-final
 bytes/empty-rs
+bytes/inner-attribute
 bytes/lf
+bytes/mixed-bom-inner
 bytes/mixed-whitespace
 bytes/no-final-newline
 bytes/only-spaces
@@ -19,6 +21,7 @@ comments/block-double-nested
 comments/block-marker-text
 comments/block-multiline
 comments/block-nested
+comments/doc-attribute
 comments/doc-code-fence
 comments/doc-comment-unicode
 comments/doc-link-self
@@ -39,10 +42,12 @@ editions/2015-async-name
 editions/2015-await-field
 editions/2015-bare-trait
 editions/2015-dyn-name
+editions/2015-try-macro
 editions/2015-try-name
 editions/2018-async-function
 editions/2018-await-field
 editions/2018-dyn-trait
+editions/2018-raw-try-macro
 editions/2021-gen-identifier
 editions/2021-raw-gen
 editions/2021-raw-lifetime
