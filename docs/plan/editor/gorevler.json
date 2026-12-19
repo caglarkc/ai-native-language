@@ -102,14 +102,19 @@
         "EDT-00",
         "EDT-01"
       ],
-      "status": "planned",
+      "status": "in_review",
       "outputs": [
         "Parser slot ve dış rol, rustfmt sınır, prefix/suffix, CAS ve idempotence fixture kanıtlandı"
       ],
       "acceptance": [
         "Parser slot ve dış rol, rustfmt sınır, prefix/suffix, CAS ve idempotence fixture kanıtlandı"
       ],
-      "evidence": []
+      "evidence": [
+        "https://github.com/caglarkc/ai-native-language/issues/90",
+        "https://github.com/caglarkc/ai-native-language/pull/91",
+        "https://github.com/caglarkc/ai-native-language/actions/runs/50416926856",
+        "https://github.com/caglarkc/ai-native-language/commit/6ae45fdf639e65406e7cb0cd8598720e90f32728"
+      ]
     },
     {
       "id": "EDT-05",

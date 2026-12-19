@@ -1,6 +1,6 @@
 # EDT-04 işlem sınırı: yürütülmemiş test taslağı
 
-Bu dosya test sonucu değildir. `editor_transaction.rs` henüz modüle bağlanmamıştır; içindeki iki mock test CI tarafından derlenmez veya çalıştırılmaz. `SlotGate`, `CandidateChecks` ve `AtomicStore` güvenilir arayüzlerdir; basit mock implementasyonlar parser, verifier, izolasyon veya atomik yayın kanıtı değildir. Test sürücüsü bağımsız EDT-01 manifestinden uygun vakaları seçip beklentilerle karşılaştırmalıdır.
+Bu matris test beklentisidir. Modül normal girişe bağlandı; kısmi sentetik test kanıtı ve sınırlar [durum kaydında](../../operations/EDITOR-STATUS.md) belirtilir. EDT-01 manifest sürücüsü henüz çalıştırılmadı. `SlotGate`, `CandidateChecks` ve `AtomicStore` güvenilir arayüzlerdir; basit mock implementasyonlar parser, verifier, izolasyon veya atomik yayın kanıtı değildir. Test sürücüsü bağımsız EDT-01 manifestinden uygun vakaları seçip beklentilerle karşılaştırmalıdır.
 
 | Durum | Girdi/önkoşul | Beklenen sonuç | Yayın |
 | --- | --- | --- | --- |
@@ -19,4 +19,4 @@ Bu dosya test sonucu değildir. `editor_transaction.rs` henüz modüle bağlanma
 | Yarış | aynı revision/hash ile iki farklı run eşzamanlı yayın | tam bir başarı; diğeri CAS reddi | toplam 1 |
 | Tek onarım | ilk aday kontrol hatası, ikinci aday | ikinci aday ilk adaydan değil aynı immutable orijinalden yapılır | en çok 1 |
 
-Entegrasyonda pinli `ra_ap_syntax` yalnız `prust-ra-adapter` içinde kalır; core dar typed-slot/rol kanıtı tüketir. Formatter gerçek pinli binary ve edition/stil ile çalıştırılır; mock formatter veya token sayacı bu kanıt değildir. Aday üretimi ardından baseline/check/test ve son revision+target hash kontrolü yayınla atomik olmalıdır. D14 import/export/digest ve gerçek verifier ancak EDT-07 koşulları sağlandığında kanıtlanır. Yeni dosyayı normal Rust girişine bağlama ve locked fmt/clippy/nextest çalıştırma, ortak dosya yazıcı devrini bekler.
+Entegrasyonda pinli `ra_ap_syntax` yalnız `prust-ra-adapter` içinde kalır; core dar typed-slot/rol kanıtı tüketir. Formatter gerçek pinli binary ve edition/stil ile çalıştırılır; mock formatter veya token sayacı bu kanıt değildir. Aday üretimi ardından baseline/check/test ve son revision+target hash kontrolü yayınla atomik olmalıdır. D14 import/export/digest ve gerçek verifier ancak EDT-07 koşulları sağlandığında kanıtlanır. Gerçek D14 ve verifier bağlantıları ile manifest kapsamının tamamı ayrı kanıt bekler.
