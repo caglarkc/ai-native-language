@@ -3,15 +3,84 @@
   "expected_content_hex": "7374727563742053207b20783a20693332207d20666e206628733a205329207b206c65742053207b2078207d203d20733b207d0a",
   "edition": 2024,
   "known_construct": "struct destructuring",
-  "declaration_names": [
-    "S",
-    "x",
-    "f",
-    "s"
-  ],
-  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "parse errors opaque if present; no macro expansion",
   "error_class": null,
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "S",
+      "byte_span": [
+        7,
+        8
+      ],
+      "role": "struct-definition",
+      "binding_or_reason": "S"
+    },
+    {
+      "spelling": "S",
+      "byte_span": [
+        28,
+        29
+      ],
+      "role": "type-use",
+      "binding_or_reason": "S"
+    },
+    {
+      "spelling": "S",
+      "byte_span": [
+        37,
+        38
+      ],
+      "role": "pattern-type-use",
+      "binding_or_reason": "S"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        11,
+        12
+      ],
+      "role": "field-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        41,
+        42
+      ],
+      "role": "pattern-binding",
+      "binding_or_reason": "local x"
+    },
+    {
+      "spelling": "f",
+      "byte_span": [
+        23,
+        24
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "s",
+      "byte_span": [
+        25,
+        26
+      ],
+      "role": "parameter-definition",
+      "binding_or_reason": "s"
+    },
+    {
+      "spelling": "s",
+      "byte_span": [
+        47,
+        48
+      ],
+      "role": "read",
+      "binding_or_reason": "s"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
 }

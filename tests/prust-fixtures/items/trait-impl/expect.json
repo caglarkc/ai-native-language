@@ -3,13 +3,48 @@
   "expected_content_hex": "74726169742054207b7d2073747275637420533b20696d706c205420666f722053207b7d0a",
   "edition": 2024,
   "known_construct": "trait implementation",
-  "declaration_names": [
-    "T",
-    "S"
-  ],
-  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "parse errors opaque if present; no macro expansion",
   "error_class": null,
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "T",
+      "byte_span": [
+        6,
+        7
+      ],
+      "role": "trait-definition",
+      "binding_or_reason": "T"
+    },
+    {
+      "spelling": "T",
+      "byte_span": [
+        26,
+        27
+      ],
+      "role": "trait-use",
+      "binding_or_reason": "T"
+    },
+    {
+      "spelling": "S",
+      "byte_span": [
+        18,
+        19
+      ],
+      "role": "struct-definition",
+      "binding_or_reason": "S"
+    },
+    {
+      "spelling": "S",
+      "byte_span": [
+        32,
+        33
+      ],
+      "role": "type-use",
+      "binding_or_reason": "S"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
 }

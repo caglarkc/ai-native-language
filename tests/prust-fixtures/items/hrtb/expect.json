@@ -3,13 +3,57 @@
   "expected_content_hex": "666e20663c463a20666f723c27613e20466e2826276120737472293e285f3a204629207b7d0a",
   "edition": 2024,
   "known_construct": "higher ranked trait bound",
-  "declaration_names": [
-    "f",
-    "F"
-  ],
-  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "parse errors opaque if present; no macro expansion",
   "error_class": null,
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "F",
+      "byte_span": [
+        5,
+        6
+      ],
+      "role": "type-parameter",
+      "binding_or_reason": "F"
+    },
+    {
+      "spelling": "F",
+      "byte_span": [
+        32,
+        33
+      ],
+      "role": "type-use",
+      "binding_or_reason": "F"
+    },
+    {
+      "spelling": "'a",
+      "byte_span": [
+        12,
+        14
+      ],
+      "role": "lifetime-definition",
+      "binding_or_reason": "'a"
+    },
+    {
+      "spelling": "'a",
+      "byte_span": [
+        20,
+        22
+      ],
+      "role": "lifetime-use",
+      "binding_or_reason": "'a"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
 }

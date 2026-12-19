@@ -3,12 +3,21 @@
   "expected_content_hex": "7374617469632056414c55453a207538203d20313b0a",
   "edition": 2024,
   "known_construct": "static item",
-  "declaration_names": [
-    "VALUE"
-  ],
-  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "parse errors opaque if present; no macro expansion",
   "error_class": null,
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "VALUE",
+      "byte_span": [
+        7,
+        12
+      ],
+      "role": "static-definition",
+      "binding_or_reason": "VALUE"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
 }

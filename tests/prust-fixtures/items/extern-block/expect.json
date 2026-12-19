@@ -3,12 +3,21 @@
   "expected_content_hex": "756e736166652065787465726e20224322207b20666e20666f726569676e28293b207d0a",
   "edition": 2024,
   "known_construct": "unsafe extern block",
-  "declaration_names": [
-    "foreign"
-  ],
-  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "D14 opaque construct; preserve bytes",
   "error_class": null,
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "foreign",
+      "byte_span": [
+        23,
+        30
+      ],
+      "role": "foreign-function-definition",
+      "binding_or_reason": "foreign"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "D14 opaque region: unsafe extern block",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
 }

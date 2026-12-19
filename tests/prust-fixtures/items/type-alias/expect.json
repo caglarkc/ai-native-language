@@ -3,12 +3,21 @@
   "expected_content_hex": "7479706520436f756e74203d207536343b0a",
   "edition": 2024,
   "known_construct": "type alias",
-  "declaration_names": [
-    "Count"
-  ],
-  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "parse errors opaque if present; no macro expansion",
   "error_class": null,
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "Count",
+      "byte_span": [
+        5,
+        10
+      ],
+      "role": "type-alias-definition",
+      "binding_or_reason": "Count"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
 }

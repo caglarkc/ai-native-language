@@ -3,8 +3,6 @@
   "edition": 2021,
   "expected_content_hex": "666e20662829207b206c6574205f203d205b3075383b20345d3b207d0a",
   "known_construct": "array repeat expression",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported reason",
-  "opacity": "none unless parse error is reported",
   "identifiers": [
     {
       "spelling": "f",
@@ -15,7 +13,21 @@
       ]
     }
   ],
-  "semantic_occurrences": [],
   "error_class": null,
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
 }

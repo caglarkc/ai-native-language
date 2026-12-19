@@ -3,13 +3,30 @@
   "expected_content_hex": "656e756d2045207b20412869333229207d0a",
   "edition": 2024,
   "known_construct": "tuple enum variant",
-  "declaration_names": [
-    "E",
-    "A"
-  ],
-  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "parse errors opaque if present; no macro expansion",
   "error_class": null,
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "E",
+      "byte_span": [
+        5,
+        6
+      ],
+      "role": "enum-definition",
+      "binding_or_reason": "E"
+    },
+    {
+      "spelling": "A",
+      "byte_span": [
+        9,
+        10
+      ],
+      "role": "variant-definition",
+      "binding_or_reason": "A"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
 }

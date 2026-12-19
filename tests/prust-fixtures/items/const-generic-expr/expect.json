@@ -3,13 +3,40 @@
   "expected_content_hex": "666e20663c636f6e7374204e3a207573697a653e2829207b206c6574205f3a205b75383b207b204e202b2031207d5d3b207d0a",
   "edition": 2024,
   "known_construct": "const generic expression",
-  "declaration_names": [
-    "f",
-    "N"
-  ],
-  "identifiers_note": "names are lexical declarations; exact semantic links require analysis context, unresolved uses require reason",
-  "level": "deepest byte-verified L2, else L1, else L0 with reported fallback",
-  "opacity": "parse errors opaque if present; no macro expansion",
   "error_class": null,
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "N",
+      "byte_span": [
+        11,
+        12
+      ],
+      "role": "const-parameter",
+      "binding_or_reason": "N"
+    },
+    {
+      "spelling": "N",
+      "byte_span": [
+        39,
+        40
+      ],
+      "role": "read",
+      "binding_or_reason": "N"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable",
+  "compiler_context": "syntactically valid; compiler acceptance of generic const expression may require unstable support; no build asserted"
 }
