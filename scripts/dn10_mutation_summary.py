@@ -12,7 +12,7 @@ sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 counts = collections.Counter()
 observed = []
 missing = []
-for i in range(1, 9):
+for i in range(0, 8):
     folder = root / f"dn10-mutation-{i}"
     sha_files = list(folder.rglob("mutation-sha.txt")) if folder.exists() else []
     outcomes = list(folder.rglob("outcomes.json")) if folder.exists() else []
