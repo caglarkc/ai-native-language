@@ -77,6 +77,9 @@ def _admit(request_path, request_sha, in_phase=False):
           "model_root","auth_path","auth_sha","phase_seconds","predicted_bytes","profile","lock_path","close_reserve_seconds"}
     if not isinstance(active,dict) or set(active)!=keys or type(active["phase_seconds"]) is not int or active["phase_seconds"]<6 or type(active["close_reserve_seconds"]) is not int or active["close_reserve_seconds"]<1:
         raise ValueError("active scope")
+    runtime=safety._root(active["runtime_root"])
+    if _REPO!=runtime and runtime not in _REPO.parents:
+        raise ValueError("source outside measured runtime")
     _lease(active,1 if in_phase else None)
     lease=safety._read_json(active["lease_path"],active["lease_sha"])
     if lease["historic_ns"]<3058*10**9: raise ValueError("historic reserve")
@@ -129,7 +132,7 @@ def launch(request_path,request_sha):
     env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","PYTHONNOUSERSITE":"1",
                 "HOME":cache,"HF_HOME":cache,"XDG_CACHE_HOME":cache,"TORCH_HOME":cache,
                 "PIP_CACHE_DIR":cache,"TMPDIR":cache})
-    raw=preflight._watch([sys.executable,str(_WORKER),str(request),request_sha],b"",
+    raw=preflight._watch([sys.executable,"-I",str(_WORKER),str(request),request_sha],b"",
                          active["phase_seconds"]-5,env)
     if raw:
         raise ValueError("unexpected worker output")

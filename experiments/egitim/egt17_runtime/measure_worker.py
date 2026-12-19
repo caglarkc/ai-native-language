@@ -26,7 +26,11 @@ def _claim_and_import():
         os.write(fd,b"claimed");os.fsync(fd)
     finally: os.close(fd)
     os.chdir(repo)
-    import launcher
+    import importlib.util
+    path=Path(__file__).with_name("launcher.py")
+    spec=importlib.util.spec_from_file_location("egt17_launcher_verified",path)
+    launcher=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
     return launcher,expected
 
 def main():
@@ -39,7 +43,10 @@ def main():
     import subprocess
     from transformers import AutoModelForCausalLM
     from transformers.utils import logging
-    import measure_kernel
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("egt17_kernel_verified",Path(__file__).with_name("measure_kernel.py"))
+    measure_kernel=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(measure_kernel)
     logging.set_verbosity_error()
     if not torch.cuda.is_available() or torch.cuda.device_count()!=1 or not torch.cuda.is_bf16_supported(including_emulation=False):
         raise ValueError("device")

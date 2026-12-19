@@ -32,7 +32,7 @@ class Tests(unittest.TestCase):
             for stage in ("blocked","done"):
                 status.write_text(json.dumps({"tasks":[{"id":"EGT-07","status":stage}]}))
                 active={k:"x" for k in ("manifest_path","manifest_sha","lease_path","lease_sha","run_id","runtime_root","model_root","auth_path","auth_sha","profile","lock_path")}
-                active.update(phase_seconds=15,predicted_bytes=4*1024**3,close_reserve_seconds=1)
+                active.update(phase_seconds=15,predicted_bytes=4*1024**3,close_reserve_seconds=1,runtime_root=str(root))
                 lease_file=root/"lease.json";lease_file.write_text("{}")
                 active["lease_path"]=str(lease_file);active["lease_sha"]="b"*64
                 cfg={"status_path":str(status),"status_sha256":sha(status),"active":active}
@@ -53,7 +53,7 @@ class Tests(unittest.TestCase):
             proof={"profile_sha256":H,"eg07_parity_sha256":H}
             with (patch.object(launcher,"_admit",return_value=(cfg,proof)),patch.object(launcher,"_lease"),patch.object(launcher,"_WORKER",worker),
                   patch.object(runtime_safety,"check_authorization",return_value={"profile":{}}),
-                  patch.object(runtime_safety,"_read_json",side_effect=lambda p,h: {"roots":{"cache":str(root)}} if p=="lease" else json.loads(Path(p).read_text())):
+                  patch.object(runtime_safety,"_read_json",side_effect=lambda p,h: {"roots":{"cache":str(root)}} if p=="lease" else json.loads(Path(p).read_text()))):
                 result=launcher.launch(str(request),H)
             self.assertEqual(result["generated_tokens"],1)
 
@@ -122,5 +122,71 @@ class Tests(unittest.TestCase):
             p=subprocess.run([sys.executable,str(worker),str(request),sha(request)],timeout=10)
             self.assertNotEqual(p.returncode,0)
             self.assertFalse((root/"egt17-capacity-worker-claim.json").exists())
+
+    def test_real_proof_lease_auth_to_benign_worker(self):
+        import guard, proof_guard, synthetic_snapshot, time
+        from types import SimpleNamespace
+        from test_proof_guard import RealContracts
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);fixture,values,approval=RealContracts().make_fixture(root)
+            repo=Path(fixture["repo_root"])
+            status=repo/"docs/plan/egitim/gorevler.json";status.parent.mkdir(parents=True)
+            status.write_text(json.dumps({"tasks":[{"id":"EGT-07","status":"done"}]}))
+            env=root/"env";env.mkdir();cache=root/"cache";cache.mkdir()
+            lock=env/"requirements.lock";lock.write_text("synthetic-lock")
+            fixture["profile"]["lock_sha256"]=sha(lock)
+            profile_sha=runtime_safety.profile_digest(fixture["profile"])
+            for name,value in values.items():
+                value["profile_sha256"]=profile_sha
+                Path(fixture["phase_paths"][name]).write_text(json.dumps(value,sort_keys=True,separators=(",",":")))
+            hashes={k:sha(v) for k,v in fixture["phase_paths"].items()}
+            approval["profile_sha256"]=profile_sha;approval["phase_sha256"]=hashes
+            Path(fixture["approval_path"]).write_text(json.dumps(approval,sort_keys=True,separators=(",",":")))
+            fixture["approval_sha"]=sha(fixture["approval_path"]);fixture["phase_hashes"]=hashes
+            evidence=root/"evidence";evidence.write_text("fixture")
+            inputs={}
+            for name in ("dataset","tokenizer"):
+                f=root/name;f.write_text(name);inputs[name]={"path":str(f),"sha256":sha(f)}
+            inputs["environment"]={"path":str(lock),"sha256":sha(lock)}
+            inputs["code"]={"path":fixture["bundle_path"],"sha256":fixture["bundle_sha"]}
+            active_manifest={"schema":1,"run_id":"active","mode":"synthetic_preflight",
+                "evidence":{k:{"path":str(evidence),"sha256":sha(evidence)} for k in guard.GATES},
+                "inputs":inputs,"resources":{"elapsed_seconds":3058,"planned_seconds":30,
+                    "project_disk_bytes":0,"free_disk_bytes":56*1024**3,"new_spend":False}}
+            manifest=root/"active-manifest.json";manifest.write_text(json.dumps(active_manifest))
+            now=time.time_ns();boot=time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+            lease={"schema":1,"run_id":"active","manifest_sha256":sha(manifest),
+                   "wall_start_ns":now,"boot_start_ns":boot,"historic_ns":3058*10**9,
+                   "deadline_wall_ns":now+1800*10**9,"boot_id_sha256":runtime_safety.current_boot_digest(),
+                   "roots":{"runtime":str(root),"model":fixture["model_root"],"environment":str(env),"cache":str(cache)}}
+            lease_file=root/"lease.json";lease_file.write_text(json.dumps(lease))
+            auth={"schema":1,"run_id":"active","phase":"egt17_capacity","issued_ns":now,
+                  "expires_ns":now+240*10**9,"profile":fixture["profile"]}
+            auth_file=root/"auth.json";auth_file.write_text(json.dumps(auth))
+            request=root/"request.json";request.write_text("{}")
+            active={"manifest_path":str(manifest),"manifest_sha":sha(manifest),"lease_path":str(lease_file),
+                    "lease_sha":sha(lease_file),"run_id":"active","runtime_root":str(root),
+                    "model_root":fixture["model_root"],"auth_path":str(auth_file),"auth_sha":sha(auth_file),
+                    "phase_seconds":15,"close_reserve_seconds":5,"predicted_bytes":4*1024**3,
+                    "profile":fixture["profile"],"lock_path":str(lock)}
+            keys=("bundle_path","bundle_sha","source_lease_sha","run_id","manifest_sha","source_manifest_path",
+                  "approval_path","approval_sha","phase_paths","phase_hashes","checkpoint","checkpoint_identity")
+            proof={k:fixture[k] for k in keys}
+            cfg={"status_path":str(status),"status_sha256":sha(status),"active":active,"proof":proof}
+            worker=root/"benign.py"
+            worker.write_text("import json,sys; from pathlib import Path; p=Path(sys.argv[1]); (p.parent/'egt17-capacity-result.json').write_text(json.dumps(dict(schema=1,request_sha256=sys.argv[2],profile_sha256=%r,eg07_parity_sha256=%r,load_seconds=1,prompt_tokens=3,generated_tokens=1,generation_seconds=1,peak_cuda_bytes=1,max_new_tokens=384)))" % (profile_sha,fixture["approval_sha"]))
+            original_sha=runtime_safety._sha
+            def fake_sha(p):
+                return proof_guard.MODEL_INDEX if Path(p).name=="model.safetensors.index.json" else original_sha(p)
+            with (patch.object(launcher,"_REPO",repo),patch.object(launcher,"_bootstrap",return_value=cfg),
+                  patch.object(launcher,"guard",guard),patch.object(launcher,"proof_guard",proof_guard),
+                  patch.object(launcher,"synthetic_snapshot",synthetic_snapshot),
+                  patch.object(launcher,"model_files",fixture["model_files"]),patch.object(launcher,"_WORKER",worker),
+                  patch.object(launcher.sys,"prefix",str(env)),
+                  patch.object(guard,"existing_module",return_value=SimpleNamespace(installed=lambda _:None)),
+                  patch.object(runtime_safety,"_sha",side_effect=fake_sha),
+                  patch.object(runtime_safety.os,"statvfs",return_value=SimpleNamespace(f_bavail=100*1024**3//4096,f_frsize=4096))):
+                result=launcher.launch(str(request),sha(request))
+            self.assertEqual(result["generated_tokens"],1)
 
 if __name__=="__main__": unittest.main()
