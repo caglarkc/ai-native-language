@@ -4,11 +4,12 @@
   "known_construct": "lone carriage return",
   "edition": 2024,
   "runtime_evidence": "not run",
-  "level_expected": "L2 if lossless CST reproduction succeeds; otherwise first verified L1/L0 with recorded fallback",
-  "source_parse_expectation": "SPEC-SORU: lone CR tokenization/error behavior is parser dependent; preserve bytes in every case",
-  "opacity_expectation": "ParseError opaque if parser records an error; otherwise comment trivia",
+  "level_expected": "L2 if CST reproduces bytes, including error-containing CST; otherwise first lossless L1/L0 per §5",
+  "source_parse_expectation": "SPEC-SORU limited to whether lone CR yields an RA parse error; output bytes are always preserved, and parse error alone does not require L1 or L0",
+  "opacity_expectation": "class 11 only if a parse error is reported; otherwise comment/trivia as applicable",
   "semantic_reason": "comment text only; no identifier definitions",
   "annotations": [],
   "source_sha256": "1c4e1277ad5ee2e2da19e4b71ad6609dedc6d3cf7796210843e809969f0b20e4",
-  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization",
+  "representation_priority": "§5: attempt L2 first even when syntax errors occur; retain L2 if its CST reconstructs original bytes; otherwise attempt L1 then L0 and record fallback cause and first difference"
 }

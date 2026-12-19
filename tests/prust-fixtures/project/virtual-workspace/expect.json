@@ -70,11 +70,12 @@
     {
       "path_hex": "6170702f7372632f6c69622e7273",
       "kind": "file",
-      "level_expected": "L2 when verified lossless",
-      "opacity": "comment only",
+      "level_expected": "L2",
+      "opacity": "comment trivia only; no opaque executable construct",
       "symbols": [],
       "occurrences": [],
-      "spec_question": "§5 requires fallback on L2 verification failure; exact final level depends on validation"
+      "analysis_profile": "app library, edition 2021; valid comment-only file, normal parser resources and successful byte-identical CST reproduction",
+      "fallback_rule": "if byte validation actually fails, §5 mandates L1 then L0 and an explicit fallback report; that exceptional path is not the nominal expectation"
     }
   ],
   "cargo_model_manual": "virtual workspace; app edition 2021"

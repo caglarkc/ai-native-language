@@ -32,6 +32,26 @@
       ],
       "role": "read",
       "binding_or_reason": "parameter x"
+    },
+    {
+      "spelling": "assert",
+      "byte_span": [
+        16,
+        22
+      ],
+      "role": "Call",
+      "namespace": "macro",
+      "binding_or_reason": "standard-library macro when std context resolves; otherwise explicit RaUnresolved or MissingDependency in the matching context"
+    },
+    {
+      "spelling": "bool",
+      "byte_span": [
+        8,
+        12
+      ],
+      "role": "TypeRef",
+      "namespace": "type",
+      "binding_or_reason": "primitive type; if its intrinsic symbol is not representable, record explicit RaUnresolved rather than omit"
     }
   ],
   "opaque_regions": [
@@ -45,5 +65,6 @@
   ],
   "source_parse_expectation": "valid source syntax; expression-list parse succeeds",
   "level_expected": "L2",
-  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution"
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution",
+  "analysis_profile": "edition 2024, matching standard-library context; no macro expansion; occurrence binding and unresolved reason must match actual available analysis inputs"
 }
