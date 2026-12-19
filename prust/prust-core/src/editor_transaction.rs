@@ -25,7 +25,7 @@ pub enum Reject {
     StoreUnavailable,
 }
 pub trait Formatter {
-    fn format(&self, source: &str) -> Result<String, Reject>;
+    fn format(&self, source: &str, edition: RustEdition) -> Result<String, Reject>;
 }
 pub trait CandidateChecks {
     fn baseline(&self, original: &str) -> Result<(), Reject>;
@@ -141,14 +141,14 @@ impl MemoryStore {
             edition,
         )
         .map_err(slot_error)?;
-        let formatted = formatter.format(&candidate)?;
+        let formatted = formatter.format(&candidate, edition)?;
         if !formatted.starts_with(prefix)
             || !formatted.ends_with(suffix)
             || formatted.len() < prefix.len() + suffix.len()
         {
             return Err(Reject::FormatOutsideSpan);
         }
-        if formatter.format(&formatted)? != formatted {
+        if formatter.format(&formatted, edition)? != formatted {
             return Err(Reject::FormatFailed);
         }
         let new_end = formatted.len() - suffix.len();
@@ -198,11 +198,27 @@ mod tests {
     use std::io::Write;
     use std::process::{Command, Stdio};
     use std::sync::Barrier;
-    struct Rustfmt;
+    struct Rustfmt(bool);
     impl Formatter for Rustfmt {
-        fn format(&self, source: &str) -> Result<String, Reject> {
+        fn format(&self, source: &str, edition: RustEdition) -> Result<String, Reject> {
+            let edition = match edition {
+                RustEdition::E2021 => "2021",
+                RustEdition::E2024 => "2024",
+            };
+            let newline = if self.0 {
+                "newline_style=Windows"
+            } else {
+                "newline_style=Unix"
+            };
             let mut child = Command::new("rustfmt")
-                .args(["--edition", "2024", "--emit", "stdout"])
+                .args([
+                    "--edition",
+                    edition,
+                    "--config",
+                    newline,
+                    "--emit",
+                    "stdout",
+                ])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -223,7 +239,7 @@ mod tests {
     }
     struct Identity;
     impl Formatter for Identity {
-        fn format(&self, source: &str) -> Result<String, Reject> {
+        fn format(&self, source: &str, _: RustEdition) -> Result<String, Reject> {
             Ok(source.into())
         }
     }
@@ -279,13 +295,13 @@ mod tests {
             panic!("store")
         };
         assert_eq!(
-            store.apply(&action, RustEdition::E2024, &Rustfmt, &Checks(false)),
+            store.apply(&action, RustEdition::E2024, &Rustfmt(false), &Checks(false)),
             Err(Reject::CheckFailed)
         );
         assert_eq!(store.snapshot().map(|v| v.1), Ok(original.into()));
         assert!(
             store
-                .apply(&action, RustEdition::E2024, &Rustfmt, &Checks(true))
+                .apply(&action, RustEdition::E2024, &Rustfmt(false), &Checks(true))
                 .is_ok()
         );
         assert_eq!(
@@ -293,7 +309,7 @@ mod tests {
             Ok(original.replacen('1', "2", 1))
         );
         assert_eq!(
-            store.apply(&action, RustEdition::E2024, &Rustfmt, &Checks(true)),
+            store.apply(&action, RustEdition::E2024, &Rustfmt(false), &Checks(true)),
             Err(Reject::AlreadyCommitted)
         );
     }
@@ -423,7 +439,7 @@ mod tests {
         };
         assert!(
             store
-                .apply(&action, RustEdition::E2024, &Rustfmt, &Checks(true))
+                .apply(&action, RustEdition::E2024, &Rustfmt(false), &Checks(true))
                 .is_ok()
         );
     }
@@ -515,10 +531,132 @@ mod tests {
             calls: std::cell::Cell::new(0),
         };
         assert_eq!(
-            store.apply(&action, RustEdition::E2024, &Rustfmt, &checks),
+            store.apply(&action, RustEdition::E2024, &Rustfmt(false), &checks),
             Err(Reject::FormatOutsideSpan)
         );
         assert_eq!(checks.calls.get(), 0);
         assert_eq!(store.snapshot(), Ok(("r1".into(), original.into())));
+    }
+    #[derive(serde::Deserialize)]
+    struct Manifest {
+        cases: Vec<Fixture>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        id: String,
+        base: FixtureBase,
+        action: serde_json::Value,
+        expect: FixtureExpected,
+    }
+    #[derive(serde::Deserialize)]
+    struct FixtureBase {
+        revision: String,
+        file: String,
+        target: String,
+        op: String,
+        source: String,
+        span: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct FixtureExpected {
+        code: String,
+    }
+    #[test]
+    fn independent_manifest_transaction_subset() {
+        let data = include_str!("../../../docs/plan/editor/fixtures.json");
+        let Ok(manifest) = serde_json::from_str::<Manifest>(data) else {
+            panic!("fixture manifest")
+        };
+        let selected = [
+            "expr-ok",
+            "body-ok",
+            "crlf",
+            "slot",
+            "format",
+            "fragment",
+            "opaque-sibling",
+            "cfg",
+        ];
+        for id in selected {
+            let Some(case) = manifest.cases.iter().find(|case| case.id == id) else {
+                panic!("missing fixture {id}")
+            };
+            let source = &case.base.source;
+            let Some(start) = source.find(&case.base.span) else {
+                panic!("span {id}")
+            };
+            assert_eq!(source.matches(&case.base.span).count(), 1);
+            let end = start + case.base.span.len();
+            let hash = digest(&case.base.span);
+            let kind = if case.base.op == "replace_expr" {
+                TargetKind::Expression
+            } else {
+                TargetKind::FunctionBody
+            };
+            let op = if kind == TargetKind::Expression {
+                Op::ReplaceExpr
+            } else {
+                Op::ReplaceFnBody
+            };
+            let b = Binding {
+                authorized: true,
+                run_id: "fixture",
+                file_id: &case.base.file,
+                item_path: "f",
+                node_path: "target",
+                revision: &case.base.revision,
+                expected_hash: &hash,
+                target_id: &case.base.target,
+                op,
+                kind,
+            };
+            let Ok(bound) = bind(&b, &case.base.revision, &hash) else {
+                panic!("binding {id}")
+            };
+            let Ok(message) = serde_json::to_vec(&case.action) else {
+                panic!("action json {id}")
+            };
+            let Ok(action) = accept_model_action(&bound, "assistant", &message) else {
+                panic!("adapter {id}")
+            };
+            let Ok(store) = MemoryStore::new(&b, source, start, end) else {
+                panic!("store {id}")
+            };
+            let checks = StepChecks {
+                fail: 0,
+                calls: std::cell::Cell::new(0),
+            };
+            let edition = if id == "expr-ok" {
+                RustEdition::E2021
+            } else {
+                RustEdition::E2024
+            };
+            let result = store.apply(&action, edition, &Rustfmt(id == "crlf"), &checks);
+            let code = match result {
+                Ok(_) => "ok",
+                Err(Reject::SlotChanged) => "slot_changed",
+                Err(Reject::FormatOutsideSpan) => "format_outside_span",
+                Err(Reject::InvalidFragment) => "invalid_fragment",
+                Err(Reject::Unsupported) => "unsupported",
+                _ => "unexpected",
+            };
+            assert_eq!(code, case.expect.code, "{id}");
+            let Ok((revision, output)) = store.snapshot() else {
+                panic!("snapshot {id}")
+            };
+            if code == "ok" {
+                assert_ne!(revision, case.base.revision);
+                assert_eq!(
+                    output,
+                    source.replacen(&case.base.span, action.replacement(), 1),
+                    "{id}"
+                );
+                assert_eq!(checks.calls.get(), 3);
+            } else {
+                assert_eq!(revision, case.base.revision);
+                assert_eq!(output, *source);
+                assert_eq!(checks.calls.get(), 0);
+            }
+        }
     }
 }
