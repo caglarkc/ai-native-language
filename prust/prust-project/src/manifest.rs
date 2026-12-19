@@ -9,6 +9,18 @@ use toml_edit::{DocumentMut, Item, TableLike};
 pub struct ManifestFacts {
     pub package: Option<PackageFacts>,
     pub workspace_edition: Option<String>,
+    /// Decoded TOML member strings in order; globs are not expanded. None means absent.
+    pub workspace_members: Option<Vec<String>>,
+    /// Explicit root [dependencies] paths only; keys may be aliases.
+    pub dependency_paths: Vec<DependencyPath>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DependencyPath {
+    /// Manifest key, not a resolved package identity.
+    pub key: String,
+    /// Decoded TOML path string, without normalization or traversal.
+    pub path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +87,18 @@ fn string(item: &Item, field: &'static str) -> Result<String, ManifestError> {
         })
 }
 
+fn parse_members(item: &Item) -> Result<Vec<String>, ManifestError> {
+    let invalid = || ManifestError {
+        field: "workspace.members",
+        detail: "expected an array of strings".into(),
+    };
+    item.as_array()
+        .ok_or_else(invalid)?
+        .iter()
+        .map(|value| value.as_str().map(str::to_owned).ok_or_else(invalid))
+        .collect()
+}
+
 /// Parse declarations without accessing the filesystem or invoking Cargo.
 pub fn parse_manifest(text: &str) -> Result<ManifestFacts, ManifestError> {
     let doc = text.parse::<DocumentMut>().map_err(|error| ManifestError {
@@ -110,19 +134,40 @@ pub fn parse_manifest(text: &str) -> Result<ManifestFacts, ManifestError> {
             Ok(PackageFacts { name, edition })
         })
         .transpose()?;
-    let workspace_edition = match doc.get("workspace") {
+    let workspace = doc
+        .get("workspace")
+        .map(|item| table(item, "workspace"))
+        .transpose()?;
+    let workspace_edition = match workspace.and_then(|workspace| workspace.get("package")) {
         None => None,
-        Some(item) => match table(item, "workspace")?.get("package") {
-            None => None,
-            Some(item) => table(item, "workspace.package")?
-                .get("edition")
-                .map(|item| string(item, "workspace.package.edition"))
-                .transpose()?,
-        },
+        Some(item) => table(item, "workspace.package")?
+            .get("edition")
+            .map(|item| string(item, "workspace.package.edition"))
+            .transpose()?,
     };
+    let workspace_members = workspace
+        .and_then(|workspace| workspace.get("members"))
+        .map(parse_members)
+        .transpose()?;
+    let mut dependency_paths = Vec::new();
+    if let Some(item) = doc.get("dependencies") {
+        for (key, declaration) in table(item, "dependencies")?.iter() {
+            if let Some(path) = declaration
+                .as_table_like()
+                .and_then(|fields| fields.get("path"))
+            {
+                dependency_paths.push(DependencyPath {
+                    key: key.to_owned(),
+                    path: string(path, "dependencies.path")?,
+                });
+            }
+        }
+    }
     Ok(ManifestFacts {
         package,
         workspace_edition,
+        workspace_members,
+        dependency_paths,
     })
 }
 
@@ -172,6 +217,57 @@ mod tests {
                     ResolvedEdition::Literal("2024")
                 );
             }
+        }
+        Ok(())
+    }
+
+    // Exact Cargo.toml bytes in recipe.json at 8318f3ebb256178e7b7efc6d2d3209683871fa81,
+    // tests/prust-fixtures/project/roundtrip-workspace-path-dependency/input/recipe.json.
+    #[test]
+    fn pinned_workspace_manifest_declarations() -> Result<(), ManifestError> {
+        let root = parse_manifest(
+            "[workspace]\nmembers = [\"producer\", \"consumer\"]\nresolver = \"2\"\n[workspace.package]\nedition = \"2021\"\n",
+        )?;
+        let producer = parse_manifest(
+            "[package]\nname = \"producer\"\nversion = \"0.1.0\"\nedition.workspace = true\n",
+        )?;
+        let consumer = parse_manifest(
+            "[package]\nname = \"consumer\"\nversion = \"0.1.0\"\nedition.workspace = true\n[dependencies]\nproducer = { path = \"../producer\" }\n",
+        )?;
+        assert_eq!(
+            root.workspace_members,
+            Some(vec!["producer".into(), "consumer".into()])
+        );
+        assert!(producer.dependency_paths.is_empty());
+        assert_eq!(
+            consumer.dependency_paths,
+            vec![DependencyPath {
+                key: "producer".into(),
+                path: "../producer".into()
+            }]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn scoped_declarations_and_errors() -> Result<(), ManifestError> {
+        let facts = parse_manifest(
+            "[workspace]\nmembers = []\n[dependencies]\nregistry = '1'\ninherited = { workspace = true }\n[dependencies.alias]\npackage = 'other'\npath = './somewhere'\n",
+        )?;
+        assert_eq!(facts.workspace_members, Some(vec![]));
+        assert_eq!(
+            facts.dependency_paths,
+            vec![DependencyPath {
+                key: "alias".into(),
+                path: "./somewhere".into()
+            }]
+        );
+        assert_eq!(parse_manifest("")?.workspace_members, None);
+        for (text, field) in [
+            ("[workspace]\nmembers = [1]", "workspace.members"),
+            ("[dependencies]\nx = { path = 42 }", "dependencies.path"),
+        ] {
+            assert_eq!(parse_manifest(text).err().map(|e| e.field), Some(field));
         }
         Ok(())
     }
