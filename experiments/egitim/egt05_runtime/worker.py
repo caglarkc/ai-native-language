@@ -25,6 +25,6 @@ if __name__ == "__main__":
                    "probe", "publish", "final_receipt"}
         if stage not in allowed:
             stage = "admission"
-        sys.stderr.write("EGT07_STAGE=" + stage + "\\n")
+        sys.stderr.write("EGT07_STAGE=" + stage + "\n")
         sys.exit(1)
 
