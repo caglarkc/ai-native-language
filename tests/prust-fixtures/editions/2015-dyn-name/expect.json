@@ -1,0 +1,22 @@
+{
+  "source": "manual PLAN §9.3 and P-Rust v0.2 §4–5",
+  "edition": 2015,
+  "expected_content_hex": "666e2064796e2829207b7d0a",
+  "edition_specific_expectation": "dyn is identifier in 2015",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "dyn",
+      "byte_span": [
+        3,
+        6
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "self"
+    }
+  ],
+  "source_parse_expectation": "valid source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
+}

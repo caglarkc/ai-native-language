@@ -1,0 +1,59 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "666e206628783a204f7074696f6e3c6933323e29207b206966206c657420536f6d65287929203d20782026262079203e2030207b7d207d0a",
+  "edition": 2024,
+  "known_construct": "if let chain",
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        5,
+        6
+      ],
+      "role": "parameter-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        40,
+        41
+      ],
+      "role": "read",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "y",
+      "byte_span": [
+        35,
+        36
+      ],
+      "role": "pattern-definition",
+      "binding_or_reason": "y"
+    },
+    {
+      "spelling": "y",
+      "byte_span": [
+        45,
+        46
+      ],
+      "role": "read",
+      "binding_or_reason": "y"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
+}

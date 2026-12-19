@@ -1,0 +1,15 @@
+{
+  "source": "hand-authored v0.2 §4–5 and PLAN §9.3 comments",
+  "expected_content_hex": "2f2f20f09fa68020727573740a",
+  "edition": 2021,
+  "semantic_context": "doc links resolved only with matching analysis context; unresolved recorded with reason",
+  "coverage": "emoji comment",
+  "runtime_evidence": "not run",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "none",
+  "semantic_reason": "whitespace, comment, shebang, or opaque attribute only; no source definition asserted",
+  "annotations": [],
+  "source_sha256": "6898e0f10e00912c156882f0ab33dde9b48a64c23fc4f223f9fa1f43e337b12d",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
+}

@@ -1,0 +1,23 @@
+{
+  "source": "manual PLAN §9.3 and v0.2 §1, §4–5",
+  "expected_content_parts": [
+    {
+      "hex": "302c",
+      "repeat": 5000000
+    }
+  ],
+  "expected_length": 10000000,
+  "known_construct": "exact 10000000-byte generated table asset",
+  "runtime_evidence": "not run",
+  "expected_sha256": "85e0191e3d0b235d049f3d4b0be2ad5a3cd97ebe46bf32e1b9e67583916f7f40",
+  "materializer_profile": {
+    "max_file_bytes": 11000000,
+    "expected_length": 10000000,
+    "proves": "source byte reconstruction only; no parser or semantic execution"
+  },
+  "level_expected": "L0",
+  "opacity_expectation": "not applicable: non-Rust data",
+  "parser_limit_spec_question": null,
+  "semantic_expectation": "no Rust symbols: binary table",
+  "source_parse_expectation": "not applicable"
+}

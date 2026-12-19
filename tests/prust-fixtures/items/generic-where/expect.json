@@ -1,0 +1,68 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "666e20663c543e28783a20542920776865726520543a20436f7079207b206c6574205f203d20783b207d0a",
+  "edition": 2024,
+  "known_construct": "generic where bound",
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "T",
+      "byte_span": [
+        5,
+        6
+      ],
+      "role": "type-parameter",
+      "binding_or_reason": "T"
+    },
+    {
+      "spelling": "T",
+      "byte_span": [
+        11,
+        12
+      ],
+      "role": "type-use",
+      "binding_or_reason": "T"
+    },
+    {
+      "spelling": "T",
+      "byte_span": [
+        20,
+        21
+      ],
+      "role": "type-use",
+      "binding_or_reason": "T"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        8,
+        9
+      ],
+      "role": "parameter-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        38,
+        39
+      ],
+      "role": "read",
+      "binding_or_reason": "x"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
+}

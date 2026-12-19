@@ -1,0 +1,5 @@
+# DN-23 opaque, malformed and generated size coverage
+
+`opaque/` contains unsafe/extern/union/raw pointer/assembly/nightly forms; matching examples already present in `items/` were not counted twice. `malformed/` includes unmatched delimiters, truncated string/comment/item, missing required syntax and incomplete path. Per v0.2, erroneous syntax may remain lossless L2; L1/L0 fallback must record a reason. The 10,000-deep expression, 100,000-element array, exactly 1 MiB line and 10,000,000-byte table are represented by deterministic bounded byte-part recipes in `size/`; no 10 MB corpus is committed. Source materialization does not prove parser behavior, opacity, edit rejection, or converter roundtrip. Explicit resource-limit errors remain distinct from passing a full test.
+
+All 28 opaque and 25 deliberately malformed expectations now identify specific opacity/error behavior and selected lexical role spans; all four size recipes include a bounded materializer profile, exact byte length and independently calculated content SHA-256. The materializer profile is not a parser resource guarantee, and no full parser/converter result is implied.

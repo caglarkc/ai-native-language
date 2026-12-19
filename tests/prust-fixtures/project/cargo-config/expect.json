@@ -1,0 +1,47 @@
+{
+  "source": "hand-authored P-Rust v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "2e636172676f",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "2e636172676f2f636f6e6669672e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b6275696c645d0a7461726765742d646972203d2022617274696661637473220a"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "normal_file_level": "L0 (non-Rust files)",
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "coverage": "Cargo configuration stored",
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "2e636172676f",
+      "kind": "directory",
+      "mode": "0755",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory, no Rust source"
+    },
+    {
+      "path_hex": "2e636172676f2f636f6e6669672e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust file"
+    }
+  ],
+  "cargo_model_manual": "no Cargo manifest; config sets target-dir artifacts",
+  "default_context": "edition 2021 where a manifest states it; default feature set; no build scripts or macros executed"
+}

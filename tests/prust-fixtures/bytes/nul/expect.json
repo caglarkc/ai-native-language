@@ -1,0 +1,13 @@
+{
+  "source": "hand-authored from P-Rust v0.2 §4–5 and PLAN §9.3",
+  "expected_content_hex": "00",
+  "note": "NUL source",
+  "level_expected": "L0",
+  "source_parse_expectation": "raw bytes retained; Rust syntax parse not assumed",
+  "opacity_expectation": "raw bytes opaque",
+  "semantic_reason": "raw source bytes: no Rust symbol graph asserted",
+  "annotations": [],
+  "source_sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization",
+  "edition": 2024
+}

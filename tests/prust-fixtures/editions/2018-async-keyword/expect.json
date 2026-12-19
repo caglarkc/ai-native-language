@@ -1,0 +1,12 @@
+{
+  "source": "manual PLAN §9.3 and P-Rust v0.2 §4–5",
+  "edition": 2018,
+  "expected_content_hex": "666e206173796e632829207b7d0a",
+  "edition_specific_expectation": "async keyword cannot be ordinary function name",
+  "runtime_evidence": "not run",
+  "annotations": [],
+  "source_parse_expectation": "parse error expected; exact error code unspecified",
+  "level_expected": "L2 for lossless CST including parse error when supported; §5 fallback only if reproduction fails",
+  "opacity_expectation": "parse error opaque",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
+}

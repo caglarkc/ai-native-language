@@ -1,0 +1,29 @@
+{
+  "source": "manual D14-K2 and v0.2 semantic rules",
+  "expected_content_hex": "666e20663c636f6e7374204e3a207573697a653e2829202d3e207573697a65207b204e207d0a",
+  "edition": 2024,
+  "annotations": [
+    {
+      "spelling": "N",
+      "byte_span": [
+        11,
+        12
+      ],
+      "role": "const-parameter",
+      "binding": "n0"
+    },
+    {
+      "spelling": "N",
+      "byte_span": [
+        34,
+        35
+      ],
+      "role": "read",
+      "binding": "n0"
+    }
+  ],
+  "analysis_context": "single source, matching 2024 context; dependencies unresolved with reason when unavailable",
+  "opacity": "none for annotated constructs",
+  "level": "deepest verified L2 else L1 else L0 with reason",
+  "runtime_evidence": "not run"
+}

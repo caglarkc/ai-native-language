@@ -1,0 +1,82 @@
+{
+  "source": "independent manual source-tree expectation: P-Rust v0.2 §4–5, PLAN §9.3 project",
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b776f726b73706163655d0a6d656d62657273203d205b22617070225d0a7265736f6c766572203d202232220a"
+    },
+    {
+      "path_hex": "617070",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6170702f436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d2022617070220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303231220a"
+    },
+    {
+      "path_hex": "6170702f737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6170702f7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f206170700a"
+    }
+  ],
+  "files": "byte-identical on export",
+  "error_class": null,
+  "coverage": "virtual workspace with member",
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "non-Rust file",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "617070",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "6170702f436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "non-Rust file",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "6170702f737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "6170702f7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2",
+      "opacity": "comment trivia only; no opaque executable construct",
+      "symbols": [],
+      "occurrences": [],
+      "analysis_profile": "app library, edition 2021; valid comment-only file, normal parser resources and successful byte-identical CST reproduction",
+      "fallback_rule": "if byte validation actually fails, §5 mandates L1 then L0 and an explicit fallback report; that exceptional path is not the nominal expectation"
+    }
+  ],
+  "cargo_model_manual": "virtual workspace; app edition 2021"
+}

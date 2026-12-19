@@ -1,0 +1,29 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "666e20662829207b20756e73616665207b20636f72653a3a617263683a3a61736d212822222c206f7074696f6e73286e6f6d656d2c206e6f737461636b29293b207d207d0a",
+  "edition": 2024,
+  "known_construct": "asm options",
+  "opacity_expectation": {
+    "classes": [
+      "unsafe",
+      "assembly macro"
+    ],
+    "rule": "D14 opaque construct carried without expansion; edits cannot enter region"
+  },
+  "semantic_context": "selected source roles; macro input occurrences are opaque or unresolved; no expansion executed",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "valid outer source syntax; nightly feature availability and compiler target are separate from lossless import",
+  "level_expected": "L2 when syntax is recognized and lossless; otherwise first verified L1 or L0 with fallback report",
+  "expected_error_class": null,
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    }
+  ]
+}

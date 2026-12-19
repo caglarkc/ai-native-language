@@ -1,0 +1,42 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "666e20662829207b2070616e69632128226661696c22293b207d0a",
+  "edition": 2024,
+  "known_construct": "panic literal expression",
+  "opacity_expectation": "semi-opaque standard macro: arguments are valid Rust expression list",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "panic",
+      "byte_span": [
+        9,
+        14
+      ],
+      "role": "Call",
+      "namespace": "macro",
+      "binding_or_reason": "standard-library macro when std context resolves; otherwise explicit RaUnresolved or MissingDependency in the matching context"
+    }
+  ],
+  "opaque_regions": [
+    {
+      "byte_span": [
+        9,
+        23
+      ],
+      "class": "semi-opaque macro call"
+    }
+  ],
+  "source_parse_expectation": "valid source syntax; expression-list parse succeeds",
+  "level_expected": "L2",
+  "semantic_context": "edition 2024; absent dependencies unresolved; no macro or proc-macro execution",
+  "analysis_profile": "edition 2024, matching standard-library context; no macro expansion; occurrence binding and unresolved reason must match actual available analysis inputs"
+}

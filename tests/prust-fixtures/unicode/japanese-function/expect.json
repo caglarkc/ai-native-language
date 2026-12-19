@@ -1,0 +1,23 @@
+{
+  "source": "hand-authored v0.2 §4–5 and PLAN §9.3 Unicode",
+  "expected_content_hex": "666e20e996a2e695b02829207b7d0a",
+  "edition": 2021,
+  "semantic_context": "single source; known definitions and uses listed; primitive types are builtins, not source definitions",
+  "normalization": "original bytes retained; no Unicode normalization in source roundtrip",
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "関数",
+      "byte_span": [
+        3,
+        9
+      ],
+      "role": "function-definition"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2021 source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "source_preservation": "exact original bytes; no source normalization"
+}

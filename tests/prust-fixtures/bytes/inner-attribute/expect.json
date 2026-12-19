@@ -1,0 +1,14 @@
+{
+  "source": "manual PLAN §9.3 bytes and v0.2 §4–5",
+  "expected_content_hex": "23215b616c6c6f7728646561645f636f6465295d0a",
+  "known_construct": "inner attribute is not shebang",
+  "edition": 2024,
+  "runtime_evidence": "not run",
+  "level_expected": "L2",
+  "source_parse_expectation": "valid source syntax; exact source bytes reproduced",
+  "opacity_expectation": "attribute opaque",
+  "semantic_reason": "whitespace, comment, shebang, or opaque attribute only; no source definition asserted",
+  "annotations": [],
+  "source_sha256": "5fa6abd81da6a9418ecc15c679efb0ebbf42e4fe2d363f63e0432bcce90562b1",
+  "source_preservation": "exact bytes, including BOM, original line endings and EOF; no newline or Unicode normalization"
+}

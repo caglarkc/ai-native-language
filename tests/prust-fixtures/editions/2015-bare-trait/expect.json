@@ -1,0 +1,40 @@
+{
+  "source": "manual PLAN §9.3 and P-Rust v0.2 §4–5",
+  "edition": 2015,
+  "expected_content_hex": "74726169742054207b7d0a666e2066285f3a20265429207b7d0a",
+  "edition_specific_expectation": "bare trait object syntax legacy edition",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "T",
+      "byte_span": [
+        6,
+        7
+      ],
+      "role": "trait-definition",
+      "binding_or_reason": "T"
+    },
+    {
+      "spelling": "T",
+      "byte_span": [
+        20,
+        21
+      ],
+      "role": "type-use",
+      "binding_or_reason": "T"
+    },
+    {
+      "spelling": "f",
+      "byte_span": [
+        14,
+        15
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    }
+  ],
+  "source_parse_expectation": "valid source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
+}

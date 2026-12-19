@@ -1,0 +1,31 @@
+{
+  "source": "manual PLAN §9.3 and P-Rust v0.2 §4–5",
+  "edition": 2018,
+  "expected_content_hex": "666e20662829207b2072237472792128672829293b207d0a",
+  "edition_specific_expectation": "raw identifier macro name preserved",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "f",
+      "byte_span": [
+        3,
+        4
+      ],
+      "role": "function-definition",
+      "binding_or_reason": "f"
+    },
+    {
+      "spelling": "g",
+      "byte_span": [
+        16,
+        17
+      ],
+      "role": "unresolved",
+      "binding_or_reason": "opaque macro token tree"
+    }
+  ],
+  "source_parse_expectation": "valid source syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "macro call opaque; token tree not expanded",
+  "semantic_context": "single file; unresolved external symbols retain stated reasons; parser errors remain explicitly reported"
+}

@@ -1,0 +1,64 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "756e696f6e20553c543a20436f70793e207b20783a20542c20793a207538207d0a",
+  "edition": 2024,
+  "known_construct": "generic union",
+  "opacity_expectation": {
+    "classes": [
+      "union"
+    ],
+    "rule": "D14 opaque construct carried without expansion; edits cannot enter region"
+  },
+  "semantic_context": "selected source roles; macro input occurrences are opaque or unresolved; no expansion executed",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "valid outer source syntax; nightly feature availability and compiler target are separate from lossless import",
+  "level_expected": "L2 when syntax is recognized and lossless; otherwise first verified L1 or L0 with fallback report",
+  "expected_error_class": null,
+  "annotations": [
+    {
+      "spelling": "U",
+      "byte_span": [
+        6,
+        7
+      ],
+      "role": "union-definition",
+      "binding_or_reason": "U"
+    },
+    {
+      "spelling": "T",
+      "byte_span": [
+        8,
+        9
+      ],
+      "role": "type-parameter",
+      "binding_or_reason": "T"
+    },
+    {
+      "spelling": "T",
+      "byte_span": [
+        22,
+        23
+      ],
+      "role": "type-use",
+      "binding_or_reason": "T"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        19,
+        20
+      ],
+      "role": "field-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "y",
+      "byte_span": [
+        25,
+        26
+      ],
+      "role": "field-definition",
+      "binding_or_reason": "y"
+    }
+  ]
+}

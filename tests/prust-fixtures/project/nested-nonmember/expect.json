@@ -1,0 +1,146 @@
+{
+  "source": "independent manual source-tree expectation: P-Rust v0.2 §4–5, PLAN §9.3 project",
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b776f726b73706163655d0a6d656d62657273203d205b226d656d626572225d0a6578636c756465203d205b226e6573746564225d0a7265736f6c766572203d202232220a"
+    },
+    {
+      "path_hex": "6d656d626572",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6d656d6265722f436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d20226d656d626572220a76657273696f6e203d2022302e312e30220a"
+    },
+    {
+      "path_hex": "6d656d6265722f737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6d656d6265722f7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f206d656d6265720a"
+    },
+    {
+      "path_hex": "6e6573746564",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6e65737465642f436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d20226e6573746564220a76657273696f6e203d2022302e312e30220a"
+    },
+    {
+      "path_hex": "6e65737465642f737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6e65737465642f7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f206e6573746564206e6f6e6d656d6265720a"
+    }
+  ],
+  "files": "byte-identical on export",
+  "error_class": null,
+  "coverage": "nested excluded nonmember source preserved",
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust source"
+    },
+    {
+      "path_hex": "6d656d626572",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "6d656d6265722f436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust source"
+    },
+    {
+      "path_hex": "6d656d6265722f737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "6d656d6265722f7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2 under successful lossless validation",
+      "opacity": "none",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "comment-only source; no definitions or identifier uses",
+      "spec_question": "L2 validation failure requires L1/L0 fallback and explicit reason; precise parser outcome untested"
+    },
+    {
+      "path_hex": "6e6573746564",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "6e65737465642f436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "not applicable: non-Rust file",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "non-Rust source"
+    },
+    {
+      "path_hex": "6e65737465642f737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "directory has no Rust source"
+    },
+    {
+      "path_hex": "6e65737465642f7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2 under successful lossless validation",
+      "opacity": "none",
+      "symbols": [],
+      "occurrences": [],
+      "semantic_reason": "comment-only source; no definitions or identifier uses",
+      "spec_question": "L2 validation failure requires L1/L0 fallback and explicit reason; precise parser outcome untested"
+    }
+  ],
+  "cargo_model_manual": "virtual workspace member member 2015; nested excluded member retained input",
+  "default_context": "edition and target per cargo_model_manual; no build or proc-macro execution; unix dependency only when target cfg unix"
+}

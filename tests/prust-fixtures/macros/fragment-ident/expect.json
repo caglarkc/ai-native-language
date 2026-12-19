@@ -1,0 +1,49 @@
+{
+  "source": "manual D13-K3 D14-K1/K2 and v0.2 §4–5",
+  "expected_content_hex": "6d6163726f5f72756c657321206d207b202824783a6964656e7429203d3e207b7d3b207d0a6d21286e616d65293b0a",
+  "edition": 2024,
+  "known_construct": "macro_rules fragment ident",
+  "opacity_expectation": "macro_rules definition and macro invocation are opaque; do not expand",
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "m",
+      "byte_span": [
+        13,
+        14
+      ],
+      "role": "macro-definition",
+      "binding_or_reason": "m"
+    },
+    {
+      "spelling": "x",
+      "byte_span": [
+        19,
+        20
+      ],
+      "role": "metavariable-definition",
+      "binding_or_reason": "x"
+    },
+    {
+      "spelling": "m",
+      "byte_span": [
+        37,
+        38
+      ],
+      "role": "macro-call",
+      "binding_or_reason": "m"
+    },
+    {
+      "spelling": "name",
+      "byte_span": [
+        40,
+        44
+      ],
+      "role": "unresolved",
+      "binding_or_reason": "opaque macro token tree"
+    }
+  ],
+  "source_parse_expectation": "valid macro_rules definition and invocation; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "semantic_context": "m binds the macro call; metavariable x declared in matcher; invocation token name is opaque"
+}

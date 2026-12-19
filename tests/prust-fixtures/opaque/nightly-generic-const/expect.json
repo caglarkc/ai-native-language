@@ -1,0 +1,46 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "23215b666561747572652867656e657269635f636f6e73745f6578707273295d0a73747275637420413c636f6e7374204e3a207573697a653e285b75383b204e202b20315d293b0a",
+  "edition": 2024,
+  "known_construct": "nightly generic const expression",
+  "opacity_expectation": {
+    "classes": [
+      "nightly feature attribute"
+    ],
+    "rule": "D14 opaque construct carried without expansion; edits cannot enter region"
+  },
+  "semantic_context": "selected source roles; macro input occurrences are opaque or unresolved; no expansion executed",
+  "runtime_evidence": "not run",
+  "source_parse_expectation": "valid outer source syntax; nightly feature availability and compiler target are separate from lossless import",
+  "level_expected": "L2 when syntax is recognized and lossless; otherwise first verified L1 or L0 with fallback report",
+  "expected_error_class": null,
+  "annotations": [
+    {
+      "spelling": "A",
+      "byte_span": [
+        40,
+        41
+      ],
+      "role": "struct-definition",
+      "binding_or_reason": "A"
+    },
+    {
+      "spelling": "N",
+      "byte_span": [
+        48,
+        49
+      ],
+      "role": "const-parameter",
+      "binding_or_reason": "N"
+    },
+    {
+      "spelling": "N",
+      "byte_span": [
+        63,
+        64
+      ],
+      "role": "read",
+      "binding_or_reason": "N"
+    }
+  ]
+}

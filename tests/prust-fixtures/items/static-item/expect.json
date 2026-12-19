@@ -1,0 +1,23 @@
+{
+  "source": "manual PLAN §9.3 items and P-Rust v0.2 §4–5",
+  "expected_content_hex": "7374617469632056414c55453a207538203d20313b0a",
+  "edition": 2024,
+  "known_construct": "static item",
+  "error_class": null,
+  "runtime_evidence": "not run",
+  "annotations": [
+    {
+      "spelling": "VALUE",
+      "byte_span": [
+        7,
+        12
+      ],
+      "role": "static-definition",
+      "binding_or_reason": "VALUE"
+    }
+  ],
+  "source_parse_expectation": "valid edition-2024 syntax; L2 expected with byte-identical reproduction",
+  "level_expected": "L2",
+  "opacity_expectation": "none",
+  "semantic_context": "edition 2024; annotations are selected source roles; external core imports require matching analysis context and unresolved reason when unavailable"
+}
