@@ -1,0 +1,29 @@
+{
+  "source": "hand-authored P-Rust v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "76656e646f72",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "76656e646f722f6974656d",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "76656e646f722f6974656d2f4e4f54494345",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "6f726967696e616c20666978747572650a"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "normal_file_level": "L0 (non-Rust files)",
+  "opacity": "not applicable",
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "coverage": "vendor content retained unless explicitly excluded",
+  "runtime_evidence": "not run"
+}

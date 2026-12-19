@@ -1,0 +1,19 @@
+{
+  "source": "hand-authored P-Rust v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "746f6f6c",
+      "kind": "file",
+      "mode": "0700",
+      "content_hex": "78"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "normal_file_level": "L0 (non-Rust files)",
+  "opacity": "not applicable",
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "coverage": "full owner-only executable mode retained",
+  "runtime_evidence": "not run"
+}

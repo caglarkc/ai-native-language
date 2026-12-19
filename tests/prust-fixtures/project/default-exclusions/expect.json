@@ -1,0 +1,22 @@
+{
+  "source": "hand-authored P-Rust v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "736f757263652e747874",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "736f757263650a"
+    }
+  ],
+  "excluded_paths_hex": [
+    "2e676974",
+    "746172676574"
+  ],
+  "normal_file_level": "L0 (non-Rust files)",
+  "opacity": "not applicable",
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "coverage": "default .git and workspace target exclusions",
+  "runtime_evidence": "not run"
+}

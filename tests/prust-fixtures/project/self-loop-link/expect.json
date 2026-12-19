@@ -1,0 +1,19 @@
+{
+  "source": "hand-authored P-Rust v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "6c6f6f70",
+      "kind": "symlink",
+      "mode": "0777",
+      "target_hex": "6c6f6f70"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "normal_file_level": "L0 (non-Rust files)",
+  "opacity": "not applicable",
+  "symbols": [],
+  "occurrences": [],
+  "export_error_class": null,
+  "coverage": "self-loop link preserved",
+  "runtime_evidence": "not run"
+}

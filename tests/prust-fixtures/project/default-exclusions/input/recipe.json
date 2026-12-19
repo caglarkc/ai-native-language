@@ -1,0 +1,34 @@
+{
+  "entries": [
+    {
+      "path_hex": "2e676974",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "2e6769742f636f6e666967",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b636f72655d0a"
+    },
+    {
+      "path_hex": "736f757263652e747874",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "736f757263650a"
+    },
+    {
+      "path_hex": "746172676574",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7461726765742f6f7574707574",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "636f6d70696c65640a"
+    }
+  ],
+  "materialization": "isolated root; lstat/readlink only; symlinks are never followed",
+  "environment": {}
+}
