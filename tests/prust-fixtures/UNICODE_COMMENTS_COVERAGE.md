@@ -1,0 +1,17 @@
+# DN-23 Unicode and comment coverage (in progress)
+
+Names below refer to `unicode/<name>` or `comments/<name>`. Each recipe supplies exact source bytes; spans are zero-based UTF-8 byte offsets. Results are expectations, not converter evidence.
+
+| PLAN §9.3 | Fixtures |
+| --- | --- |
+| Turkish identifiers | turkish-lower, turkish-upper, turkish-dotless |
+| Chinese, Arabic RTL | chinese-function, arabic-function |
+| combining marks and NFC/NFD | combining-sequence, nfc-identifier, nfd-identifier |
+| mixed script confusables | mixed-latin-cyrillic, mixed-latin-greek |
+| emoji string and comments | line-emoji, doc-comment-unicode; emoji string remains open |
+| additional identifier contexts | unicode-struct, unicode-enum, unicode-field, unicode-trait, unicode-type-alias, unicode-constant, unicode-local, unicode-parameter, unicode-lifetime |
+| nested block comments | block-nested, block-double-nested |
+| doc forms | outer-line-doc, inner-line-doc, outer-block-doc, inner-block-doc, doc-attribute, doc-include |
+| doc links | doc-link-self, doc-link-unresolved |
+
+Semantic context and exact chosen representation still require runtime verification; byte spans and source preservation are separate from a resolved semantic graph. No Unicode normalization of stored source bytes is permitted. A comment-only case does not imply macro expansion or compiler execution.
