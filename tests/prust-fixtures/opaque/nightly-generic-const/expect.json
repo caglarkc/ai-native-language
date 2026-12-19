@@ -1,0 +1,14 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "23215b666561747572652867656e657269635f636f6e73745f6578707273295d0a73747275637420413c636f6e7374204e3a207573697a653e285b75383b204e202b20315d293b0a",
+  "edition": 2024,
+  "known_construct": "nightly generic const expression",
+  "opacity_expectation": "D14 opaque region preserved without expansion; parse errors opaque if present",
+  "declared_names": [
+    "A",
+    "N"
+  ],
+  "semantic_context": "lexical declarations only; unresolved uses carry reason",
+  "level": "deepest byte-verified L2 else L1 else L0 with explicit fallback",
+  "runtime_evidence": "not run"
+}

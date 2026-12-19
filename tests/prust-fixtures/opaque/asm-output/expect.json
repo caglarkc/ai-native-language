@@ -1,0 +1,14 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "666e20662829207b206c657420783a207536343b20756e73616665207b20636f72653a3a617263683a3a61736d212822222c206f757428726567292078293b207d207d0a",
+  "edition": 2024,
+  "known_construct": "asm output operand",
+  "opacity_expectation": "D14 opaque region preserved without expansion; parse errors opaque if present",
+  "declared_names": [
+    "f",
+    "x"
+  ],
+  "semantic_context": "lexical declarations only; unresolved uses carry reason",
+  "level": "deepest byte-verified L2 else L1 else L0 with explicit fallback",
+  "runtime_evidence": "not run"
+}

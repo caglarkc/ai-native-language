@@ -1,0 +1,16 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "756e696f6e20553c543a20436f70793e207b20783a20542c20793a207538207d0a",
+  "edition": 2024,
+  "known_construct": "generic union",
+  "opacity_expectation": "D14 opaque region preserved without expansion; parse errors opaque if present",
+  "declared_names": [
+    "U",
+    "T",
+    "x",
+    "y"
+  ],
+  "semantic_context": "lexical declarations only; unresolved uses carry reason",
+  "level": "deepest byte-verified L2 else L1 else L0 with explicit fallback",
+  "runtime_evidence": "not run"
+}

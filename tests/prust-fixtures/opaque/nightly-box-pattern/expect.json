@@ -1,0 +1,15 @@
+{
+  "source": "manual D14-K1 and v0.2 §4–5",
+  "expected_content_hex": "23215b6665617475726528626f785f7061747465726e73295d0a666e206628783a20426f783c75383e29207b206c657420626f782079203d20783b207d0a",
+  "edition": 2024,
+  "known_construct": "nightly box pattern",
+  "opacity_expectation": "D14 opaque region preserved without expansion; parse errors opaque if present",
+  "declared_names": [
+    "f",
+    "x",
+    "y"
+  ],
+  "semantic_context": "lexical declarations only; unresolved uses carry reason",
+  "level": "deepest byte-verified L2 else L1 else L0 with explicit fallback",
+  "runtime_evidence": "not run"
+}
