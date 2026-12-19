@@ -109,6 +109,10 @@ class TestRealBackendRoute(unittest.TestCase):
                     "inputs":{k:{"sha256":slot["identity"][k],"path":p["bundle_path"] if k=="code" else "approved"}
                               for k in ("dataset","code","tokenizer","environment")}}
             calls=[]
+            def resource(_self, slot, reserve_only=False):
+                if mismatch=="checkpoint" and len(calls)==3 and slot==0 and not reserve_only:
+                    (root/"checkpoint-2"/"manifest.json").write_text("changed")
+                return op.safety.MIN_RESERVE
             def state(step, micro):
                 return {**{k:H for k in op.SEMANTIC_KEYS},"global_step":step,"microbatches":micro}
             def fake_phase(**kw):
@@ -149,7 +153,7 @@ class TestRealBackendRoute(unittest.TestCase):
                 stack.enter_context(patch.object(op,"__file__",str(operator_file)))
                 stack.enter_context(patch.object(op.safety,"verify_bundle"))
                 stack.enter_context(patch.object(guard,"inspect",side_effect=lambda path,*_:manifests[str(path)]))
-                stack.enter_context(patch.object(op._LiveBackend,"_resources",return_value=op.safety.MIN_RESERVE))
+                stack.enter_context(patch.object(op._LiveBackend,"_resources",autospec=True,side_effect=resource))
                 stack.enter_context(patch.object(op._LiveBackend,"_time",return_value=1))
                 stack.enter_context(patch.object(synthetic_snapshot,"verify_resume",return_value={"global_step":2,"next_index":8}))
                 stack.enter_context(patch.object(preflight,"run_phase",side_effect=fake_phase))
@@ -159,8 +163,30 @@ class TestRealBackendRoute(unittest.TestCase):
                     self.assertEqual(op.run_plan(str(plan_path),digest(plan_path)),{"status":"complete"})
             return calls
     def test_real_backend_fake_phase_and_no_next(self):
-        for mismatch, count in ((None,4),("missing",1),("baseline",2),("split",3)):
+        for mismatch, count in ((None,4),("missing",1),("baseline",2),("split",3),("checkpoint",3)):
             with self.subTest(mismatch=mismatch):
                 self.assertEqual(len(self.exercise(mismatch)),count)
+
+    def test_public_entry_rejects_real_manifest_hash_before_dispatch(self):
+        import json
+        import hashlib
+        import preflight
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); b=root/"b"; b.mkdir()
+            source=b/"repo/experiments/egitim/egt05_runtime"; source.mkdir(parents=True)
+            operator_file=source/"diagnostic_operator.py"; operator_file.write_text("fixture")
+            p=plan(root)
+            p["operator_sha256"]=hashlib.sha256(operator_file.read_bytes()).hexdigest()
+            manifest=Path(p["primary"]["manifest_path"])
+            manifest.write_text("{}")
+            plan_file=root/"plan.json"; plan_file.write_text(json.dumps(p))
+            sha=hashlib.sha256(plan_file.read_bytes()).hexdigest()
+            with patch.object(op,"__file__",str(operator_file)), \\
+                 patch.object(op.safety,"verify_bundle"), \\
+                 patch.object(preflight,"run_phase") as dispatch:
+                with self.assertRaisesRegex(SystemExit,"diagnostic stopped"):
+                    op.main(["run","--plan",str(plan_file),"--plan-sha",sha])
+                dispatch.assert_not_called()
+            self.assertFalse((root/"diagnostic-operator-claim.json").exists())
 
 if __name__=="__main__": unittest.main()

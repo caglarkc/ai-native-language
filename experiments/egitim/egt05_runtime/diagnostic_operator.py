@@ -156,20 +156,13 @@ def _exclusive(path, value):
     preflight._exclusive(Path(path), value)
 
 
-def _clock_check(plan):
-    return _allocation_remaining(plan, time.time_ns(),
-                                 time.clock_gettime_ns(time.CLOCK_BOOTTIME),
-                                 safety.current_boot_digest())
-
-
 class _LiveBackend:
     """One owned, synchronous, fail-closed synthetic matrix execution."""
     def __init__(self, plan):
         import guard
         import preflight
         import synthetic_snapshot
-        self.plan, self.guard, self.preflight, self.snapshot = plan, guard, preflight, synthetic_snapshot
-        self.results = {}
+        self.plan, self.preflight, self.snapshot = plan, preflight, synthetic_snapshot
         self.last_clock = None
         a, b = (safety._root(plan[k]["root"]) for k in ("primary", "secondary"))
         if b.parent != a or a == b:
@@ -297,7 +290,6 @@ class _LiveBackend:
                 raise ValueError("checkpoint hash")
             self.split_result_sha=safety._sha(result_path)
             self.split_checkpoint_sha=checkpoint_hash
-        self.results[(phase,slot_name)]=saved
         return saved,sidecar
 
     def compare(self, a, first, resumed):
