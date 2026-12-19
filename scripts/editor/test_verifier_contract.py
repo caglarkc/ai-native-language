@@ -88,5 +88,25 @@ class Contract(unittest.TestCase):
             compare_output(output, TOKEN, {"other": 3})
 
 
+    def test_pinned_dependencies(self):
+        hashes = {"manifest.py": "e36c50a100f133c4733cf4d58a3aa0f18de9634e",
+                  "blackbox.py": "900b07c375ff59dfb3dcdfde287ccc79e28f6596",
+                  "result.py": "b39fafbc02c6e5f8b0a7f90d3f53ea0aae1022f1",
+                  "overlay.py": "68403ece53a23db111fac93ad74e6c58ff6027a8"}
+        root = Path(__file__).resolve().parents[1] / "egt18"
+        for name, expected in hashes.items():
+            data = (root / name).read_bytes()
+            blob = b"blob " + str(len(data)).encode() + b"\0" + data
+            with self.subTest(name=name):
+                self.assertEqual(hashlib.sha1(blob).hexdigest(), expected)
+
+    def test_result_rejects_duplicate_wrong_nonce_and_missing_cases(self):
+        valid = f"EGT18_RESULT:{TOKEN}:PASS:PASS\n".encode()
+        case = f"EGT18_CASE:{TOKEN}:case:3\n".encode()
+        for data in (valid + valid + case, valid + case + case,
+                     valid, valid + f"EGT18_CASE:{'b' * 32}:case:3\n".encode()):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                compare_output(data, TOKEN, {"case": 3})
+
 if __name__ == "__main__":
     unittest.main()
