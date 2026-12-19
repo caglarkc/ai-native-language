@@ -96,6 +96,9 @@ class Tests(unittest.TestCase):
                                                   "environment":{"path":"lock","sha256":proof["checkpoint_identity"]["environment"]},
                                                   "dataset":{"sha256":proof["checkpoint_identity"]["dataset"]},
                                                   "tokenizer":{"sha256":proof["checkpoint_identity"]["tokenizer"]}}}
+            original_read=runtime_safety._read_json
+            def fake_read(p,h):
+                return {"historic_ns":3058*10**9} if p=="l" else original_read(p,h)
             original_sha=runtime_safety._sha
             def fake_sha(p):
                 return proof_guard.MODEL_INDEX if Path(p).name=="model.safetensors.index.json" else original_sha(p)
@@ -105,6 +108,7 @@ class Tests(unittest.TestCase):
                   patch.object(launcher,"model_files",fixture["model_files"]),
                   patch.object(launcher,"_lease"),patch.object(guard,"inspect",return_value=manifest),
                   patch.object(runtime_safety,"check_authorization",return_value={"profile":active["profile"]}),
+                  patch.object(runtime_safety,"_read_json",side_effect=fake_read),
                   patch.object(runtime_safety,"_sha",side_effect=fake_sha),
                   patch.object(launcher.preflight,"_watch") as watch):
                 with self.assertRaises(ValueError): launcher.launch(str(request),H)

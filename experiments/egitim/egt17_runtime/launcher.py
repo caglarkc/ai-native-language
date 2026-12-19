@@ -94,10 +94,7 @@ def _admit(request_path, request_sha, in_phase=False):
         raise ValueError("proof schema")
     if manifest["inputs"]["code"]["sha256"]!=proof["bundle_sha"] or manifest["inputs"]["environment"]["path"]!=active["lock_path"]:
         raise ValueError("active bundle or lock")
-    for name in ("dataset","tokenizer","environment","code"):
-        if manifest["inputs"][name]["sha256"]!=proof["checkpoint_identity"][name]:
-            raise ValueError("active input identity")
-    if active["profile"]["lock_sha256"]!=proof["checkpoint_identity"]["environment"]:
+    if manifest["inputs"]["environment"]["sha256"]!=active["profile"]["lock_sha256"]:
         raise ValueError("active profile lock")
     verified=proof_guard.verify(safety=safety,guard=guard,preflight=preflight,
         snapshot=synthetic_snapshot,model_files=model_files,repo_root=str(_REPO),

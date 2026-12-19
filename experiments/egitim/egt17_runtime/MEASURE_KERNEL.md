@@ -13,6 +13,7 @@ from the archived EGT-07 source lease. EGT-07 is currently blocked. No live
 capacity measurement or resource authorization is claimed by these CPU tests.
 Tests patch admission for a benign child; they do not run CUDA or load weights.
 
-The request explicitly supplies close_reserve_seconds. Active and archived
-input hashes and the approved profile lock hash must match. The parent checks
+The request explicitly supplies close_reserve_seconds. The active manifest's
+raw lock hash must match the approved profile; archived input identities remain
+bound to the archived proof. The parent checks
 full phase plus reserve; the worker and post-phase check one second plus reserve.
