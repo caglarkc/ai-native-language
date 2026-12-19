@@ -17,3 +17,8 @@ One durable run ID is exclusively claimed. Crash during active execution leaves 
 The supervisor now reads worker output in bounded chunks and requires an independent receipt verifier. Production composition is still incomplete: no trusted subprocess entrypoint constructs the worker's actual guard, builder, and checkpoint bridge; passing arbitrary callbacks is not a security boundary. Live step resource checks and durable SingleRun resume classification must be wired and reviewed before enabling `start_production`.
 
 Supervisor transports a bounded, regular request file inside the owned root by pinned SHA rather than writing to child stdin. The child must independently verify the same file before accepting its contents. The fixed trusted GPU worker entry and SingleRun receipt wiring are not yet present; a file-transport change does not enable production.
+
+The hash-pinned request envelope and per-update resource callbacks are CPU
+preparation. A separately verified child entry that composes these checks with
+production_worker and authenticates a canonical terminal receipt is still absent.
+No EGT-08 launch command is authorized or provided until that integration exists.

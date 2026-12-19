@@ -29,6 +29,12 @@ class Tests(unittest.TestCase):
                 result=w.run(guard=guard,builder=builder,bridge=bridge,callback_type=object,sequential_sampler=lambda x:x,tokenizer=None,train_rows=train,dev_rows=dev,model_directory="/model",output_dir="/out",checkpoint_root=root,identity=ident,gates=gates,run_id="r",resume=resume)
             self.assertEqual(result["global_step"],32); self.assertEqual(trainer.resume,resume)
             self.assertEqual(bridge.publish.call_count,1 if resume else 2)
+            trainer.cb.on_step_begin(trainer.args,trainer.state,None)
+            trainer.cb.on_pre_optimizer_step(trainer.args,trainer.state,None)
+            trainer.cb.on_step_end(trainer.args,trainer.state,None)
+            self.assertEqual(guard.check_live_resources.call_count,3)
+            guard.check_live_resources.side_effect=ValueError("resource bound")
+            with self.assertRaises(ValueError): trainer.cb.on_step_begin(trainer.args,trainer.state,None)
     def test_bad_resume_stops_before_train(self):
         train=rows("train",128); trainer=Trainer(train); builder=Mock(); builder.build_trainer.return_value=trainer; guard=Mock()
         guard.verify_resume_checkpoint.return_value={"step":16,"order_prefix":[]}

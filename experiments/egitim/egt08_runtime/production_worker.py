@@ -37,6 +37,15 @@ def run(*, guard, builder, bridge, callback_type, sequential_sampler, tokenizer,
     published = {}
     root = Path(checkpoint_root)
     class Publisher(callback_type):
+        def on_step_begin(self, args, state, control, **kwargs):
+            guard.check_live_resources()
+            return control
+        def on_pre_optimizer_step(self, args, state, control, **kwargs):
+            guard.check_live_resources()
+            return control
+        def on_step_end(self, args, state, control, **kwargs):
+            guard.check_live_resources()
+            return control
         def on_save(self, args, state, control, **kwargs):
             step = state.global_step
             if step not in (16, 32) or step in published:

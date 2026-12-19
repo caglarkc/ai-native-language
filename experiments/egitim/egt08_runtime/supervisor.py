@@ -12,6 +12,7 @@ import selectors
 import time
 import subprocess
 from pathlib import Path
+from worker_envelope import validate as validate_request
 
 PHASES = {"start", "resume"}
 
@@ -41,10 +42,19 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
             result[key]=value
         return result
     request=json.loads(data,object_pairs_hook=unique)
-    if not isinstance(request,dict) or set(request) != {"run_id","phase","resume"} or request.get("run_id") != run_id or request.get("phase") != phase:
+    if not isinstance(request,dict) or request.get("run_id") != run_id or request.get("phase") != phase:
         raise ValueError("request identity")
     if (phase == "start" and request.get("resume") is not None) or (phase == "resume" and not request.get("resume")):
         raise ValueError("resume scope")
+    config = validate_request(request, root)
+    if config["phase_seconds"] != phase_seconds or config["predicted_bytes"] != predicted_bytes:
+        raise ValueError("request resource mismatch")
+    files = config["files"]
+    if (files["lease"] != {"path":str(lease_path),"sha256":lease_sha} or
+        files["authorization"] != {"path":str(authorization_path),"sha256":authorization_sha} or
+        files["manifest"]["sha256"] != manifest_sha or
+        config["paths"]["model_root"] != str(model_dir)):
+        raise ValueError("supervisor request mismatch")
     # Both callbacks must authenticate independent operator-approved manifests.
     verify_bundles(); verify_capsule()
     safety.check_authorization(authorization_path,authorization_sha,run_id,phase)
