@@ -71,7 +71,7 @@ fn path_attribute(attr: ast::Attr, module: &str) -> Option<SourceLink> {
     let ast::Meta::KeyValueMeta(meta) = attr.meta()? else {
         return None;
     };
-    if meta.path()?.syntax().text().to_string() != "path" {
+    if meta.path()?.syntax().text() != "path" {
         return None;
     }
     let ast::Expr::Literal(expr) = meta.expr()? else {
@@ -124,7 +124,7 @@ fn doc_include(attr: ast::Attr) -> Option<SourceLink> {
     let ast::Meta::KeyValueMeta(meta) = attr.meta()? else {
         return None;
     };
-    if meta.path()?.syntax().text().to_string() != "doc" {
+    if meta.path()?.syntax().text() != "doc" {
         return None;
     }
     let ast::Expr::MacroExpr(expr) = meta.expr()? else {
