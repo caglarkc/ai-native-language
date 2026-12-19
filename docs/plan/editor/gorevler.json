@@ -179,8 +179,13 @@
       "acceptance": [
         "Atanmış entegrasyon sahibi, pinli v0.2 ve codec/hash/format/sema yetenekleri, gerçek hedef negatif izolasyon kanıtlandı"
       ],
-      "evidence": [],
-      "blocker": "D14 gerçek artefaktları, ayrı verifier hedef kanıtı ve atanmış entegrasyon sahibi henüz yok."
+      "evidence": [
+        "docs/evidence/EGT-02-bound-verifier.md",
+        "docs/evidence/EGT-18-trusted-cargo-smoke.md",
+        "docs/spec/P-RUST-v0.2.md",
+        "https://github.com/caglarkc/ai-native-language/pull/112"
+      ],
+      "blocker": "Editör yöneticisi entegrasyon sahibidir. Gerçek pinli D14 facade ve ilgili DN-20/21/22, DN-30/31/32/33, DN-40/41/42, DN-50 kanıtları eksik; DN-45 ve DN-51 kullanıma bağlıdır. EGT-02/18 yalnız verifier sınırını kanıtlar."
     },
     {
       "id": "EDT-08",

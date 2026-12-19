@@ -1,0 +1,22 @@
+# Linked non-core packet (framing example)
+
+Single L2 `a.rs` containing byte `61`; pool S0=`61`. CST SOURCE_FILE → FN → IDENT. Semantic analysis flag is 2; symbol ID 0 is chosen solely to illustrate structural framing, not claimed to equal its semantic BLAKE3-derived ID. Consequently this is not a semantic identity golden or T1 result. All section payloads below were manually specified before checking the decoder. Standard SHA-256 and offset arithmetic were computed independently.
+
+Tree preimage `50 52 55 53 54 2d 54 52 45 45 2d 30 32 00 01 04 61 2e 72 73 00 00 ca 97 81 12 ca 1b bd ca fa c2 31 b3 9a 23 dc 4d a7 86 ef f8 14 7c 4e 72 b9 80 77 85 af ee 48 bb`; tree digest `883b798fa3c684d211d442d0249a642a2b9b812b28e6ad80adc84b979bebd413`. Packet length 681, SHA-256 `b87730f150fb37dbd07ff723de4c70b70235569fb487bc7e37db097f0eb266b2`. Header [0,78); directory [78,559).
+
+Sections and directory bytes:
+- 2: directory `02 01 af 04 03 da ac 01 ea a5 1e 59 dd 2e dd c8 6e 30 cb eb 17 77 a1 f7 7c d1 93 24 9a 09 59 f8 09 6a 79 87 88`; payload [559,562) `01 01 61`; SHA-256 `daac01eaa51e59dd2eddc86e30cbeb1777a1f77cd193249a0959f8096a798788`.
+- 3: directory `03 01 b2 04 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [562,563) `00`; SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- 4: directory `04 01 b3 04 2b 69 56 9e 93 bd 46 71 84 c3 1b 63 3c ae e4 86 eb 43 00 19 0f 5b c2 1f 93 da 34 13 7c 8e 51 e8 c1`; payload [563,606) `01 04 61 2e 72 73 00 00 02 00 00 ca 97 81 12 ca 1b bd ca fa c2 31 b3 9a 23 dc 4d a7 86 ef f8 14 7c 4e 72 b9 80 77 85 af ee 48 bb`; SHA-256 `69569e93bd467184c31b633caee486eb4300190f5bc21f93da34137c8e51e8c1`.
+- 5: directory `05 01 de 04 0d a9 78 3e fa 5d 5d 82 b1 b5 dc ba 72 c7 b4 fc 2e 2e d5 c3 72 69 31 8c 81 d0 c0 5c 2a ad 2d 76 b7`; payload [606,619) `01 00 03 00 8d 02 01 00 66 01 01 76 00`; SHA-256 `a9783efa5d5d82b1b5dcba72c7b4fc2e2ed5c37269318c81d0c05c2aad2d76b7`.
+- 6: directory `06 01 eb 04 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [619,620) `00`; SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- 7: directory `07 01 ec 04 08 52 b4 b6 1f 36 78 46 3c 0b ed 66 8c 39 86 7b 83 fa 34 88 ed 28 00 02 b1 08 fc c8 6c 46 2f 91 44`; payload [620,628) `01 06 00 01 00 01 00 00`; SHA-256 `52b4b61f3678463c0bed668c39867b83fa3488ed280002b108fcc86c462f9144`.
+- 8: directory `08 01 f4 04 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [628,629) `00`; SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- 9: directory `09 01 f5 04 01 6e 34 0b 9c ff b3 7a 98 9c a5 44 e6 bb 78 0a 2c 78 90 1d 3f b3 37 38 76 85 11 a3 06 17 af a0 1d`; payload [629,630) `00`; SHA-256 `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`.
+- 10: directory `0a 01 f6 04 0e 72 14 e6 da 80 f7 c8 6e d8 18 47 18 73 52 75 37 32 30 52 8e 67 c7 fe 72 af d6 c5 66 c6 24 4a 16`; payload [630,644) `01 0c 00 00 00 00 00 01 02 01 00 00 00 00`; SHA-256 `7214e6da80f7c86ed8184718735275373230528e67c7fe72afd6c566c6244a16`.
+- 11: directory `0b 01 84 05 0b 9a 65 7e 31 66 ee c2 93 a4 54 ef e2 f6 0c 3e 95 9c d3 78 c7 c8 10 9e ef 51 58 f3 13 d3 53 df 08`; payload [644,655) `01 09 00 00 00 00 01 00 00 01 00`; SHA-256 `9a657e3166eec293a454efe2f60c3e959cd378c7c8109eef5158f313d353df08`.
+- 12: directory `0c 01 8f 05 0c 4c 10 36 68 c9 6a b5 53 65 1d 6c 06 c0 7c 69 d4 0b b3 72 91 ad 19 c0 c1 51 95 b6 f0 ed 1d b4 c8`; payload [655,667) `01 0a 00 00 00 00 00 01 00 01 00 00`; SHA-256 `4c103668c96ab553651d6c06c07c69d40bb37291ad19c0c15195b6f0ed1db4c8`.
+- 13: directory `0d 00 9b 05 09 d6 e2 98 49 e1 36 a6 bf 95 19 d5 db 07 b9 a7 f6 9f e1 07 8d 09 06 da 0b 86 49 fc f9 99 47 c7 12`; payload [667,676) `01 01 06 00 00 00 00 01 00`; SHA-256 `d6e29849e136a6bf9519d5db07b9a7f69fe1078d0906da0b8649fcf99947c712`.
+- 14: directory `0e 01 a4 05 05 8d 3d d5 c4 03 c0 26 63 f1 e4 ce c0 16 f8 41 77 cd ae 0a ad 3f 6d 93 56 07 2c 73 ef 98 ae fa 99`; payload [676,681) `01 03 03 00 00`; SHA-256 `8d3dd5c403c02663f1e4cec016f84177cdae0aad3f6d9356072c73ef98aefa99`.
+
+Sections 7–14 respectively: structural node, empty project, empty manifest, symbol S0→F0/node1/scope0, bound occurrence to symbol0, scope0 containing symbol0, cache v1 type, import report tool/version S0. `[linked-noncore.hex](linked-noncore.hex)` is the full byte sequence.
