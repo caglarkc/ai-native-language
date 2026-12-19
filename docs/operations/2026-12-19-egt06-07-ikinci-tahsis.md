@@ -1,4 +1,4 @@
-# EGT-06/07 ikinci tahsis — platform kanıtı ve başarısız sentetik restore
+# EGT-06/07 ikinci tahsis — platform kanıtı, başarısız bölünmüş koşu ve denenmemiş restore
 
 Yönetici, mevcut yetkili A100 hakkıyla tek çevresel kurtarma tahsisini 2026-12-19T01:59:17.626Z tarihinde istedi. Yalnız kendi çalışma zamanını kapattı; 2026-12-19T02:18:19.135Z tarihinde sıfır etkin oturum doğrulandı. İstekten kanıta 1.141,509 saniye, 15 saniye pay ile yukarı yuvarlanan muhafazakâr rezerv 1.157 saniyedir. Önceki 803 saniye ile toplam 1.960 saniye ayrılır; 20 saatten en fazla 70.040 saniye kalır. Bunlar kesin tahsis süresi veya CU tüketimi değildir; başarısız iş sayaçta tutuldu. Yeni satın alma yapılmadı.
 
