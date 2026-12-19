@@ -1,0 +1,42 @@
+import tempfile
+import unittest
+from pathlib import Path
+from single_run import SingleRun, EnvironmentalInterruption, GATES, IDENTITY
+
+class Runtime:
+    def __init__(self, interruption=False): self.interruption=interruption; self.seen=[]
+    def verify_authorization(self,*args): pass
+    def verify_dataset(self,identity): return (128,16)
+    def verify_checkpoint(self,item,identity): self.seen.append(item)
+    def execute_owned_phase(self,run,identity,checkpoint):
+        if self.interruption:
+            self.interruption=False
+            e=EnvironmentalInterruption(); e.checkpoint=cp(run,identity,16); raise e
+        return {"status":"complete","step":32,"checkpoint":cp(run,identity,32)}
+def cp(run,identity,step):
+    return {"run_id":run,"step":step,"kind":"sft","dataset_sha256":identity["dataset"], **{k:"a"*64 for k in ("manifest_sha256","sampler_sha256","rng_sha256")}}
+class TestRun(unittest.TestCase):
+    def test_resume_and_single_claim(self):
+        with tempfile.TemporaryDirectory() as d:
+            r=SingleRun(Path(d),"one"); identity={k:"a"*64 for k in IDENTITY}; gates={k:"b"*64 for k in GATES}; rt=Runtime(True)
+            r.begin(gates,identity,rt)
+            self.assertEqual(r.execute(rt),"resumable")
+            self.assertEqual(r.execute(rt),"complete")
+            with self.assertRaises(ValueError): r.execute(rt)
+            with self.assertRaises(FileExistsError): r.begin(gates,identity,rt)
+    def test_bad_checkpoint_fails_closed(self):
+        with tempfile.TemporaryDirectory() as d:
+            r=SingleRun(Path(d),"one"); identity={k:"a"*64 for k in IDENTITY}; gates={k:"b"*64 for k in GATES}; rt=Runtime(True)
+            r.begin(gates,identity,rt)
+            def bad(*args):
+                e=EnvironmentalInterruption(); e.checkpoint={"kind":"synthetic"}; raise e
+            rt.execute_owned_phase=bad
+            with self.assertRaises(ValueError): r.execute(rt)
+            with self.assertRaises(ValueError): r.execute(rt)
+    def test_gate_and_data_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            r=SingleRun(Path(d),"one"); rt=Runtime()
+            with self.assertRaises(ValueError): r.begin({}, {k:"a"*64 for k in IDENTITY},rt)
+            rt.verify_dataset=lambda x:(127,16)
+            with self.assertRaises(ValueError): r.begin({k:"a"*64 for k in GATES},{k:"a"*64 for k in IDENTITY},rt)
+if __name__ == "__main__": unittest.main()
