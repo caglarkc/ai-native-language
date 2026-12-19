@@ -2,13 +2,14 @@
   "schema_version": 1,
   "status": "expected-only; not execution evidence",
   "default_encoding": "UTF-8, exact literal bytes; JSON escape sequences decoded",
-  "target_selection": "unique target bytes unless selector_note defines CST position",
+  "target_selection": "unique target bytes and authorized CST path; selected bytes must occur exactly once in source",
   "defaults": {
     "source_tree_snapshot": "R0, immutable",
     "baseline": "trusted positive baseline before candidate check",
     "model_calls": 1,
     "ra_calls_max": 1,
-    "extra_unlisted_files": "absent"
+    "extra_unlisted_files": "absent",
+    "crate_profile": "future trusted pinned crate profile supplies package metadata and dependencies, not modeled as source tree; profile and bytes must be recorded before execution"
   },
   "cases": [
     {
@@ -26,7 +27,8 @@
         "item": "f",
         "target_unique_utf8": "x + 1",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "x + 2",
       "expected": {
@@ -40,7 +42,8 @@
           "assets/readme.txt": "unchanged: Ω\n"
         },
         "roundtrip": "export bytes equal expected tree; reimport and compare canonical tree digest using same pinned facade"
-      }
+      },
+      "origin_fixture": "crlf"
     },
     {
       "id": "body",
@@ -57,7 +60,8 @@
         "item": "f",
         "target_unique_utf8": "{\n    x + 1\n}",
         "op": "replace_fn_body",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "{\n    x + 2\n}",
       "expected": {
@@ -71,7 +75,8 @@
           "assets/readme.txt": "unchanged: Ω\n"
         },
         "roundtrip": "export bytes equal expected tree; reimport and compare canonical tree digest using same pinned facade"
-      }
+      },
+      "origin_fixture": "body-ok"
     },
     {
       "id": "opaque-sibling",
@@ -88,7 +93,8 @@
         "item": "f",
         "target_unique_utf8": "x + 1",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "x + 2",
       "expected": {
@@ -102,7 +108,8 @@
           "assets/readme.txt": "unchanged: Ω\n"
         },
         "roundtrip": "export bytes equal expected tree; reimport and compare canonical tree digest using same pinned facade"
-      }
+      },
+      "origin_fixture": "opaque-sibling"
     },
     {
       "id": "opaque-ancestor",
@@ -119,7 +126,8 @@
         "item": "f",
         "target_unique_utf8": "1 + 2",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "2 + 3",
       "expected": {
@@ -128,7 +136,8 @@
         "publications": 0,
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
-      }
+      },
+      "origin_fixture": "PLAN opacity ancestor variant"
     },
     {
       "id": "opaque-target",
@@ -145,7 +154,8 @@
         "item": "f",
         "target_unique_utf8": "stringify!(1)",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "stringify!(2)",
       "expected": {
@@ -154,7 +164,8 @@
         "publications": 0,
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
-      }
+      },
+      "origin_fixture": "opaque"
     },
     {
       "id": "precedence",
@@ -171,7 +182,8 @@
         "item": "f",
         "target_unique_utf8": "a * b",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "a * (b + 1)",
       "expected": {
@@ -185,12 +197,13 @@
           "assets/readme.txt": "unchanged: Ω\n"
         },
         "roundtrip": "export bytes equal expected tree; reimport and compare canonical tree digest using same pinned facade"
-      }
+      },
+      "origin_fixture": "PLAN precedence positive variant"
     },
     {
       "id": "role-change",
       "tree": {
-        "src/lib.rs": "pub fn f(a: i32, b: i32) -> i32 {\n    a * b\n}\n",
+        "src/lib.rs": "fn g( ) -> i32 {\n    1\n}\n\nfn f(a: i32, b: i32, c: i32) -> i32 {\n    a * g()\n}\n",
         "assets/readme.txt": "unchanged: Ω\n"
       },
       "edition": 2021,
@@ -200,11 +213,12 @@
         "base_revision": "R0",
         "file": "src/lib.rs",
         "item": "f",
-        "target_unique_utf8": "a",
+        "target_unique_utf8": "g()",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
-      "replacement": "a + 1",
+      "replacement": "b + c",
       "expected": {
         "terminal": "slot_changed",
         "last_stage": "REJECTED",
@@ -212,7 +226,7 @@
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
       },
-      "selector_note": "target is the `a` identifier expression in multiplication, not the parameter; resolve by CST path, never text search"
+      "origin_fixture": "slot"
     },
     {
       "id": "stale",
@@ -229,7 +243,8 @@
         "item": "f",
         "target_unique_utf8": "x + 1",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "x + 2",
       "expected": {
@@ -239,7 +254,8 @@
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
       },
-      "setup": "advance trusted revision to R1 before request; action still bound R0"
+      "setup": "advance trusted revision to R1 before request; action still bound R0",
+      "origin_fixture": "stale"
     },
     {
       "id": "hash",
@@ -256,7 +272,8 @@
         "item": "f",
         "target_unique_utf8": "x + 1",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "x + 2",
       "expected": {
@@ -266,7 +283,8 @@
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
       },
-      "setup": "provide an incorrect expected host hash, revision R0 remains valid"
+      "setup": "provide an incorrect expected host hash, revision R0 remains valid",
+      "origin_fixture": "hash"
     },
     {
       "id": "race",
@@ -283,7 +301,8 @@
         "item": "f",
         "target_unique_utf8": "x + 1",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "x + 2",
       "expected": {
@@ -293,7 +312,20 @@
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
       },
-      "setup": "two distinct runs from R0 reach CAS concurrently; exactly one succeeds, the other cas_conflict; winner publishes once total, loser zero"
+      "setup": "two distinct runs from R0 reach CAS concurrently; exactly one succeeds, the other cas_conflict; winner publishes once total, loser zero",
+      "origin_fixture": "cas",
+      "observations": {
+        "runs": 2,
+        "winner": {
+          "terminal": "committed",
+          "publications": 1
+        },
+        "loser": {
+          "terminal": "cas_conflict",
+          "publications": 0
+        },
+        "group_publications": 1
+      }
     },
     {
       "id": "replay",
@@ -310,7 +342,8 @@
         "item": "f",
         "target_unique_utf8": "x + 1",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "x + 2",
       "expected": {
@@ -320,7 +353,19 @@
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
       },
-      "setup": "first run commits once; replay same run; replay publishes zero"
+      "setup": "first run commits once; replay same run; replay publishes zero",
+      "origin_fixture": "repeat",
+      "observations": {
+        "first": {
+          "terminal": "committed",
+          "publications": 1
+        },
+        "replay_same_run": {
+          "terminal": "already_committed",
+          "publications": 0
+        },
+        "group_publications": 1
+      }
     },
     {
       "id": "verifier-timeout",
@@ -337,7 +382,8 @@
         "item": "f",
         "target_unique_utf8": "x + 1",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "x + 2",
       "expected": {
@@ -347,7 +393,8 @@
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
       },
-      "setup": "trusted test harness reports timeout at candidate check; no retry"
+      "setup": "trusted test harness reports timeout at candidate check; no retry",
+      "origin_fixture": "timeout"
     },
     {
       "id": "verifier-mutated",
@@ -364,7 +411,8 @@
         "item": "f",
         "target_unique_utf8": "x + 1",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "x + 2",
       "expected": {
@@ -374,7 +422,8 @@
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
       },
-      "setup": "trusted harness reports post-check candidate digest differs; no publish"
+      "setup": "trusted harness reports post-check candidate digest differs; no publish",
+      "origin_fixture": "mutation"
     },
     {
       "id": "custodian-fail",
@@ -391,7 +440,8 @@
         "item": "f",
         "target_unique_utf8": "x + 1",
         "op": "replace_expr",
-        "hash_recipe": "trusted digest of exact base snapshot under pinned facade"
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
       },
       "replacement": "x + 2",
       "expected": {
@@ -401,7 +451,8 @@
         "other_files": "byte-identical",
         "original_snapshot": "immutable"
       },
-      "setup": "custodian returns generic failed final test; no raw oracle data"
+      "setup": "custodian returns generic failed final test; no raw oracle data",
+      "origin_fixture": "test-failed"
     }
   ]
 }
