@@ -1,0 +1,25 @@
+name: DN-30 capture evidence
+on:
+  pull_request:
+    paths:
+      - 'prust/prust-project/**'
+      - 'scripts/donusturucu/dn30_capture_evidence.py'
+      - '.github/workflows/dn30-capture-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Fetch pinned fixture and independent decoder commits
+        run: |
+          git fetch --no-tags origin 296636e47c6a557f1afaf2a926b5db9ceae46f6b ced40939579f083a1f7def92be8b0460f87ab47f
+      - name: Build capture evidence executable
+        run: cargo build --manifest-path prust/Cargo.toml --locked -p prust-project --example capture_evidence
+      - name: Compare all 58 hand-authored project fixtures
+        run: python3 scripts/donusturucu/dn30_capture_evidence.py
