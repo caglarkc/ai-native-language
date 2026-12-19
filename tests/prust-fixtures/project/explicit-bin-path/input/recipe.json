@@ -1,0 +1,23 @@
+{
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d2022637573746f6d220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303231220a6175746f62696e73203d2066616c73650a5b5b62696e5d5d0a6e616d65203d202272756e6e6572220a70617468203d2022746f6f6c732f72756e2e7273220a"
+    },
+    {
+      "path_hex": "746f6f6c73",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "746f6f6c732f72756e2e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "666e206d61696e2829207b7d0a"
+    }
+  ],
+  "environment": {},
+  "materialization": "isolated root; no source execution"
+}

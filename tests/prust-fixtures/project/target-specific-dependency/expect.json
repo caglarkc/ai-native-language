@@ -1,0 +1,52 @@
+{
+  "source": "manual v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d20227461726765746564220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303231220a5b7461726765742e2763666728756e697829272e646570656e64656e636965735d0a68656c706572203d207b2070617468203d202268656c70657222207d0a"
+    },
+    {
+      "path_hex": "68656c706572",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "68656c7065722f436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d202268656c706572220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303231220a"
+    },
+    {
+      "path_hex": "68656c7065722f737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "68656c7065722f7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f2068656c7065720a"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f20726f6f740a"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "cargo_model": "unix-only path dependency depends on analysis context",
+  "source_identifiers_declared": [],
+  "occurrences": "none asserted beyond listed declarations",
+  "rust_level": "deepest verified L2, else L1, else L0 with reported fallback",
+  "other_file_level": "L0",
+  "opacity": "macro calls and attributes opaque under spec; no expansions assumed",
+  "runtime_evidence": "not run"
+}

@@ -1,0 +1,33 @@
+{
+  "source": "manual v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d2022696e6c696e655f6d6f64220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303231220a"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "6d6f6420696e6e6572207b20666e20776f726b2829207b7d207d0a"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "cargo_model": "inline inner module owns work",
+  "source_identifiers_declared": [
+    "inner",
+    "work"
+  ],
+  "occurrences": "none asserted beyond listed declarations",
+  "rust_level": "deepest verified L2, else L1, else L0 with reported fallback",
+  "other_file_level": "L0",
+  "opacity": "macro calls and attributes opaque under spec; no expansions assumed",
+  "runtime_evidence": "not run"
+}

@@ -1,0 +1,56 @@
+{
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b776f726b73706163655d0a6d656d62657273203d205b226f6c64222c20226e6577225d0a7265736f6c766572203d202232220a"
+    },
+    {
+      "path_hex": "6e6577",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6e65772f436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d20226e6577220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303231220a"
+    },
+    {
+      "path_hex": "6e65772f737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6e65772f7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f206e65770a"
+    },
+    {
+      "path_hex": "6f6c64",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6f6c642f436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d20226f6c64220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303135220a"
+    },
+    {
+      "path_hex": "6f6c642f737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "6f6c642f7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f206f6c640a"
+    }
+  ],
+  "environment": {},
+  "materialization": "isolated root; no source execution"
+}

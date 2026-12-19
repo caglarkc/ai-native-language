@@ -1,0 +1,36 @@
+{
+  "source": "manual v0.2 §2, §4–5 and PLAN §9.3",
+  "entries": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "5b7061636b6167655d0a6e616d65203d2022696e63220a76657273696f6e203d2022302e312e30220a65646974696f6e203d202232303231220a"
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path_hex": "7372632f667261676d656e742e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "2f2f20696e636c7564656420667261676d656e740a"
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "mode": "0644",
+      "content_hex": "696e636c756465212822667261676d656e742e727322293b0a"
+    }
+  ],
+  "excluded_paths_hex": [],
+  "cargo_model": "include macro retains relative fragment; no expansion asserted",
+  "source_identifiers_declared": [],
+  "occurrences": "none asserted beyond listed declarations",
+  "rust_level": "deepest verified L2, else L1, else L0 with reported fallback",
+  "other_file_level": "L0",
+  "opacity": "macro calls and attributes opaque under spec; no expansions assumed",
+  "runtime_evidence": "not run"
+}
