@@ -15,3 +15,7 @@ The change passes metadata alongside tensors and removes it before the model;
 seen IDs record training_step consumption rather than collator invocation.
 Schedule, seed, masks, checkpoint cadence and phase claims are unchanged. This
 does not prove live restore parity or authorize another GPU run.
+
+A bounded allowlist stage is emitted by the worker on caught failure; the parent
+never displays raw stderr. Unknown or malformed markers remain unknown. A stage
+is diagnostic, not proof of root cause, receipt publication or GPU success.

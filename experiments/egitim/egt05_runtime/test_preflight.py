@@ -15,6 +15,16 @@ def probe(count):
     return {"schema":3,"kind":"synthetic_gradient_probe","warmup_steps":4,"total_steps":4,"updates":updates}
 
 class TestPreflight(unittest.TestCase):
+    def test_failure_stage_is_strict_and_redacted(self):
+        self.assertEqual(preflight._diagnostic_stage(b"private data\\nEGT07_STAGE=training\\n"), "training")
+        for value in (b"", b"EGT07_STAGE=private\\n", b"EGT07_STAGE=training EXTRA\\n",
+                      b"EGT07_STAGE=training\\nprivate path\\n", b"\\xff"):
+            with self.subTest(value=value):
+                self.assertEqual(preflight._diagnostic_stage(value), "unknown")
+        with self.assertRaisesRegex(RuntimeError, "stage: training") as error:
+            preflight._watch([sys.executable, "-c", "import sys; sys.stderr.write('secret-path\\\\nEGT07_STAGE=training\\\\n'); sys.exit(1)"], b"", 5, {})
+        self.assertNotIn("secret-path", str(error.exception))
+
     def test_watchdog_kills_only_own_benign_child(self):
         with self.assertRaises(TimeoutError):
             preflight._watch([sys.executable, "-c", "import time; time.sleep(10)"], b"", 0.2, {})
