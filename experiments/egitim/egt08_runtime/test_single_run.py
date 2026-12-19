@@ -39,4 +39,23 @@ class TestRun(unittest.TestCase):
             with self.assertRaises(ValueError): r.begin({}, {k:"a"*64 for k in IDENTITY},rt)
             rt.verify_dataset=lambda x:(127,16)
             with self.assertRaises(ValueError): r.begin({k:"a"*64 for k in GATES},{k:"a"*64 for k in IDENTITY},rt)
+    def test_second_interruption_and_step31_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            r=SingleRun(Path(d),"one"); identity={k:"a"*64 for k in IDENTITY}; gates={k:"b"*64 for k in GATES}; rt=Runtime(True)
+            r.begin(gates,identity,rt); self.assertEqual(r.execute(rt),"resumable")
+            rt.interruption=True
+            with self.assertRaises(EnvironmentalInterruption): r.execute(rt)
+            with self.assertRaises(ValueError): r.execute(rt)
+        with tempfile.TemporaryDirectory() as d:
+            r=SingleRun(Path(d),"one"); identity={k:"a"*64 for k in IDENTITY}; gates={k:"b"*64 for k in GATES}; rt=Runtime()
+            rt.execute_owned_phase=lambda run,ident,checkpoint:{"status":"complete","step":31,"checkpoint":cp(run,ident,31)}
+            r.begin(gates,identity,rt)
+            with self.assertRaises(ValueError): r.execute(rt)
+    def test_cross_run_and_dataset_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            r=SingleRun(Path(d),"one"); identity={k:"a"*64 for k in IDENTITY}; rt=Runtime()
+            item=cp("other",identity,16)
+            with self.assertRaises(ValueError): r._checkpoint(item,identity,rt)
+            item=cp("one",identity,16); item["dataset_sha256"]="b"*64
+            with self.assertRaises(ValueError): r._checkpoint(item,identity,rt)
 if __name__ == "__main__": unittest.main()
