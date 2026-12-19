@@ -1,0 +1,476 @@
+{
+  "schema_version": 1,
+  "status": "expected-only; not execution evidence",
+  "default_encoding": "UTF-8, exact literal bytes; JSON escape sequences decoded",
+  "target_selection": "unique target bytes and authorized CST path; selected bytes must occur exactly once in source",
+  "defaults": {
+    "source_tree_snapshot": "R0, immutable",
+    "baseline": "trusted positive baseline before candidate check",
+    "model_calls": 1,
+    "ra_calls_max": 1,
+    "extra_unlisted_files": "absent",
+    "crate_profile": "future trusted pinned crate profile supplies package metadata and dependencies, not modeled as source tree; profile and bytes must be recorded before execution",
+    "counter_scope": "per request; stale/hash prebinding and same-run replay use model=0 and ra=0"
+  },
+  "cases": [
+    {
+      "id": "expr-utf8-crlf",
+      "tree": {
+        "src/lib.rs": "// café\r\npub fn f(x: i32) -> i32 {\r\n    x + 1\r\n}\r\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2024,
+      "binding": {
+        "run": "fixture-expr-utf8-crlf",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "x + 1",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "x + 2",
+      "expected": {
+        "terminal": "committed",
+        "last_stage": "COMMITTED",
+        "publications": 1,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable",
+        "tree": {
+          "src/lib.rs": "// café\r\npub fn f(x: i32) -> i32 {\r\n    x + 2\r\n}\r\n",
+          "assets/readme.txt": "unchanged: Ω\n"
+        },
+        "roundtrip": "export bytes equal expected tree; reimport and compare canonical tree digest using same pinned facade"
+      },
+      "origin_fixture": "crlf"
+    },
+    {
+      "id": "body",
+      "tree": {
+        "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    x + 1\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-body",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "{\n    x + 1\n}",
+        "op": "replace_fn_body",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "{\n    x + 2\n}",
+      "expected": {
+        "terminal": "committed",
+        "last_stage": "COMMITTED",
+        "publications": 1,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable",
+        "tree": {
+          "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    x + 2\n}\n",
+          "assets/readme.txt": "unchanged: Ω\n"
+        },
+        "roundtrip": "export bytes equal expected tree; reimport and compare canonical tree digest using same pinned facade"
+      },
+      "origin_fixture": "body-ok"
+    },
+    {
+      "id": "opaque-sibling",
+      "tree": {
+        "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    let y = stringify!(opaque);\n    x + 1\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-opaque-sibling",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "x + 1",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "x + 2",
+      "expected": {
+        "terminal": "committed",
+        "last_stage": "COMMITTED",
+        "publications": 1,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable",
+        "tree": {
+          "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    let y = stringify!(opaque);\n    x + 2\n}\n",
+          "assets/readme.txt": "unchanged: Ω\n"
+        },
+        "roundtrip": "export bytes equal expected tree; reimport and compare canonical tree digest using same pinned facade"
+      },
+      "origin_fixture": "opaque-sibling"
+    },
+    {
+      "id": "opaque-ancestor",
+      "tree": {
+        "src/lib.rs": "macro_rules! m { ($e:expr) => { $e } }\npub fn f() -> i32 {\n    m!(1 + 2)\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-opaque-ancestor",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "1 + 2",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "2 + 3",
+      "expected": {
+        "terminal": "opaque_boundary",
+        "last_stage": "REJECTED",
+        "publications": 0,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable"
+      },
+      "origin_fixture": "PLAN opacity ancestor variant",
+      "setup": "attempted bytes inside macro token-tree; no typed path is manufactured; prebinding opaque_boundary when classified by facade"
+    },
+    {
+      "id": "opaque-target",
+      "tree": {
+        "src/lib.rs": "pub fn f() -> i32 {\n    stringify!(1).len() as i32\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-opaque-target",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "stringify!(1)",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "stringify!(2)",
+      "expected": {
+        "terminal": "opaque_boundary",
+        "last_stage": "REJECTED",
+        "publications": 0,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable"
+      },
+      "origin_fixture": "opaque"
+    },
+    {
+      "id": "precedence",
+      "tree": {
+        "src/lib.rs": "pub fn f(a: i32, b: i32) -> i32 {\n    a * b\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-precedence",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "a * b",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "a * (b + 1)",
+      "expected": {
+        "terminal": "committed",
+        "last_stage": "COMMITTED",
+        "publications": 1,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable",
+        "tree": {
+          "src/lib.rs": "pub fn f(a: i32, b: i32) -> i32 {\n    a * (b + 1)\n}\n",
+          "assets/readme.txt": "unchanged: Ω\n"
+        },
+        "roundtrip": "export bytes equal expected tree; reimport and compare canonical tree digest using same pinned facade"
+      },
+      "origin_fixture": "PLAN precedence positive variant"
+    },
+    {
+      "id": "role-change",
+      "tree": {
+        "src/lib.rs": "fn g( ) -> i32 {\n    1\n}\n\nfn f(a: i32, b: i32, c: i32) -> i32 {\n    a * g()\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-role-change",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "g()",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "b + c",
+      "expected": {
+        "terminal": "slot_changed",
+        "last_stage": "REJECTED",
+        "publications": 0,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable"
+      },
+      "origin_fixture": "slot"
+    },
+    {
+      "id": "stale",
+      "tree": {
+        "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    x + 1\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-stale",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "x + 1",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "x + 2",
+      "expected": {
+        "terminal": "stale_revision",
+        "last_stage": "REJECTED",
+        "publications": 0,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable"
+      },
+      "setup": "advance trusted revision to R1 before request; action still bound R0",
+      "origin_fixture": "stale",
+      "call_overrides": {
+        "model": 0,
+        "ra": 0
+      }
+    },
+    {
+      "id": "hash",
+      "tree": {
+        "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    x + 1\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-hash",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "x + 1",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "x + 2",
+      "expected": {
+        "terminal": "hash_mismatch",
+        "last_stage": "REJECTED",
+        "publications": 0,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable"
+      },
+      "setup": "provide an incorrect expected host hash, revision R0 remains valid",
+      "origin_fixture": "hash",
+      "call_overrides": {
+        "model": 0,
+        "ra": 0
+      }
+    },
+    {
+      "id": "race",
+      "tree": {
+        "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    x + 1\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-race",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "x + 1",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "x + 2",
+      "expected": {
+        "terminal": "cas_conflict",
+        "last_stage": "REJECTED",
+        "publications": 0,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable"
+      },
+      "setup": "two distinct runs from R0 reach CAS concurrently; exactly one succeeds, the other cas_conflict; winner publishes once total, loser zero",
+      "origin_fixture": "cas",
+      "observations": {
+        "runs": 2,
+        "winner": {
+          "terminal": "committed",
+          "publications": 1
+        },
+        "loser": {
+          "terminal": "cas_conflict",
+          "publications": 0
+        },
+        "group_publications": 1,
+        "run_ids": [
+          "fixture-race-a",
+          "fixture-race-b"
+        ]
+      }
+    },
+    {
+      "id": "replay",
+      "tree": {
+        "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    x + 1\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-replay",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "x + 1",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "x + 2",
+      "expected": {
+        "terminal": "already_committed",
+        "last_stage": "REJECTED",
+        "publications": 0,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable"
+      },
+      "setup": "first run commits once; replay same run; replay publishes zero",
+      "origin_fixture": "repeat",
+      "observations": {
+        "first": {
+          "terminal": "committed",
+          "publications": 1
+        },
+        "replay_same_run": {
+          "terminal": "already_committed",
+          "publications": 0
+        },
+        "group_publications": 1
+      },
+      "call_overrides": {
+        "model": 0,
+        "ra": 0
+      }
+    },
+    {
+      "id": "verifier-timeout",
+      "tree": {
+        "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    x + 1\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-verifier-timeout",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "x + 1",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "x + 2",
+      "expected": {
+        "terminal": "timeout",
+        "last_stage": "REJECTED",
+        "publications": 0,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable"
+      },
+      "setup": "trusted test harness reports timeout at candidate check; no retry",
+      "origin_fixture": "timeout"
+    },
+    {
+      "id": "verifier-mutated",
+      "tree": {
+        "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    x + 1\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-verifier-mutated",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "x + 1",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "x + 2",
+      "expected": {
+        "terminal": "verifier_mutated",
+        "last_stage": "REJECTED",
+        "publications": 0,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable"
+      },
+      "setup": "trusted harness reports post-check candidate digest differs; no publish",
+      "origin_fixture": "mutation"
+    },
+    {
+      "id": "custodian-fail",
+      "tree": {
+        "src/lib.rs": "pub fn f(x: i32) -> i32 {\n    x + 1\n}\n",
+        "assets/readme.txt": "unchanged: Ω\n"
+      },
+      "edition": 2021,
+      "binding": {
+        "run": "fixture-custodian-fail",
+        "target_id": "t1",
+        "base_revision": "R0",
+        "file": "src/lib.rs",
+        "item": "f",
+        "target_unique_utf8": "x + 1",
+        "op": "replace_expr",
+        "expected_target_hash": "trusted canonical target digest under independently pinned provider; computed from selected original target, never the tree digest",
+        "base_tree_digest": "separate trusted canonical tree digest under pinned provider"
+      },
+      "replacement": "x + 2",
+      "expected": {
+        "terminal": "test_failed",
+        "last_stage": "REJECTED",
+        "publications": 0,
+        "other_files": "byte-identical",
+        "original_snapshot": "immutable"
+      },
+      "setup": "custodian returns generic failed final test; no raw oracle data",
+      "origin_fixture": "test-failed"
+    }
+  ]
+}
