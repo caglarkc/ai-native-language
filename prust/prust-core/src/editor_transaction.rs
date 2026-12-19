@@ -183,3 +183,171 @@ impl MemoryStore {
         Ok((state.revision.clone(), state.source.clone()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Op, accept_model_action, bind};
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use std::sync::Barrier;
+    struct Rustfmt;
+    impl Formatter for Rustfmt {
+        fn format(&self, source: &str) -> Result<String, Reject> {
+            let mut child = Command::new("rustfmt")
+                .args(["--edition", "2024", "--emit", "stdout"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| Reject::FormatFailed)?;
+            child
+                .stdin
+                .take()
+                .ok_or(Reject::FormatFailed)?
+                .write_all(source.as_bytes())
+                .map_err(|_| Reject::FormatFailed)?;
+            let result = child.wait_with_output().map_err(|_| Reject::FormatFailed)?;
+            if !result.status.success() {
+                return Err(Reject::FormatFailed);
+            }
+            String::from_utf8(result.stdout).map_err(|_| Reject::FormatFailed)
+        }
+    }
+    struct Identity;
+    impl Formatter for Identity {
+        fn format(&self, source: &str) -> Result<String, Reject> {
+            Ok(source.into())
+        }
+    }
+    struct Checks(bool);
+    impl CandidateChecks for Checks {
+        fn baseline(&self, _: &str) -> Result<(), Reject> {
+            Ok(())
+        }
+        fn check(&self, _: &str) -> Result<(), Reject> {
+            if self.0 {
+                Ok(())
+            } else {
+                Err(Reject::CheckFailed)
+            }
+        }
+        fn test(&self, _: &str) -> Result<(), Reject> {
+            Ok(())
+        }
+    }
+    fn binding<'a>(run: &'a str, hash: &'a str) -> Binding<'a> {
+        Binding {
+            authorized: true,
+            run_id: run,
+            file_id: "file",
+            item_path: "fn",
+            node_path: "expr",
+            revision: "r1",
+            expected_hash: hash,
+            target_id: "T",
+            op: Op::ReplaceExpr,
+            kind: TargetKind::Expression,
+        }
+    }
+    fn message(replacement: &str) -> Vec<u8> {
+        format!(r#"{{"schema_version":1,"op":"replace_expr","target_id":"T","replacement":"{replacement}"}}"#).into_bytes()
+    }
+    #[test]
+    fn real_rustfmt_idempotent_and_failure_atomic() {
+        let original = "fn f() -> i32 {\n    1\n}\n";
+        let Some(start) = original.find('1') else {
+            panic!("fixture")
+        };
+        let hash = digest("1");
+        let b = binding("r", &hash);
+        let Ok(bound) = bind(&b, "r1", &hash) else {
+            panic!("bind")
+        };
+        let msg = message("2");
+        let Ok(action) = accept_model_action(&bound, "assistant", &msg) else {
+            panic!("action")
+        };
+        let Ok(store) = MemoryStore::new(&b, original, start, start + 1) else {
+            panic!("store")
+        };
+        assert_eq!(
+            store.apply(&action, RustEdition::E2024, &Rustfmt, &Checks(false)),
+            Err(Reject::CheckFailed)
+        );
+        assert_eq!(store.snapshot().map(|v| v.1), Ok(original.into()));
+        assert!(
+            store
+                .apply(&action, RustEdition::E2024, &Rustfmt, &Checks(true))
+                .is_ok()
+        );
+        assert_eq!(
+            store.snapshot().map(|v| v.1),
+            Ok(original.replacen('1', "2", 1))
+        );
+        assert_eq!(
+            store.apply(&action, RustEdition::E2024, &Rustfmt, &Checks(true)),
+            Err(Reject::AlreadyCommitted)
+        );
+    }
+    struct Rendezvous<'a>(&'a Barrier);
+    impl CandidateChecks for Rendezvous<'_> {
+        fn baseline(&self, _: &str) -> Result<(), Reject> {
+            self.0.wait();
+            Ok(())
+        }
+        fn check(&self, _: &str) -> Result<(), Reject> {
+            Ok(())
+        }
+        fn test(&self, _: &str) -> Result<(), Reject> {
+            Ok(())
+        }
+    }
+    #[test]
+    fn simultaneous_publish_has_one_winner() {
+        let original = "// ü\r\nfn f() -> i32 { 1 }\r\n";
+        let Some(start) = original.find('1') else {
+            panic!("fixture")
+        };
+        let hash = digest("1");
+        let b1 = binding("a", &hash);
+        let b2 = binding("b", &hash);
+        let Ok(bound1) = bind(&b1, "r1", &hash) else {
+            panic!("bind")
+        };
+        let Ok(bound2) = bind(&b2, "r1", &hash) else {
+            panic!("bind")
+        };
+        let msg1 = message("2");
+        let msg2 = message("3");
+        let Ok(a) = accept_model_action(&bound1, "assistant", &msg1) else {
+            panic!("action")
+        };
+        let Ok(b) = accept_model_action(&bound2, "assistant", &msg2) else {
+            panic!("action")
+        };
+        let Ok(store) = MemoryStore::new(&b1, original, start, start + 1) else {
+            panic!("store")
+        };
+        let barrier = Barrier::new(2);
+        std::thread::scope(|scope| {
+            let first = scope
+                .spawn(|| store.apply(&a, RustEdition::E2024, &Identity, &Rendezvous(&barrier)));
+            let second = scope
+                .spawn(|| store.apply(&b, RustEdition::E2024, &Identity, &Rendezvous(&barrier)));
+            let Ok(x) = first.join() else {
+                panic!("thread")
+            };
+            let Ok(y) = second.join() else {
+                panic!("thread")
+            };
+            assert_eq!(usize::from(x.is_ok()) + usize::from(y.is_ok()), 1);
+            assert!(x == Err(Reject::CasConflict) || y == Err(Reject::CasConflict));
+        });
+        let Ok((_, result)) = store.snapshot() else {
+            panic!("snapshot")
+        };
+        assert!(result.starts_with("// ü\r\n"));
+        assert!(result.ends_with(" }\r\n"));
+    }
+}
