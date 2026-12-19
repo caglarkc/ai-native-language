@@ -83,7 +83,14 @@ fn project_records_enums_references_and_source_order() {
         row(&[5, 0, 1, 0, 3, 6, 0, 0]),
         row(&[5, 0, 1, 0, 3, 0, 3, 0]),
     ] {
-        assert!(check(vec![pkg.clone(), target.clone(), bad]).is_err());
+        let prefix = if bad.first() == Some(&1) {
+            vec![pkg.clone()]
+        } else {
+            vec![pkg.clone(), target.clone()]
+        };
+        let mut records = prefix;
+        records.push(bad);
+        assert!(check(records).is_err());
     }
     assert!(check(vec![pkg.clone(), row(&[0, 1, 0, 1, 0, 1])]).is_err());
     assert!(check(vec![pkg.clone(), row(&[0, 1, 0, 1, 1, 1])]).is_ok());
