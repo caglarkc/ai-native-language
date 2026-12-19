@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import Mock
 import diagnostic_operator as op
 
@@ -27,6 +29,20 @@ class Tests(unittest.TestCase):
             else:
                 self.assertEqual(op.matrix(*args),{"status":"complete"})
             self.assertEqual(len(backend.calls),expected)
+    def test_bundle_exclusive_and_verified(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory).resolve()
+            for name in op.safety.SOURCE_FILES:
+                path=root/name
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_bytes(b"synthetic source")
+            destination=root/"bundle.json"
+            digest=op.make_bundle(root,destination)
+            self.assertTrue(op.safety.verify_bundle(root,destination,digest))
+            with self.assertRaises(FileExistsError): op.make_bundle(root,destination)
+            (root/op.safety.SOURCE_FILES[0]).write_bytes(b"changed")
+            with self.assertRaises(ValueError): op.safety.verify_bundle(root,destination,digest)
+
     def test_deadline_and_disk(self):
         backend=Backend();ledger=Mock()
         with self.assertRaises(ValueError): op.matrix(backend,{"gpu":"fixture"},{"bundle_sha256":H},[str(i) for i in range(15)],lambda:99,100,1,ledger)
