@@ -8,6 +8,7 @@ pub enum Error {
     UnsortedPool,
     MissingString,
     Limit,
+    InvalidTree,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnknownKind {
@@ -16,7 +17,8 @@ pub struct UnknownKind {
 }
 
 /// The caller creates one globally sorted, unique UTF-8 pool for the package.
-/// UnknownKind entries provide input to IMPORT_REPORT tag 6.
+/// UnknownKind entries provide input to IMPORT_REPORT tag 6. Structural closure is
+/// checked here; the codec consumer must still validate kind categories and file hashes.
 pub fn materialize(
     file: u64,
     parsed: &Parsed,
@@ -27,6 +29,28 @@ pub fn materialize(
         _ => false,
     }) {
         return Err(Error::UnsortedPool);
+    }
+    let mut child_stack: Vec<u64> = Vec::new();
+    if !matches!(parsed.records.first(), Some(Record::Node { .. })) {
+        return Err(Error::InvalidTree);
+    }
+    for (index, item) in parsed.records.iter().enumerate() {
+        if index != 0 {
+            while child_stack.last() == Some(&0) {
+                child_stack.pop();
+            }
+            let remaining = child_stack.last_mut().ok_or(Error::InvalidTree)?;
+            *remaining = remaining.checked_sub(1).ok_or(Error::InvalidTree)?;
+        }
+        if let Record::Node { children, .. } = item {
+            child_stack.push(*children);
+        }
+    }
+    while child_stack.last() == Some(&0) {
+        child_stack.pop();
+    }
+    if !child_stack.is_empty() {
+        return Err(Error::InvalidTree);
     }
     let mut records = Vec::new();
     let mut unknown = Vec::new();
@@ -73,12 +97,20 @@ mod tests {
     #[test]
     fn requires_canonical_global_pool() {
         let parsed = Parsed {
-            records: vec![Record::Token {
-                kind: 118,
-                text: "b".into(),
-                start: 0,
-                end: 1,
-            }],
+            records: vec![
+                Record::Node {
+                    kind: 269,
+                    children: 1,
+                    start: 0,
+                    end: 1,
+                },
+                Record::Token {
+                    kind: 118,
+                    text: "b".into(),
+                    start: 0,
+                    end: 1,
+                },
+            ],
             parse_errors: 0,
         };
         assert!(materialize(0, &parsed, &["a", "b"]).is_ok());
@@ -87,5 +119,25 @@ mod tests {
             Err(Error::UnsortedPool)
         );
         assert_eq!(materialize(0, &parsed, &["a"]), Err(Error::MissingString));
+        let broken = Parsed {
+            records: vec![Record::Token {
+                kind: 118,
+                text: "b".into(),
+                start: 0,
+                end: 1,
+            }],
+            parse_errors: 0,
+        };
+        assert_eq!(materialize(0, &broken, &["b"]), Err(Error::InvalidTree));
+        let broken = Parsed {
+            records: vec![Record::Node {
+                kind: 269,
+                children: 1,
+                start: 0,
+                end: 0,
+            }],
+            parse_errors: 0,
+        };
+        assert_eq!(materialize(0, &broken, &[]), Err(Error::InvalidTree));
     }
 }
