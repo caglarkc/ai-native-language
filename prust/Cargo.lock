@@ -866,6 +866,7 @@ dependencies = [
 name = "prust-ra-adapter"
 version = "0.1.0"
 dependencies = [
+ "prust-format",
  "ra_ap_ide",
  "ra_ap_ide_db",
  "ra_ap_syntax",
