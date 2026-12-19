@@ -7,10 +7,20 @@
       "mode": "0755"
     }
   ],
-  "level": "L0 for normal non-Rust files; not applicable to directories and links",
-  "opacity": "not applicable",
   "symbols": [],
   "occurrences": [],
   "export_error_class": null,
-  "note": "Boş dizin korunur."
+  "note": "Boş dizin korunur.",
+  "file_expectations": [
+    {
+      "path_hex": "656d707479",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": []
+    }
+  ],
+  "cargo_model_manual": "no Cargo project; empty directory retained",
+  "target_error": null
 }

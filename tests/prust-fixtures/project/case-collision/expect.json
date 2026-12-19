@@ -14,10 +14,32 @@
       "content_hex": "61"
     }
   ],
-  "level": "L0 for normal non-Rust files; not applicable to directories and links",
-  "opacity": "not applicable",
   "symbols": [],
   "occurrences": [],
   "export_error_class": "unrepresentable target",
-  "note": "Büyük-küçük harfe duyarlı kaynakta iki yol korunur; temsil edemeyen hedefte açık export hatası gerekir."
+  "note": "Büyük-küçük harfe duyarlı kaynakta iki yol korunur; temsil edemeyen hedefte açık export hatası gerekir.",
+  "file_expectations": [
+    {
+      "path_hex": "41",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "non-Rust file",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "61",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "non-Rust file",
+      "symbols": [],
+      "occurrences": []
+    }
+  ],
+  "cargo_model_manual": "no Cargo project; A and a distinct on case-sensitive source",
+  "target_error": {
+    "class": "unrepresentable case collision",
+    "condition": "export to case-insensitive target",
+    "required": "explicit error without renaming"
+  }
 }

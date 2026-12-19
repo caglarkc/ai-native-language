@@ -31,10 +31,56 @@
     }
   ],
   "files": "byte-identical on export",
-  "level": "non-Rust files L0; Rust files deepest verified L2, L1 or L0 with reported fallback",
-  "opacity": "as reported for source constructs; macro contents remain opaque",
-  "symbols_and_occurrences": "not asserted by this source-tree case",
   "error_class": null,
   "coverage": "include_bytes binary asset",
-  "runtime_evidence": "not run"
+  "runtime_evidence": "not run",
+  "file_expectations": [
+    {
+      "path_hex": "436172676f2e746f6d6c",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "non-Rust file",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "617373657473",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "6173736574732f646174612e62696e",
+      "kind": "file",
+      "level_expected": "L0",
+      "opacity": "non-Rust file",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "737263",
+      "kind": "directory",
+      "level": "not applicable",
+      "opacity": "not applicable",
+      "symbols": [],
+      "occurrences": []
+    },
+    {
+      "path_hex": "7372632f6c69622e7273",
+      "kind": "file",
+      "level_expected": "L2 when verified lossless",
+      "opacity": "include_bytes macro opaque",
+      "symbols": [
+        "DATA"
+      ],
+      "occurrences_or_reason": [
+        "include_bytes macro retained, not expanded"
+      ],
+      "spec_question": "§5 requires fallback on L2 validation failure"
+    }
+  ],
+  "cargo_model_manual": "app edition 2015; include_bytes references assets/data.bin",
+  "target_error": null
 }
