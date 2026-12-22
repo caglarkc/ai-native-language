@@ -71,7 +71,7 @@ class TestOperatorEntry(unittest.TestCase):
 
 
 class TestRealBackendRoute(unittest.TestCase):
-    def exercise(self, mismatch=None):
+    def exercise(self, mismatch=None, gpu_name="A100-SXM4-40GB"):
         import json
         import hashlib
         import guard
@@ -89,6 +89,8 @@ class TestRealBackendRoute(unittest.TestCase):
             operator_file=source/"diagnostic_operator.py"; operator_file.write_text("fixture")
             for name in ("model","env","cache"): (root/name).mkdir()
             p=plan(root); p["operator_sha256"]=digest(operator_file)
+            p["profile"].update(gpu_name=gpu_name, gpu_total_bytes=42405855232,
+                                driver_version="580.82.07", torch_version="2.8.0+cu128")
             common={"model":str(root/"model"),"environment":str(root/"env"),"cache":str(root/"cache")}
             p["model_dir"]=common["model"]
             ids=synthetic_snapshot.stream_order(4)
@@ -166,6 +168,36 @@ class TestRealBackendRoute(unittest.TestCase):
         for mismatch, count in ((None,4),("missing",1),("baseline",2),("split",3),("checkpoint",3)):
             with self.subTest(mismatch=mismatch):
                 self.assertEqual(len(self.exercise(mismatch)),count)
+
+    def test_observed_and_legacy_names_through_real_backend(self):
+        for name in ("NVIDIA A100-SXM4-40GB", "A100-SXM4-40GB"):
+            with self.subTest(gpu_name=name):
+                self.assertEqual(len(self.exercise(gpu_name=name)), 4)
+
+    def test_invalid_profiles_stop_before_backend(self):
+        variants = [
+            {"gpu_name": name} for name in (
+                "NVIDIA A100-SXM4-80GB", "A100-SXM4-80GB", "NVIDIA A100-PCIE-40GB",
+                "NVIDIA A100-SXM4-40GB extra", " NVIDIA A100-SXM4-40GB",
+                "NVIDIA A100-SXM4-40GB ", "A100-SXM4-40GB extra", "A100")
+        ] + [{"gpu_name": "NVIDIA A100-SXM4-80GB", "gpu_total_bytes": 85899345920},
+             {"allocation_family": "G4"}, {"allocation_family": "other"},
+             {"gpu_total_bytes": 0}, {"gpu_total_bytes": -1}, {"gpu_total_bytes": True}]
+        for variant in variants:
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as directory:
+                p = plan(Path(directory))
+                p["profile"].update(gpu_name="NVIDIA A100-SXM4-40GB", gpu_total_bytes=42405855232)
+                p["profile"].update(variant)
+                with patch.object(op.safety, "_read_json", return_value=p), \
+                     patch.object(op, "_LiveBackend") as backend:
+                    with self.assertRaises(ValueError):
+                        op.run_plan("unused", H)
+                    backend.assert_not_called()
+
+    def test_names_remain_distinct_profile_digests(self):
+        old = profile()
+        observed = dict(old, gpu_name="NVIDIA A100-SXM4-40GB")
+        self.assertNotEqual(op.safety.profile_digest(old), op.safety.profile_digest(observed))
 
     def test_public_entry_rejects_real_manifest_hash_before_dispatch(self):
         import json
