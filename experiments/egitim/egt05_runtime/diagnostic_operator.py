@@ -122,7 +122,7 @@ def _validate_plan_shape(plan):
     if allocation["deadline_wall_ns"]>allocation["wall_start_ns"]+1800*10**9:
         raise ValueError("allocation limit")
     safety.validate_profile(plan["profile"])
-    if plan["profile"]["gpu_name"]!="A100-SXM4-40GB" or plan["profile"]["allocation_family"]!="A100":
+    if plan["profile"]["gpu_name"] not in ("A100-SXM4-40GB", "NVIDIA A100-SXM4-40GB") or plan["profile"]["allocation_family"]!="A100":
         raise ValueError("profile")
     slotkeys={"root","manifest_path","manifest_sha256","lease_path","lease_sha256","identity"}
     for name in ("primary","secondary"):
