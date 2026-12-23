@@ -1,5 +1,7 @@
 # İki aşamalı P-Rust eğitim planı
 
+CPU öncelikli ortak sıra: [CPU önce entegrasyon planı](../CPU-ONCE-PLANI.md).
+
 [D16](../../decisions/D16-egitim-adayi-ve-colab.md) kullanıcı yönünü kaydeder. Önce Mistral-Nemo 12B ile tek tarifli Rust aksiyon demosu kurulur ve doğrulanır. İkinci aşama, demo kanıtı, gerçek dönüştürücü ve deterministik editör sözleşmesi ile kullanıcı devam kararından sonra Qwen4-35B-A3B'dir. Bu belgeler GPU kullanımı, indirme veya eğitim başlatmaz. [Görevler](gorevler.json), [durum](../../operations/EGITIM-STATUS.md), [yürütücü](../../../prompts/egitim/YURUTUCU_BASLANGIC.md) ve [bağımsız inceleme promptu](../../../prompts/egitim/BAGIMSIZ_PLAN_INCELEME.md) ayrı eğitim koluna aittir.
 
 ## İş bölümü ve ön koşullar
