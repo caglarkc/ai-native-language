@@ -24,15 +24,17 @@ def plan(exchange, shots):
                     "summary_release_sha256":exchange.summary_sha, "task_id":public["id"],
                     "arm":arm, "turn":0, "prompt":prompt}
             items.append(item)
+    if len(items) != 80: raise ValueError("batch size")
+    for item in items: fh.encoded(item)
     batch = {"schema":1, "requests":items}
-    fh.create(os.path.join(exchange.directory, exchange.run + ".initial.json"), batch)
+    fh.create(os.path.join(exchange.directory, exchange.run + ".initial.json"), batch, limit=fh.BATCH_LIMIT)
     return batch
 
 def submit(exchange, batch, task_id, arm, response, validate_action):
     _open(exchange)
     # Caller must supply the persisted, locally trusted plan; never trust a model
     # response to select its own task, arm, or turn.
-    stored = fh.read(os.path.join(exchange.directory, exchange.run + ".initial.json"))
+    stored = fh.read(os.path.join(exchange.directory, exchange.run + ".initial.json"), limit=fh.BATCH_LIMIT)
     if stored != batch or not isinstance(batch, dict) or set(batch) != {"schema", "requests"}:
         raise ValueError("initial batch mismatch")
     if task_id not in exchange.tasks or arm not in ARMS:
@@ -82,7 +84,7 @@ def _request(exchange, task_id, arm, turn):
         raise ValueError("action binding")
     return request
 
-def accept_reply(exchange, task_id, arm, turn, reply_path):
+def accept_reply(exchange, task_id, arm, turn, reply_path, *, trusted_sha256=None):
     _open(exchange)
     req = _request(exchange, task_id, arm, turn)
     # Reserve before reading: absent, malformed and duplicated replies fail closed.
@@ -91,7 +93,8 @@ def accept_reply(exchange, task_id, arm, turn, reply_path):
     fh.create(reservation, {"request_sha256":fh.digest(req)})
     status = "INVALID"
     try:
-        reply = fh.read(reply_path)
+        reply = (fh.read_authenticated(reply_path, trusted_sha256) if trusted_sha256 is not None
+                 else fh.read(reply_path))
         expected = {"schema":1, "run":exchange.run, "release_sha256":exchange.trusted_sha,
                     "summary_release_sha256":exchange.summary_sha, "task_id":task_id, "arm":arm,
                     "turn":turn, "request_sha256":fh.digest(req), "action_sha256":req["action_sha256"]}
@@ -105,7 +108,7 @@ def accept_reply(exchange, task_id, arm, turn, reply_path):
 
 def repair_request(exchange, batch, task_id, arm):
     _open(exchange)
-    if fh.read(os.path.join(exchange.directory, exchange.run + ".initial.json")) != batch:
+    if fh.read(os.path.join(exchange.directory, exchange.run + ".initial.json"), limit=fh.BATCH_LIMIT) != batch:
         raise ValueError("batch mismatch")
     req = _request(exchange, task_id, arm, 0)
     if fh.read(exchange.path(task_id, arm, 0, "decision")) != {"request_sha256":fh.digest(req), "status":"FAIL"}:
@@ -124,7 +127,7 @@ def submit_repair(exchange, task_id, arm, response, validate_action):
     if fh.read(exchange.path(task_id, arm, 0, "decision")) != {"request_sha256":fh.digest(first), "status":"FAIL"}:
         raise ValueError("repair requires check FAIL")
     repair = fh.read(exchange.path(task_id, arm, 1, "generation"))
-    batch = fh.read(os.path.join(exchange.directory, exchange.run + ".initial.json"))
+    batch = fh.read(os.path.join(exchange.directory, exchange.run + ".initial.json"), limit=fh.BATCH_LIMIT)
     rows = [r for r in batch["requests"] if r["task_id"] == task_id and r["arm"] == arm]
     if len(rows) != 1 or repair != {**rows[0], "turn":1, "prompt":rows[0]["prompt"] + "\ncargo check failed", "initial_sha256":fh.digest(rows[0])}:
         raise ValueError("repair binding")
@@ -143,11 +146,9 @@ def submit_repair(exchange, task_id, arm, response, validate_action):
     except Exception:
         return None
 
-def finish(exchange):
+def finish(exchange, *, authorized=None):
     # A single trusted operator owns this directory; no parallel writers.
     _open(exchange)
-    fh.create(os.path.join(exchange.directory, exchange.run + ".closed.json"),
-              {"run":exchange.run, "release_sha256":exchange.trusted_sha})
     results = []
     for task_id in exchange.tasks:
         for arm in ARMS:
@@ -157,16 +158,24 @@ def finish(exchange):
                     req = _request(exchange, task_id, arm, turn)
                     if turn == 1:
                         prev = _request(exchange, task_id, arm, 0)
-                        if fh.read(exchange.path(task_id, arm, 0, "decision")) != {"request_sha256":fh.digest(prev), "status":"FAIL"}:
+                        first = {"request_sha256":fh.digest(prev), "status":"FAIL"}
+                        if (fh.read(exchange.path(task_id, arm, 0, "decision")) != first or
+                            (authorized is not None and authorized.get((task_id, arm, 0)) != first)):
                             continue
                     decision = fh.read(exchange.path(task_id, arm, turn, "decision"))
-                    if decision == {"request_sha256":fh.digest(req), "status":"PASS"}:
+                    if (decision == {"request_sha256":fh.digest(req), "status":"PASS"} and
+                        (authorized is None or authorized.get((task_id, arm, turn)) == decision)):
                         result = {"task_id":task_id, "arm":arm, "status":"checked", "request":req}
                         break
                 except (OSError, ValueError, KeyError, TypeError):
                     continue
             results.append(result)
-    fh.create(os.path.join(exchange.directory, exchange.run + ".custodian.json"),
-              {"schema":1, "run":exchange.run, "release_sha256":exchange.trusted_sha,
-               "summary_release_sha256":exchange.summary_sha, "results":results})
+    if len(results) != 80: raise ValueError("batch size")
+    for result in results: fh.encoded(result)
+    bundle = {"schema":1, "run":exchange.run, "release_sha256":exchange.trusted_sha,
+              "summary_release_sha256":exchange.summary_sha, "results":results}
+    fh.encoded(bundle, limit=fh.BATCH_LIMIT)
+    fh.create(os.path.join(exchange.directory, exchange.run + ".closed.json"),
+              {"run":exchange.run, "release_sha256":exchange.trusted_sha})
+    fh.create(os.path.join(exchange.directory, exchange.run + ".custodian.json"), bundle, limit=fh.BATCH_LIMIT)
     return results

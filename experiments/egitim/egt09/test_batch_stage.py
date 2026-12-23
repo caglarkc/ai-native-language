@@ -1,6 +1,8 @@
 import hashlib
+from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import paired
 import file_handoff as fh
 import batch_stage as b
@@ -31,6 +33,51 @@ class Tests(unittest.TestCase):
             self.assertIsNone(b.submit(ex,batch,"0","sft","bad",lambda _,t:{}))
             with self.assertRaises(FileExistsError): b.submit(ex,batch,"0","sft","ok",lambda _,t:action(t))
             with self.assertRaises(FileExistsError): b.plan(ex,shots)
+    def test_authenticated_reply_bytes_and_foreign_identity_fail_closed(self):
+        for mode in ('wrong_sha','foreign','missing','fifo'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as root:
+                ex,shots=setup(root);batch=b.plan(ex,shots)
+                req=b.submit(ex,batch,'0','baseline','ok',lambda _,t:action(t))
+                reply={'schema':1,'run':ex.run,'release_sha256':ex.trusted_sha,'summary_release_sha256':ex.summary_sha,
+                       'task_id':'0','arm':'baseline','turn':0,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'status':'FAIL'}
+                if mode=='foreign':reply['arm']='sft'
+                path=ex.path('0','baseline',0,'reply')
+                if mode=='fifo':
+                    import os
+                    os.mkfifo(path)
+                elif mode!='missing':fh.create(path,reply)
+                sha=hashlib.sha256(Path(path).read_bytes()).hexdigest() if mode in ('wrong_sha','foreign') else 'a'*64
+                if mode=='wrong_sha':sha='0'*64
+                self.assertEqual(b.accept_reply(ex,'0','baseline',0,path,trusted_sha256=sha),'INVALID')
+                with self.assertRaises((ValueError,FileExistsError)):b.repair_request(ex,batch,'0','baseline')
+                with self.assertRaises(FileExistsError):b.accept_reply(ex,'0','baseline',0,path,trusted_sha256=sha)
+
+    def test_large_bounded_80_record_batch_and_preflight(self):
+        with tempfile.TemporaryDirectory() as root:
+            ex,_=setup(root)
+            rows=[{'id':str(i),'split':'train','before':'x'*2200,'instruction':'b','after':'c'} for i in range(2)]
+            shots=paired.bind_shots(rows,['0','1'],fh.digest(rows))
+            batch=b.plan(ex,shots)
+            self.assertGreater(Path(root,'run.initial.json').stat().st_size,fh.LIMIT)
+            admitted={}
+            for task_id in ex.tasks:
+                for arm in ('baseline','sft'):
+                    def large(_,task):
+                        result=action(task);result['operations'][0]['replacement']='z'*4000
+                        return result
+                    req=b.submit(ex,batch,task_id,arm,'ok',large)
+                    decision={'request_sha256':fh.digest(req),'status':'PASS'}
+                    fh.create(ex.path(task_id,arm,0,'decision'),decision)
+                    admitted[(task_id,arm,0)]=decision
+            with patch.object(fh,'BATCH_LIMIT',512):
+                with self.assertRaisesRegex(ValueError,'oversized'): b.finish(ex,authorized=admitted)
+                self.assertFalse(Path(root,'run.closed.json').exists())
+            self.assertEqual(len(b.finish(ex,authorized=admitted)),80)
+            out=Path(root,'run.custodian.json')
+            self.assertGreater(out.stat().st_size,fh.LIMIT)
+            self.assertEqual(sum(row['status']=='checked' for row in fh.read(out,limit=fh.BATCH_LIMIT)['results']),80)
+            with self.assertRaisesRegex(ValueError,'oversized'):fh.read(out)
+
     def test_binding_and_prompt(self):
         with tempfile.TemporaryDirectory() as root:
             ex,shots=setup(root); batch=b.plan(ex,shots); t=ex.tasks["0"]
