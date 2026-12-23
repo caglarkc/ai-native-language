@@ -39,3 +39,15 @@ fixtures and do not provide live authority.
 
 A consumed outcome also requires a separately persisted prepared-reply digest;
 missing or interrupted preparation cannot be completed by inserting a reply file.
+
+`trusted_entry._open_owned_projection_callback` is an internal integration seam,
+not a live entry. It reuses the admitted EGT-08 model/checkpoint/profile/lease
+context and the same guarded generator as `open_pair`, without taking custody,
+release, summary or journal inputs. A separately authenticated scope binds the
+run, profile, active lease and inference authorization, accepted EGT-08 digest,
+and fixed projection source digest. `ModelEnd` validates each individually
+pinned projection and repair permit. The CPU test uses the normal admission
+function with synthetic records and a mocked generator; it does not establish a
+GPU result. The existing owned supervisor does not yet expose this seam: fixed
+bounded IPC, independent channel authentication, lifecycle/termination proof,
+and local custodian export binding are still required before live use.
