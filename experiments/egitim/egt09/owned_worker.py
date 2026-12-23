@@ -19,14 +19,14 @@ def receive():
         return d
     return json.loads(line,object_pairs_hook=unique,parse_constant=lambda _: (_ for _ in ()).throw(ValueError('constant')))
 
-def send(value):
-    data=json.dumps({'ok':True,'value':value},separators=(',',':'),allow_nan=False).encode()+b'\n'
+def send(seq,op,value):
+    data=json.dumps({'ok':True,'seq':seq,'op':op,'value':value},separators=(',',':'),allow_nan=False).encode()+b'\n'
     if len(data)>LIMIT: raise ValueError('output')
     sys.stdout.buffer.write(data); sys.stdout.buffer.flush()
 
 def main():
     start=receive()
-    if not isinstance(start,dict) or set(start)!={'op','request','args','deadline_ns'} or start['op']!='start' or type(start['deadline_ns']) is not int:
+    if not isinstance(start,dict) or set(start)!={'op','seq','request','args','deadline_ns'} or start['op']!='start' or type(start['seq']) is not int or start['seq']!=0 or type(start['deadline_ns']) is not int:
         raise ValueError('start')
     remaining=(start['deadline_ns']-time.monotonic_ns())/1e9
     if remaining<=0: raise ValueError('deadline')
@@ -34,21 +34,24 @@ def main():
     path=Path(__file__).resolve().parent/'trusted_entry.py'
     spec=importlib.util.spec_from_file_location('egt09_worker_entry',path); entry=importlib.util.module_from_spec(spec);spec.loader.exec_module(entry)
     with entry._open_check_batch_child(start['request'],**start['args']) as batch:
-        send(None)
+        send(0,'start',None)
+        sequence=0
         while True:
             message=receive()
             if not isinstance(message,dict): raise ValueError('operation')
             op=message.get('op')
-            if op=='initial' and set(message)=={'op','task_id'}:
+            if type(message.get('seq')) is not int or message['seq']!=sequence+1: raise ValueError('sequence')
+            sequence=message['seq']
+            if op=='initial' and set(message)=={'op','seq','task_id'}:
                 value=batch.initial(message['task_id'])
-            elif op=='reply' and set(message)=={'op','task_id','arm','turn','sha256'}:
+            elif op=='reply' and set(message)=={'op','seq','task_id','arm','turn','sha256'}:
                 value=batch.reply(message['task_id'],message['arm'],message['turn'],trusted_reply_sha256=message['sha256'])
-            elif op=='repair' and set(message)=={'op','task_id','arm'}:
+            elif op=='repair' and set(message)=={'op','seq','task_id','arm'}:
                 value=batch.repair(message['task_id'],message['arm'])
-            elif op=='finish' and set(message)=={'op'}:
-                batch.finish();send(None);return
+            elif op=='finish' and set(message)=={'op','seq'}:
+                batch.finish();send(sequence,op,None);return
             else: raise ValueError('operation')
-            send(value)
+            send(sequence,op,value)
 
 if __name__=='__main__':
     try: main()

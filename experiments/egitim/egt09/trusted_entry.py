@@ -512,7 +512,9 @@ def open_check_batch(request, *, acceptance_path, trusted_acceptance_sha, truste
     admission=admit(request,acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
                     trusted_inference_authorization_sha=trusted_inference_authorization_sha)
     _validate_custody(admission,custody_path,trusted_custody_sha,release,summary,shot_rows)
-    admission["custody_release_sha256"]=_stdlib_read(custody_path,trusted_custody_sha)["release_sha256"]
+    custody=_stdlib_read(custody_path,trusted_custody_sha)
+    admission["custody_release_sha256"]=custody["release_sha256"]
+    admission["custody_summary_sha256"]=custody["summary_sha256"]
     supervisor=_module("experiments/egitim/egt09/owned_supervisor.py","egt09_owned_supervisor")
     with supervisor.open_owned(admission,request,args,ROOT) as handle:
         yield handle
