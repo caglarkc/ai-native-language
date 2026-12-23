@@ -17,10 +17,15 @@ Kritik yol **1 → 2 → 6 → EGT-11 → EGT-19**; 6. hat fixture hazırlığı
 
 Her teslimde kaynak SHA'ları, komutlar, sonuçlar ve sınırlamalar kaydedilir. Başarısızlıkta son doğrulanmış duruma dönülür; sebep ve girdi değişikliği kaydedilmeden tekrar denenmez. Her çalışma önceden belirlenmiş süre ve kaynak sınırında durur. Plan doğrulamasında `python3 -B scripts/validate_plan.py`, `python3 -B scripts/validate_editor_plan.py`, varsa eğitim doğrulayıcısı ve `git diff --check` çalıştırılır.
 
+## CPU kabul kaydı
+
+Eğitim yöneticisi, uygulamadan ayrı bir sabit SHA incelemesiyle altı hattın her biri için kanıt bağlantılarını ve pass veya açık kalan alanları içeren CPU kabul kaydını hazırlar. Kayıt; gerçek fiziksel D14 import → iki edit → export → izole check/final → EGT-11 ve bağlı EGT-19 kanıtını, sentetik EGT-09 aynı istem ve tek FAIL onarımıyla 80 kayıt provasını, tokenizer, paket ve checkpoint CPU kanıtlarını backlogdan ayrı doğrular. Zorunlu CPU kanıtı açıkken Colab tahsisi yapılmaz. CPU gününde doğrulanabilen kanıt ile canlı GPU ve 40 eşlenik panel sonuçları ayrı kaydedilir; ikinciler CPU kabulünde var sayılmaz.
+
 ## Mevcut kanıtın sınırı
 
 - #187, `75f042f6`: 51 normal ve 51 `-O` kontrolü; 80 kaydın yalnız biri check-only. Bu, tam değerlendirme veya gerçek editör kabulü değildir.
 - Gerçek tokenizer exact koşusu `51344858394`: 144 satır, 288 tur ve iki mod. Exact lock resolve koşusu `51344845212`.
+- `c2410b8f56a7f4bfaa831b0bc25730e2e5941c64` dönüştürücü manifestleri ve `bf4e598` runner ile iki eylem izole check `PASS/NOT_RUN` ve ayrı final `PASS/PASS` aldı. Fiziksel import ve CAS hâlâ açıktır; bu sonuç tam D14 veya EGT-11 kabulü değildir.
 - Görev durumları ve GPU görevleri bu belgeyle kapanmaz.
 
 ## CPU sonrası sıra
