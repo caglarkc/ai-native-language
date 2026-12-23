@@ -29,6 +29,7 @@ jobs:
       - name: Target, locked metadata, wheel tags and CPU imports
         run: |
           .egt03-cpu-env/bin/python -B -m unittest discover -s experiments/egitim/egt03 -v
+          .egt03-cpu-env/bin/python -O -B -m unittest discover -s experiments/egitim/egt03 -v
           .egt03-cpu-env/bin/python -B experiments/egitim/egt03/check_patch_metadata.py
           .egt03-cpu-env/bin/python -B -c "import torch, transformers, trl, peft, accelerate, datasets, tokenizers, safetensors; assert torch.__version__ == '2.8.0+cu128'; assert torch.tensor([1, 2]).sum().item() == 3; print('CPU imports and tensor passed')"
       - name: Reproduce lookahead and consumed stream on pinned CPU Trainer
