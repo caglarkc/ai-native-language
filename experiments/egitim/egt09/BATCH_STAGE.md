@@ -29,3 +29,19 @@ records plus framing. This allows a legitimate aggregate larger than a single
 receipt while retaining the existing per-record and receipt limits. Final
 serialization is checked before the close marker is written. I/O failures and
 interruptions still fail closed and are not silently retried.
+
+The production `open_check_batch` now admits the pinned acceptance and custody
+before starting its fixed owned worker. The child independently repeats those
+checks; the same source approval must include the worker and supervisor. An
+exclusive owner claim is retained even after failure; no restart or journal
+erasure is implied. A deadline alarm and owner lease monitor cover idle waits,
+and only the owned process group is terminated. I/O and process shutdown are
+bounded; uncertain termination is failure, not success.
+
+A custodian export alone is not a completed handoff: the independently trusted
+consumer must also verify the owner's terminal receipt has `outcome=complete`,
+`reaped=true`, matching run, lease, release and export SHA-256. A failed, absent,
+late or mismatched receipt leaves any partial export unusable. A complete
+80-record export may still contain `missing_or_failed` individual results.
+The separately authenticated live custody and isolated check bridge remain
+external requirements. These CPU tests do not establish a live evaluation.

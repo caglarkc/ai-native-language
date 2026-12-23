@@ -15,7 +15,8 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[3]
 MODEL_INDEX="f14ac27ce39aa8652e83b8e3a9c59babba2831711e5b31512c1f96bfeeee09cf"
-SOURCES=("experiments/egitim/egt09/trusted_entry.py","experiments/egitim/egt09/generator.py",
+SOURCES=("experiments/egitim/egt09/trusted_entry.py","experiments/egitim/egt09/owned_supervisor.py",
+         "experiments/egitim/egt09/owned_worker.py","experiments/egitim/egt09/generator.py",
          "experiments/egitim/egt09/paired.py","experiments/egitim/egt09/batch_prepare.py",
          "experiments/egitim/egt09/batch_stage.py","experiments/egitim/egt09/file_handoff.py",
          "scripts/egt18/manifest.py",
@@ -469,7 +470,7 @@ class _CheckBatch:
         return None
 
 @contextlib.contextmanager
-def open_check_batch(request, *, acceptance_path, trusted_acceptance_sha, trusted_inference_authorization_sha,
+def _open_check_batch_child(request, *, acceptance_path, trusted_acceptance_sha, trusted_inference_authorization_sha,
                      custody_path, trusted_custody_sha, release, summary, shot_rows):
     """Check-only manager. Reply digests must arrive over a separate authenticated channel.
 
@@ -499,3 +500,19 @@ def open_check_batch(request, *, acceptance_path, trusted_acceptance_sha, truste
         manager=_CheckBatch(handle,exchange,batch,stage,fh,paired,manifest)
         try: yield manager
         finally: manager._closed=True
+
+@contextlib.contextmanager
+def open_check_batch(request, *, acceptance_path, trusted_acceptance_sha, trusted_inference_authorization_sha,
+                     custody_path, trusted_custody_sha, release, summary, shot_rows):
+    """Owner-controlled worker; custody reply digests remain independently authenticated."""
+    args=dict(acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
+              trusted_inference_authorization_sha=trusted_inference_authorization_sha,
+              custody_path=custody_path,trusted_custody_sha=trusted_custody_sha,
+              release=release,summary=summary,shot_rows=shot_rows)
+    admission=admit(request,acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
+                    trusted_inference_authorization_sha=trusted_inference_authorization_sha)
+    _validate_custody(admission,custody_path,trusted_custody_sha,release,summary,shot_rows)
+    admission["custody_release_sha256"]=_stdlib_read(custody_path,trusted_custody_sha)["release_sha256"]
+    supervisor=_module("experiments/egitim/egt09/owned_supervisor.py","egt09_owned_supervisor")
+    with supervisor.open_owned(admission,request,args,ROOT) as handle:
+        yield handle
