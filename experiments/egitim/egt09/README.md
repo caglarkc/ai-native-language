@@ -11,3 +11,9 @@ Each custodian-released public task binds exactly one operation kind (`replace_e
 Pilot yolu yalnız `src/lib.rs`. Kind alanı bir işlem ve tam snapshot bağlamı doğrulandıktan sonra yalnız bridge manifestinden çıkarılır; task ID, arm ve kind özel devir metadatasındadır. CPU testi iki tür için gerçek EGT-18 `apply_manifest` fonksiyonunu sentetik baytlarla çağırır; guest veya derleme çalıştırmaz.
 
 `generator.PairedGenerator` is a supplied-model adapter with no automatic loading or invocation. `guard` is an externally implemented trusted readiness verifier, not proof by this package. It must establish EGT-02/07/08/17, the final SFT checkpoint and matching BF16 frozen backbone, active adapter, exact tokenizer/template, native device and source hashes before any call; PEFT disable/restore and model output need real target tests. `evaluate` can use the same generator as tokenizer via `count_user_prompt`; action/check bridge and independent custodian remain prerequisites. CPU mocks do not establish model or GPU parity.
+
+The separately reviewed [trusted manager entry](TRUSTED_ENTRY.md) binds a
+persisted EGT-08 terminal receipt, completed ledger and checkpoint to an
+out-of-band acceptance and a distinct custodian release pin. Its synthetic CPU
+fixtures are not live authorization. An external owned worker, independently
+authenticated public release and watchdog remain necessary.
