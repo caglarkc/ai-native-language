@@ -340,7 +340,7 @@ def run_plan(plan_path, approved_plan_sha):
     return result
 
 
-def preweight(authorization_path, authorization_sha, output):
+def _preweight_observe(authorization_path, authorization_sha):
     """Weight-free opt-in probe. No model is loaded and no phase is claimed."""
     import platform
     import subprocess
@@ -378,10 +378,11 @@ def preweight(authorization_path, authorization_sha, output):
     if (runtime.stat().st_uid != os.getuid() or runtime.stat().st_mode & 0o022 or
         model_stat.st_uid != os.getuid() or model_stat.st_mode & 0o022 or any(model.iterdir())):
         raise ValueError("model root is not owned and empty")
-    if Path.cwd() != runtime or Path(output).parent != runtime or not Path(output).is_absolute():
-        raise ValueError("probe output or working directory")
+    if Path.cwd() != runtime:
+        raise ValueError("probe working directory")
     repo = safety._root(auth["repo_root"])
-    if Path(__file__).resolve().parents[3] != repo or safety._sha(Path(__file__)) != auth["operator_sha256"]:
+    if (Path(__file__).resolve().parents[3] != repo or runtime not in repo.parents or
+        repo.stat().st_dev != runtime.stat().st_dev or safety._sha(Path(__file__)) != auth["operator_sha256"]):
         raise ValueError("probe operator fingerprint")
     safety.verify_bundle(repo, auth["bundle_path"], auth["bundle_sha256"])
     if safety._sha(auth["lock_path"]) != auth["lock_sha256"]:
@@ -413,16 +414,75 @@ def preweight(authorization_path, authorization_sha, output):
     final_stat = model.stat()
     if (model.is_symlink() or (final_stat.st_dev, final_stat.st_ino) != (model_stat.st_dev, model_stat.st_ino) or
         any(model.iterdir())): raise ValueError("model root changed")
-    proof = {"schema": 1, "authorization_sha256": authorization_sha, "bundle_sha256": auth["bundle_sha256"],
-             "model_root": str(model), "snapshot": actual, "allocation": a, "wall_ns": wall, "boot_ns": boot,
-             "os_release_sha256": safety._sha(Path("/etc/os-release").resolve()), "lock_sha256": auth["lock_sha256"]}
-    fd, temp = tempfile.mkstemp(prefix=".preweight-", dir=runtime)
+    return {"snapshot": actual, "wall_ns": wall, "boot_ns": boot,
+            "os_release_sha256": safety._sha(Path("/etc/os-release").resolve())}
+
+
+def preweight(authorization_path, authorization_sha, output):
+    """Bounded owner of one fixed weight-free child; only this parent publishes."""
+    import preflight
+    auth = safety._read_json(authorization_path, authorization_sha)
+    runtime = safety._root(auth["runtime_root"])
+    repo = safety._root(auth["repo_root"])
+    model = safety._root(auth["model_root"])
+    model_identity = (model.stat().st_dev, model.stat().st_ino)
+    if (Path.cwd() != runtime or not Path(output).is_absolute() or Path(output).parent != runtime or
+        runtime.stat().st_uid != os.getuid() or runtime.stat().st_mode & 0o022 or
+        model.stat().st_uid != os.getuid() or model.stat().st_mode & 0o022 or any(model.iterdir()) or
+        runtime not in repo.parents or repo.stat().st_dev != runtime.stat().st_dev or
+        Path(__file__).resolve().parents[3] != repo or safety._sha(Path(__file__)) != auth["operator_sha256"]):
+        raise ValueError("probe parent roots or source")
+    safety.verify_bundle(repo, auth["bundle_path"], auth["bundle_sha256"])
+    lease=safety._read_json(auth["lease_path"],auth["lease_sha256"])
+    a=auth["allocation"]
+    if (auth["new_spend"] is not False or a["historic_ns"] < 6457*10**9 or a["close_reserve_ns"] < 90*10**9 or
+        any(lease[k] != a[k] for k in ("wall_start_ns","boot_start_ns","historic_ns","deadline_wall_ns","boot_id_sha256")) or
+        Path(sys.prefix).resolve() != safety._root(lease["roots"]["environment"])):
+        raise ValueError("probe parent lease")
+    safety.validate_candidate_hardware(auth["snapshot"])
+    safety.check_lease(auth["lease_path"],auth["lease_sha256"],auth["run_id"],auth["manifest_sha256"],runtime,model,1,auth["predicted_bytes"])
+    if safety._sha(auth["lock_path"]) != auth["lock_sha256"]:
+        raise ValueError("probe parent lock changed")
+    def remaining():
+        wall=time.time_ns(); boot=time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        if safety.current_boot_digest()!=a["boot_id_sha256"] or wall<a["wall_start_ns"] or boot<a["boot_start_ns"]:
+            raise ValueError("probe clock")
+        elapsed=max(wall-a["wall_start_ns"],boot-a["boot_start_ns"])
+        return min(1800*10**9,a["deadline_wall_ns"]-a["wall_start_ns"],safety.MAX_WALL_NS-a["historic_ns"])-elapsed-a["close_reserve_ns"]
+    seconds=min(60,remaining()//10**9-5)
+    if seconds<1: raise ValueError("probe deadline")
+    allowed=("PATH","HOME","VIRTUAL_ENV","LD_LIBRARY_PATH","CUDA_VISIBLE_DEVICES","LANG")
+    env={k:os.environ[k] for k in allowed if k in os.environ}
+    env.update({"CUBLAS_WORKSPACE_CONFIG":safety.CUBLAS_WORKSPACE,"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1",
+                "HF_HOME":lease["roots"]["cache"],"PIP_CACHE_DIR":lease["roots"]["cache"],
+                "XDG_CACHE_HOME":lease["roots"]["cache"],"TORCH_HOME":lease["roots"]["cache"]})
+    command=[sys.executable,"-I","-B",str(Path(__file__).resolve()),"preweight-worker",
+             "--authorization",str(authorization_path),"--authorization-sha",authorization_sha]
+    result=preflight._watch(command,b"",seconds,env)
+    if not isinstance(result,bytes) or len(result)>8192: raise ValueError("probe result size")
+    observed=json.loads(result,object_pairs_hook=safety._object)
+    wall=time.time_ns(); boot=time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    if (remaining()<=0 or not isinstance(observed,dict) or set(observed)!={"snapshot","wall_ns","boot_ns","os_release_sha256"} or
+        observed["snapshot"]!=auth["snapshot"] or observed["os_release_sha256"]!=safety._sha(Path("/etc/os-release").resolve()) or
+        type(observed["wall_ns"]) is not int or type(observed["boot_ns"]) is not int or
+        not a["wall_start_ns"]<=observed["wall_ns"]<=wall or not a["boot_start_ns"]<=observed["boot_ns"]<=boot or
+        model.is_symlink() or (model.stat().st_dev, model.stat().st_ino)!=model_identity or any(model.iterdir())):
+        raise ValueError("probe result mismatch")
+    proof={"schema":1,"authorization_sha256":authorization_sha,"bundle_sha256":auth["bundle_sha256"],
+           "model_root":str(model),"snapshot":observed["snapshot"],"allocation":a,
+           "wall_ns":observed["wall_ns"],"boot_ns":observed["boot_ns"],
+           "os_release_sha256":observed["os_release_sha256"],"lock_sha256":auth["lock_sha256"]}
+    safety.check_lease(auth["lease_path"],auth["lease_sha256"],auth["run_id"],auth["manifest_sha256"],runtime,model,1,auth["predicted_bytes"])
+    if safety._sha(auth["lock_path"]) != auth["lock_sha256"]:
+        raise ValueError("probe parent lock changed")
+    safety.verify_bundle(repo,auth["bundle_path"],auth["bundle_sha256"])
+    if safety._sha(Path(__file__)) != auth["operator_sha256"] or remaining() <= 0:
+        raise ValueError("probe source or deadline changed")
+    fd,temp=tempfile.mkstemp(prefix=".preweight-",dir=runtime)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(proof, stream, sort_keys=True, separators=(",", ":"))
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.link(temp, output, follow_symlinks=False)
+        with os.fdopen(fd,"w",encoding="utf-8") as stream:
+            json.dump(proof,stream,sort_keys=True,separators=(",",":")); stream.flush(); os.fsync(stream.fileno())
+        os.link(temp,output,follow_symlinks=False)
     finally:
         os.unlink(temp)
     return safety._sha(output)
@@ -437,9 +497,16 @@ def main(argv=None):
     run.add_argument("--plan",required=True); run.add_argument("--plan-sha",required=True)
     probe=sub.add_parser("preweight")
     probe.add_argument("--authorization",required=True); probe.add_argument("--authorization-sha",required=True); probe.add_argument("--output",required=True)
+    worker=sub.add_parser("preweight-worker")
+    worker.add_argument("--authorization",required=True); worker.add_argument("--authorization-sha",required=True)
     args=parser.parse_args(argv)
     if args.command=="bundle":
         print(make_bundle(Path(args.repo),Path(args.output)))
+    elif args.command=="preweight-worker":
+        try:
+            print(json.dumps(_preweight_observe(args.authorization,args.authorization_sha),sort_keys=True,separators=(",",":")))
+        except Exception:
+            raise SystemExit("preweight worker stopped") from None
     elif args.command=="preweight":
         try:
             print(preweight(args.authorization,args.authorization_sha,args.output))

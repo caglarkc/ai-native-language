@@ -171,11 +171,13 @@ def validate_candidate_hardware(snapshot):
         if type(snapshot["smi_total_mib"]) is not int or snapshot["smi_total_mib"] != 81920:
             raise ValueError("candidate nvidia-smi memory")
     elif choice == "rtx-pro-6000-server":
-        names = ("NVIDIA RTX PRO 6000 Blackwell Server Edition",)
+        names = ("NVIDIA RTX PRO 6000 Blackwell Server Edition", "NVIDIA RTX PRO 6000 Blackwell DC-48Q")
         low, high, capability, arch = 40, 96, [12, 0], "sm_120"
         mib = snapshot["smi_total_mib"]
         if type(mib) is not int or not (40 * 1024 <= mib <= 48 * 1024 or 85 * 1024 <= mib <= 96 * 1024):
             raise ValueError("candidate nvidia-smi memory")
+        if snapshot["gpu_name"] == "NVIDIA RTX PRO 6000 Blackwell DC-48Q" and mib > 48 * 1024:
+            raise ValueError("candidate vGPU capacity class")
         if type(snapshot["gpu_total_bytes"]) is not int or not ((40 * 2**30 <= snapshot["gpu_total_bytes"] <= 48 * 2**30 and mib <= 48 * 1024) or
                 (85 * 2**30 <= snapshot["gpu_total_bytes"] <= 96 * 2**30 and mib >= 85 * 1024)):
             raise ValueError("candidate capacity class")

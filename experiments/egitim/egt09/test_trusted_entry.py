@@ -241,6 +241,27 @@ class Tests(unittest.TestCase):
             safety.check_lease.side_effect=ValueError("lease expired")
             with self.assertRaises(ValueError): guard.verify_readiness(data,model,tokenizer)
 
+    def test_candidate_readiness_rejects_cross_profile(self):
+        sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"egt05_runtime"))
+        import runtime_safety as real
+        from test_diagnostic_operator_next import deterministic_profile
+        candidate={"selection":"a100-sxm4-80","gpu_name":"NVIDIA A100-SXM4-80GB","gpu_total_bytes":79*2**30,
+                   "smi_total_mib":81920,"compute_capability":[8,0],"driver_version":"580.82.07",
+                   "torch_version":"2.8.0+cu128","cuda_version":"12.8","python_version":"3.12.16",
+                   "runtime_label":"2026.07","native_bf16":True,"torch_arch_list":["sm_80"]}
+        profile={**deterministic_profile(),**{k:candidate[k] for k in ("gpu_name","gpu_total_bytes","compute_capability","driver_version","torch_version","cuda_version","python_version","runtime_label")},"candidate":candidate}
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();now=time.time_ns(); auth=root/"auth.json"
+            sha=write(auth,{"schema":1,"run_id":"r","phase":"egt09_inference","issued_ns":now-1,"expires_ns":now+10**9,"profile":profile})
+            active={"authorization_path":str(auth),"authorization_sha256":sha,"run_id":"r","lease_path":"lease",
+                    "lease_sha256":H("a"),"manifest_sha256":H("b"),"runtime_root":str(root),"model_root":str(root),"predicted_bytes":4*1024**3}
+            safety=Mock(wraps=real);safety.check_lease.return_value={}
+            data={"profile":profile,"request":{"active":active},"modules":{"safety":safety,"preflight":Mock()},"deadline_ns":time.monotonic_ns()+10**9}
+            guard=entry._Guard(data,SimpleNamespace(bfloat16="bf16",float32="fp32"));model=FakePEFT();tokenizer=Tok()
+            guard.verify_readiness(data,model,tokenizer)
+            data["profile"]={**profile,"gpu_total_bytes":78*2**30}
+            with self.assertRaisesRegex(ValueError,"profile drift"): guard.verify_readiness(data,model,tokenizer)
+
     def test_individual_failures_do_not_skip_other_arm_or_leak_errors(self):
         rows=[{"task_id":str(i),"arm":arm,"status":"ready","prompt":"same"} for i in range(40) for arm in ("baseline","sft")]
         for failing in ("baseline","sft"):
