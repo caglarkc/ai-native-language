@@ -1,6 +1,7 @@
 """Fixed EGT-09 worker owner. Not an executor or verifier."""
 import contextlib
 import hashlib
+import importlib.util
 import stat
 import json
 import os
@@ -183,11 +184,13 @@ class _Owner:
             response=self._io(self.proc.stdout.fileno())
             if not isinstance(response,dict) or set(response)!={'ok','seq','op','value'} or response['ok'] is not True or type(response['seq']) is not int or response['seq']!=self.sequence or response['op']!=message['op']: raise WorkerFailure('worker rejected request')
             value=response['value']
-            if (message['op']=='reply' and value not in ('PASS','FAIL','INVALID')) or (message['op']!='reply' and value is not None): raise WorkerFailure('response value')
+            self._validate_value(message,value)
             self._bounded_lease()
             return value
         except Exception:
             self._terminate(); raise WorkerFailure('worker operation failed') from None
+    def _validate_value(self,message,value):
+        if (message['op']=='reply' and value not in ('PASS','FAIL','INVALID')) or (message['op']!='reply' and value is not None): raise WorkerFailure('response value')
     def _task(self,task_id):
         if not isinstance(task_id,str) or task_id not in self.receipt['task_ids']: raise WorkerFailure('task')
     def initial(self,task_id):
@@ -270,11 +273,141 @@ class _Owner:
         with os.fdopen(fd,'w') as f:
             json.dump(result,f,sort_keys=True,separators=(',',':')); f.flush(); os.fsync(f.fileno())
 
+def _snapshot(value):
+    raw=json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()
+    if len(raw)>262144:raise ValueError('input bound')
+    def unique(items):
+        d={}
+        for key,item in items:
+            if key in d:raise ValueError('duplicate')
+            d[key]=item
+        return d
+    return json.loads(raw,object_pairs_hook=unique,parse_constant=lambda _:(_ for _ in ()).throw(ValueError('constant')))
+
+def _projection_inputs(projection, projection_sha, permit, permit_sha, run):
+    if (not isinstance(projection,dict) or set(projection)!={'schema','run','task_id','arm','turn','prompt'} or
+        type(projection['schema']) is not int or projection['schema']!=1 or projection['run']!=run or
+        not isinstance(projection['task_id'],str) or not re.fullmatch('[A-Za-z0-9_-]{1,80}',projection['task_id']) or
+        projection['arm'] not in ('baseline','sft') or type(projection['turn']) is not int or projection['turn'] not in (0,1) or
+        not isinstance(projection['prompt'],str) or not isinstance(projection_sha,str) or not re.fullmatch('[0-9a-f]{64}',projection_sha)):
+        raise ValueError('projection')
+    canonical=lambda value:json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
+    if hashlib.sha256(canonical(projection)).hexdigest()!=projection_sha: raise ValueError('digest')
+    prompt=projection['prompt']
+    if projection['turn']==1:
+        if not prompt.endswith('\ncargo check failed'): raise ValueError('repair')
+        prompt=prompt[:-len('\ncargo check failed')]
+    def unique(items):
+        d={}
+        for k,v in items:
+            if k in d: raise ValueError('duplicate')
+            d[k]=v
+        return d
+    doc=json.loads(prompt,object_pairs_hook=unique,parse_constant=lambda _:(_ for _ in ()).throw(ValueError('constant')))
+    if not isinstance(doc,dict) or set(doc)!={'schema','task','train_examples'} or doc['schema']!='rust-action-v1' or canonical(doc).decode()!=prompt: raise ValueError('prompt')
+    shots=doc['train_examples']
+    if not isinstance(shots,list) or len(shots)!=2 or any(not isinstance(r,list) or len(r)!=4 or any(not isinstance(v,str) or not v for v in r) for r in shots) or shots[0][0]==shots[1][0]:raise ValueError('shots')
+    path=Path(__file__).resolve().parent/'paired.py'
+    spec=importlib.util.spec_from_file_location('egt09_projection_paired',path);paired=importlib.util.module_from_spec(spec);spec.loader.exec_module(paired)
+    paired.validate_task(doc['task'])
+    if doc['task']['id']!=projection['task_id']:raise ValueError('task')
+    if projection['turn']==0:
+        if permit is not None or permit_sha is not None:raise ValueError('permit')
+    else:
+        keys={'schema','run','task_id','arm','turn','projection_sha256','manifest_sha256','status'}
+        if (not isinstance(permit,dict) or set(permit)!=keys or type(permit['schema']) is not int or permit['schema']!=1 or
+            type(permit['turn']) is not int or permit['turn']!=0 or permit['run']!=run or permit['task_id']!=projection['task_id'] or
+            permit['arm']!=projection['arm'] or permit['status']!='FAIL' or
+            any(not isinstance(permit[k],str) or not re.fullmatch('[0-9a-f]{64}',permit[k]) for k in ('projection_sha256','manifest_sha256')) or
+            not isinstance(permit_sha,str) or hashlib.sha256(canonical(permit)).hexdigest()!=permit_sha):raise ValueError('permit')
+    return doc['task'],paired
+
+class _ProjectionOwner(_Owner):
+    def __init__(self,proc,admission,receipt):
+        super().__init__(proc,admission,receipt)
+        self.transcript=hashlib.sha256()
+        self.count=0
+    def _validate_value(self,message,value):
+        if message['op']!='project':
+            if value is not None: raise WorkerFailure('response value')
+            return
+        if (not isinstance(value,dict) or set(value)!={'schema','projection_sha256','manifest'} or
+            type(value['schema']) is not int or value['schema']!=1 or value['projection_sha256']!=message['projection_sha256'] or
+            not isinstance(value['manifest'],dict)):
+            raise WorkerFailure('projection response')
+    def project(self,projection,*,trusted_projection_sha256,permit=None,trusted_permit_sha256=None):
+        try:
+            projection=_snapshot(projection)
+            permit=_snapshot(permit)
+            task,paired=_projection_inputs(projection,trusted_projection_sha256,permit,trusted_permit_sha256,self.admission['request']['active']['run_id'])
+        except Exception:
+            self._terminate();raise WorkerFailure('projection scope') from None
+        message={'op':'project','projection':projection,'projection_sha256':trusted_projection_sha256,
+                 'permit':permit,'permit_sha256':trusted_permit_sha256}
+        value=self._exchange(message)
+        try:
+            manifest=value['manifest']
+            action=json.loads(json.dumps(manifest))
+            if not isinstance(action,dict) or not isinstance(action.get('operations'),list) or len(action['operations'])!=1 or not isinstance(action['operations'][0],dict) or 'kind' in action['operations'][0]:raise ValueError('manifest')
+            action['operations'][0]['kind']=task['kind']
+            if paired.bridge_manifest(action,task)!=manifest:raise ValueError('manifest binding')
+            source=(Path(__file__).resolve().parents[3]/'scripts/egt18/manifest.py').read_bytes()
+            if hashlib.sha256(source).hexdigest()!='3e6a511904ad2d737a03410d7201decad636eae25ed377ab4af244bd05aaa2a4':raise ValueError('manifest pin')
+            namespace={};exec(compile(source,'fixed egt18 manifest','exec'),namespace)
+            namespace['apply_manifest'](json.dumps(manifest,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode(),task['before'].encode(),task['id'],task['revision'])
+        except Exception:
+            self._terminate();raise WorkerFailure('invalid projection result') from None
+        record={'projection_sha256':trusted_projection_sha256,'result_sha256':hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()}
+        with self.lock:
+            expired=self.failed or time.monotonic_ns()>=self.deadline
+            if not expired:
+                self.transcript.update(json.dumps(record,sort_keys=True,separators=(',',':')).encode()+b'\n')
+                self.count+=1
+        if expired:
+            self._terminate();raise WorkerFailure('projection expired')
+        return value
+    def finish(self):
+        self._exchange({'op':'finish_projection'})
+        self.proc.stdin.close()
+        while not self._exit_observed():
+            if self.failed or time.monotonic_ns()>=self.deadline: raise WorkerFailure('finish timeout')
+            time.sleep(.01)
+        self._clean_group_and_reap();self._bounded_lease()
+        if self.failed or self.proc.returncode!=0 or self.proc.stdout.read(1)!=b'':
+            self._terminate();raise WorkerFailure('worker exit')
+        with self.lock:
+            if self.failed or time.monotonic_ns()>=self.deadline: raise WorkerFailure('expired')
+            self.finished=True
+    def close(self):
+        if not self.finished:self._terminate()
+        self.stop.set();self.thread.join(timeout=3);self.timer.join(timeout=3)
+        if self.thread.is_alive() or self.timer.is_alive():self.failed=True;self.uncertain=True
+        if self.proc.returncode is None:self._terminate()
+        if time.monotonic_ns()>=self.deadline:self.failed=True
+        for f in (self.proc.stdin,self.proc.stdout):
+            if f and not f.closed:f.close()
+        a=self.admission['request']['active']
+        result={'schema':1,'run_id':a['run_id'],'lease_sha256':a['lease_sha256'],
+                'scope_sha256':self.receipt['scope_sha256'],'profile_sha256':self.admission['identity']['profile'],'transcript_sha256':self.transcript.hexdigest(),'result_count':self.count,
+                'outcome':'closed' if self.finished and not self.failed else 'failure',
+                'reaped':self.proc.returncode is not None and not self.uncertain,'returncode':self.proc.returncode}
+        fd=os.open(self.receipt['path'],os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,'w') as f:
+            json.dump(result,f,sort_keys=True,separators=(',',':'));f.flush();os.fsync(f.fileno())
+
+class _ProjectionFacade:
+    __slots__=('__owner',)
+    def __init__(self,owner): self.__owner=owner
+    def project(self,projection,*,trusted_projection_sha256,permit=None,trusted_permit_sha256=None):
+        return self.__owner.project(projection,trusted_projection_sha256=trusted_projection_sha256,permit=permit,trusted_permit_sha256=trusted_permit_sha256)
+    def finish(self): return self.__owner.finish()
+
 @contextlib.contextmanager
-def open_owned(admission,request,args,root):
+def _open_owned(admission,request,args,root,projection):
     a=request['active']; directory=Path(a['runtime_root'])
-    receipt={'path':str(directory/(a['run_id']+'.egt09-owner-terminal.json')),
-             'release_sha256':admission['custody_release_sha256'], 'summary_sha256':admission['custody_summary_sha256'], 'task_ids':[row['id'] for row in args['release']['tasks']]}
+    if projection and (not isinstance(args,dict) or set(args)!={'acceptance_path','trusted_acceptance_sha','trusted_inference_authorization_sha','scope','trusted_scope_sha','trusted_projection_source_sha'}): raise WorkerFailure('projection args')
+    receipt=({'path':str(directory/(a['run_id']+'.egt09-projection-terminal.json')),'scope_sha256':args['trusted_scope_sha']} if projection else
+             {'path':str(directory/(a['run_id']+'.egt09-owner-terminal.json')), 'release_sha256':admission['custody_release_sha256'], 'summary_sha256':admission['custody_summary_sha256'], 'task_ids':[row['id'] for row in args['release']['tasks']]})
     # A durable exclusive claim prevents replay even when startup fails.
     claim=directory/(a['run_id']+'.egt09-owner.claim')
     fd=os.open(claim,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
@@ -309,12 +442,12 @@ def open_owned(admission,request,args,root):
         if 'CUDA_VISIBLE_DEVICES' in os.environ: env['CUDA_VISIBLE_DEVICES']=os.environ['CUDA_VISIBLE_DEVICES']
         if time.monotonic_ns()>=admission['deadline_ns']: raise WorkerFailure('deadline')
         proc=subprocess.Popen([sys.executable,'-I','-B',str(root/'experiments/egitim/egt09/owned_worker.py')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True,env=env,bufsize=0)
-        owner=_Owner(proc,admission,receipt)
+        owner=(_ProjectionOwner if projection else _Owner)(proc,admission,receipt)
         os.set_blocking(proc.stdin.fileno(),False)
         os.set_blocking(proc.stdout.fileno(),False)
-        owner._exchange({'op':'start','request':request,'args':args,'deadline_ns':admission['deadline_ns']})
+        owner._exchange({'op':'start_projection' if projection else 'start','request':request,'args':args,'deadline_ns':admission['deadline_ns']})
         try:
-            yield owner
+            yield _ProjectionFacade(owner) if projection else owner
         except BaseException:
             owner.failed=True
             raise
@@ -329,7 +462,10 @@ def open_owned(admission,request,args,root):
                 except subprocess.TimeoutExpired: pass
                 for stream in (proc.stdin,proc.stdout):
                     if stream: stream.close()
-            result={'schema':1,'run_id':a['run_id'],'lease_sha256':a['lease_sha256'],
+            if projection:
+                result={'schema':1,'run_id':a['run_id'],'lease_sha256':a['lease_sha256'],'scope_sha256':receipt['scope_sha256'],'profile_sha256':admission['identity']['profile'],'transcript_sha256':None,'result_count':0,'outcome':'failure','reaped':proc is not None and proc.returncode is not None,'returncode':proc.returncode if proc else None}
+            else:
+                result={'schema':1,'run_id':a['run_id'],'lease_sha256':a['lease_sha256'],
                     'release_sha256':receipt['release_sha256'],'summary_release_sha256':receipt['summary_sha256'],
                     'export_sha256':None,'outcome':'failure',
                     'reaped':proc is not None and proc.returncode is not None,
@@ -339,3 +475,10 @@ def open_owned(admission,request,args,root):
                 json.dump(result,stream,sort_keys=True,separators=(',',':'))
                 stream.flush()
                 os.fsync(stream.fileno())
+
+
+def open_owned(admission,request,args,root):
+    return _open_owned(admission,request,args,root,False)
+
+def open_owned_projection(admission,request,args,root):
+    return _open_owned(admission,request,args,root,True)

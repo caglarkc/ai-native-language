@@ -334,6 +334,123 @@ def _open_check_batch_child(request,**args):
             self.assertEqual(receipt['outcome'],'complete')
             self.assertEqual(receipt['export_sha256'],hashlib.sha256((root/'egt09-check-only/r.custodian.json').read_bytes()).hexdigest())
 
+    def test_projection_fixed_worker_cpu_roundtrip(self):
+        import file_handoff as fh
+        import offline_handoff as offline
+        from test_batch_stage import setup
+        with tempfile.TemporaryDirectory() as d:
+            ex,shots=setup(d);local=offline.LocalEnd(ex,shots)
+            admission=self.admission(d,8);admission['request']['active']['run_id']='run';admission['identity']={'profile':'f'*64}
+            proc=subprocess.Popen([sys.executable,'-I','-B',str(P/'owned_projection_fixture.py')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True,bufsize=0)
+            os.set_blocking(proc.stdin.fileno(),False);os.set_blocking(proc.stdout.fileno(),False)
+            receipt={'path':str(Path(d)/'projection-terminal'),'scope_sha256':'a'*64}
+            owner=s._ProjectionOwner(proc,admission,receipt)
+            args={'acceptance_path':'x','trusted_acceptance_sha':'b'*64,'trusted_inference_authorization_sha':'c'*64,'scope':{},'trusted_scope_sha':'a'*64,'trusted_projection_source_sha':'d'*64}
+            try:
+                owner._exchange({'op':'start_projection','request':admission['request'],'args':args,'deadline_ns':admission['deadline_ns']})
+                a=local.initial('0','baseline'); b=local.initial('0','sft');self.assertEqual(a['prompt'],b['prompt'])
+                original_a=json.loads(json.dumps(a)); original_exchange=owner._exchange
+                def mutate_project(message):
+                    if message['op']=='project':a['secret']='should not cross'
+                    return original_exchange(message)
+                with patch.object(owner,'_exchange',side_effect=mutate_project):
+                    result=owner.project(a,trusted_projection_sha256=fh.digest(original_a))
+                self.assertEqual(result['projection_sha256'],fh.digest(original_a));a=original_a
+                req=local.submit(a,result,trusted_result_sha256=fh.digest(result))
+                result=owner.project(b,trusted_projection_sha256=fh.digest(b));other=local.submit(b,result,trusted_result_sha256=fh.digest(result))
+                outcome={'schema':1,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'check':'FAIL','behavior':'NOT_RUN'}
+                sha=local.prepare_checked_reply('0','baseline',0,outcome,trusted_outcome_sha256=fh.digest(outcome));local.reply('0','baseline',0,trusted_sha256=sha)
+                repair,permit=local.repair('0','baseline');oldpermit=json.loads(json.dumps(permit))
+                def mutate_permit(message):
+                    if message['op']=='project':permit['secret']='should not cross'
+                    return original_exchange(message)
+                with patch.object(owner,'_exchange',side_effect=mutate_permit):
+                    result=owner.project(repair,trusted_projection_sha256=fh.digest(repair),permit=permit,trusted_permit_sha256=fh.digest(oldpermit))
+                req=local.submit(repair,result,trusted_result_sha256=fh.digest(result));self.assertEqual(req['turn'],1)
+                def check_pass(request):
+                    outcome={'schema':1,'request_sha256':fh.digest(request),'action_sha256':request['action_sha256'],'check':'PASS','behavior':'NOT_RUN'}
+                    tid,arm,turn=request['task_id'],request['arm'],request['turn']
+                    sha=local.prepare_checked_reply(tid,arm,turn,outcome,trusted_outcome_sha256=fh.digest(outcome));local.reply(tid,arm,turn,trusted_sha256=sha)
+                check_pass(req);check_pass(other)
+                for tid in list(ex.tasks)[1:]:
+                    for arm in ('baseline','sft'):
+                        p=local.initial(tid,arm);result=owner.project(p,trusted_projection_sha256=fh.digest(p))
+                        request=local.submit(p,result,trusted_result_sha256=fh.digest(result));check_pass(request)
+                rows=local.finish();self.assertEqual(len(rows),80);self.assertTrue(all(row['status']=='checked' for row in rows))
+                owner.finish()
+            finally:owner.close()
+            receipt=json.loads(Path(d,'projection-terminal').read_text());self.assertEqual(receipt['outcome'],'closed');self.assertTrue(receipt['reaped']);self.assertEqual(receipt['result_count'],81)
+            self.assertNotIn('release_sha256',receipt)
+
+    def test_projection_rejects_foreign_extra_digest_and_duplicate(self):
+        import file_handoff as fh
+        import offline_handoff as offline
+        from test_batch_stage import setup
+        for mode in ('foreign','extra','digest','duplicate'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
+                ex,shots=setup(d);local=offline.LocalEnd(ex,shots);p=local.initial('0','baseline')
+                admission=self.admission(d,5);admission['request']['active']['run_id']='run';admission['identity']={'profile':'f'*64}
+                proc=subprocess.Popen([sys.executable,'-I','-B',str(P/'owned_projection_fixture.py')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True,bufsize=0)
+                os.set_blocking(proc.stdin.fileno(),False);os.set_blocking(proc.stdout.fileno(),False)
+                owner=s._ProjectionOwner(proc,admission,{'path':str(Path(d)/'terminal'),'scope_sha256':'a'*64})
+                args={'acceptance_path':'x','trusted_acceptance_sha':'b'*64,'trusted_inference_authorization_sha':'c'*64,'scope':{},'trusted_scope_sha':'a'*64,'trusted_projection_source_sha':'d'*64}
+                try:
+                    owner._exchange({'op':'start_projection','request':admission['request'],'args':args,'deadline_ns':admission['deadline_ns']})
+                    if mode=='duplicate':owner.project(p,trusted_projection_sha256=fh.digest(p))
+                    if mode=='foreign':p={**p,'run':'foreign'}
+                    if mode=='extra':p={**p,'secret':'no'}
+                    with self.assertRaises(s.WorkerFailure):owner.project(p,trusted_projection_sha256='0'*64 if mode=='digest' else fh.digest(p))
+                finally:owner.close()
+                self.assertEqual(json.loads(Path(d,'terminal').read_text())['outcome'],'failure')
+
+    def test_projection_result_after_deadline_is_failure(self):
+        import file_handoff as fh
+        import offline_handoff as offline
+        import paired
+        from test_batch_stage import setup,action
+        with tempfile.TemporaryDirectory() as d:
+            ex,shots=setup(d);local=offline.LocalEnd(ex,shots);p=local.initial('0','baseline')
+            admission=self.admission(d,5);admission['request']['active']['run_id']='run';admission['identity']={'profile':'f'*64}
+            proc=subprocess.Popen([sys.executable,'-c','import time;time.sleep(10)'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True,bufsize=0)
+            owner=s._ProjectionOwner(proc,admission,{'path':str(Path(d)/'terminal'),'scope_sha256':'a'*64})
+            manifest=paired.bridge_manifest(action(ex.tasks['0']),ex.tasks['0'])
+            def late(_message):
+                owner.deadline=0
+                return {'schema':1,'projection_sha256':fh.digest(p),'manifest':manifest}
+            try:
+                with patch.object(owner,'_exchange',side_effect=late):
+                    with self.assertRaises(s.WorkerFailure):owner.project(p,trusted_projection_sha256=fh.digest(p))
+                self.assertEqual(owner.count,0)
+            finally:owner.close()
+            self.assertEqual(json.loads(Path(d,'terminal').read_text())['outcome'],'failure')
+
+    def test_projection_public_entry_checks_scope_before_supervisor(self):
+        import hashlib
+        import trusted_entry as entry
+        from test_trusted_entry import Tests as TrustedFixture
+        with tempfile.TemporaryDirectory() as d:
+            f=TrustedFixture().fixture(d)
+            source=hashlib.sha256((entry.ROOT/'experiments/egitim/egt09/offline_handoff.py').read_bytes()).hexdigest()
+            scope={'schema':1,'run':'r','profile_sha256':'f'*64,'lease_sha256':'5'*64,'authorization_sha256':'c'*64,'acceptance_sha256':f['approval_sha'],'projection_source_sha256':source}
+            import file_handoff as fh
+            args=dict(acceptance_path=str(f['approval_path']),trusted_acceptance_sha=f['approval_sha'],trusted_inference_authorization_sha='c'*64,scope=scope,trusted_scope_sha=fh.digest(scope),trusted_projection_source_sha=source)
+            sentinel=object();called=[]
+            @__import__('contextlib').contextmanager
+            def launch(admission,request,wire,root):
+                scope['run']='foreign';f['request']['active']['run_id']='foreign'
+                called.append((json.loads(json.dumps(wire)),json.loads(json.dumps(request))));yield sentinel
+            original=entry._module
+            def module(path,name):
+                if path.endswith('owned_supervisor.py'):return SimpleNamespace(open_owned_projection=launch)
+                return original(path,name)
+            with patch.object(entry,'_modules',return_value=f['modules']),patch.object(entry,'_module',side_effect=module):
+                with entry.open_owned_projection(f['request'],**args) as owner:self.assertIs(owner,sentinel)
+                scope['run']='r';f['request']['active']['run_id']='r'
+                self.assertEqual(len(called),1);self.assertEqual(called[0][0]['scope'],scope);self.assertEqual(called[0][1]['active']['run_id'],'r')
+                with self.assertRaises(ValueError):
+                    with entry.open_owned_projection(f['request'],**{**args,'trusted_scope_sha':'0'*64}):pass
+                self.assertEqual(len(called),1)
+
     def test_public_admission_failure_never_spawns(self):
         import trusted_entry as e
         with patch.object(e,'admit',side_effect=ValueError('approval')),patch('subprocess.Popen') as spawn:

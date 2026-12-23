@@ -51,3 +51,15 @@ function with synthetic records and a mocked generator; it does not establish a
 GPU result. The existing owned supervisor does not yet expose this seam: fixed
 bounded IPC, independent channel authentication, lifecycle/termination proof,
 and local custodian export binding are still required before live use.
+
+`trusted_entry.open_owned_projection` now starts the same fixed owned worker,
+with a distinct projection-only typed mode and the same run-exclusive claim,
+lease watchdog, deadline and group reaping. Its output is a separately scoped
+worker-only terminal record (`outcome=closed`), with a result count and a
+transcript hash over acknowledged projection/result digests. It does not assert
+that 80 checks ran, a local export exists, or any evaluation succeeded. The
+local custodian still owns `LocalEnd.finish` and its 80-record result. The CPU
+fixture passes 40 synthetic tasks through both arms with one check-only repair;
+the fixture check outcomes and hashes are not external authority. Live use
+still requires independently authenticated projection/permit/result channels,
+real custody and isolated verifier, a pinned model and all resource gates.
