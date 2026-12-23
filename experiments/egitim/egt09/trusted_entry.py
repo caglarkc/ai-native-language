@@ -17,6 +17,8 @@ ROOT=Path(__file__).resolve().parents[3]
 MODEL_INDEX="f14ac27ce39aa8652e83b8e3a9c59babba2831711e5b31512c1f96bfeeee09cf"
 SOURCES=("experiments/egitim/egt09/trusted_entry.py","experiments/egitim/egt09/generator.py",
          "experiments/egitim/egt09/paired.py","experiments/egitim/egt09/batch_prepare.py",
+         "experiments/egitim/egt09/batch_stage.py","experiments/egitim/egt09/file_handoff.py",
+         "scripts/egt18/manifest.py",
          "experiments/egitim/egt05_runtime/runtime_safety.py","experiments/egitim/egt05_runtime/guard.py",
          "experiments/egitim/egt05_runtime/preflight.py","experiments/egitim/egt03/checkpoint.py",
          "experiments/egitim/egt03/model_files.py","experiments/egitim/egt08_runtime/checkpoint_gate.py",
@@ -391,3 +393,109 @@ def open_pair(request, *, acceptance_path, trusted_acceptance_sha, trusted_infer
         try: yield handle
         finally: handle._close()
         guard.verify_readiness(admission,model,tokenizer)
+
+class _CheckBatch:
+    """One owner, frozen tasks and a pinned external check-only reply channel."""
+    def __init__(self, handle, exchange, batch, stage, handoff, paired, manifest):
+        self._handle=handle; self._exchange=exchange; self._batch=batch
+        self._stage=stage; self._fh=handoff; self._paired=paired; self._manifest=manifest
+        self._closed=False; self._admitted={}
+        for row in batch['requests']:
+            status,prompt=handle._tasks[row['task_id']]
+            if status=='ready' and row['prompt']!=prompt: raise ValueError('frozen prompt drift')
+
+    def _action(self, raw, task):
+        def unique(items):
+            result={}
+            for key,value in items:
+                if key in result: raise ValueError('duplicate key')
+                result[key]=value
+            return result
+        action=json.loads(raw,object_pairs_hook=unique,
+                          parse_constant=lambda _: (_ for _ in ()).throw(ValueError('constant')))
+        action=self._paired.validate_bound_action(action,task)
+        bridge=self._paired.bridge_manifest(action,task)
+        self._manifest.apply_manifest(self._paired.canonical(bridge).encode(),task['before'].encode(),task['id'],task['revision'])
+        return action
+
+    def initial(self, task_id):
+        if self._closed: raise ValueError('closed')
+        results=self._handle.generate_initial(task_id)
+        for arm in ('baseline','sft'):
+            result=results[arm]
+            if result['status']=='generated':
+                self._stage.submit(self._exchange,self._batch,task_id,arm,result['private_completion'],self._action)
+        return None
+
+    def reply(self, task_id, arm, turn, *, trusted_reply_sha256):
+        """Digest comes from the separately authenticated custodian channel."""
+        if self._closed or not isinstance(trusted_reply_sha256,str) or not self._fh.SHA.fullmatch(trusted_reply_sha256):
+            raise ValueError('reply authority')
+        pair=self._handle._pair
+        try:
+            pair.guard.verify_readiness(pair.readiness,pair.model,pair.tokenizer)
+        except Exception:
+            self._closed=True
+            raise ValueError('inference no longer authorized') from None
+        req=self._stage._request(self._exchange,task_id,arm,turn)
+        path=self._exchange.path(task_id,arm,turn,'reply')
+        result=self._stage.accept_reply(self._exchange,task_id,arm,turn,path,trusted_sha256=trusted_reply_sha256)
+        if result in ('PASS','FAIL'):
+            self._admitted[(task_id,arm,turn)]={'request_sha256':self._fh.digest(req),'status':result}
+        return result
+
+    def repair(self, task_id, arm):
+        if self._closed: raise ValueError('closed')
+        first=self._stage._request(self._exchange,task_id,arm,0)
+        if self._admitted.get((task_id,arm,0))!={'request_sha256':self._fh.digest(first),'status':'FAIL'}:
+            raise ValueError('authenticated FAIL required')
+        request=self._stage.repair_request(self._exchange,self._batch,task_id,arm)
+        status,prompt=self._handle._tasks[task_id]
+        if status!='ready' or request['prompt']!=prompt+'\ncargo check failed': raise ValueError('repair prompt')
+        pair=self._handle._pair
+        try:
+            pair.guard.verify_readiness(pair.readiness,pair.model,pair.tokenizer)
+            completion=pair.generate(request['prompt'],arm=arm,do_sample=False,max_new_tokens=384)
+            self._stage.submit_repair(self._exchange,task_id,arm,completion,self._action)
+        except Exception:
+            # Reservation persists, and no exception or completion is exported.
+            return None
+        return None
+
+    def finish(self):
+        if self._closed: raise ValueError('closed')
+        self._closed=True
+        self._stage.finish(self._exchange,authorized=self._admitted)
+        return None
+
+@contextlib.contextmanager
+def open_check_batch(request, *, acceptance_path, trusted_acceptance_sha, trusted_inference_authorization_sha,
+                     custody_path, trusted_custody_sha, release, summary, shot_rows):
+    """Check-only manager. Reply digests must arrive over a separate authenticated channel.
+
+    The owner supplies a private runtime root, single writer, external verifier
+    and watchdog. This entry neither runs the verifier nor authenticates that
+    external channel. It opens no private panel or behavior oracle.
+    """
+    args=dict(acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
+              trusted_inference_authorization_sha=trusted_inference_authorization_sha,
+              custody_path=custody_path,trusted_custody_sha=trusted_custody_sha,
+              release=release,summary=summary,shot_rows=shot_rows)
+    with open_pair(request,**args) as handle:
+        custody=_stdlib_read(custody_path,trusted_custody_sha)
+        if any(name in sys.modules for name in ('paired','file_handoff')): raise ValueError('unclean check worker imports')
+        paired=_module('experiments/egitim/egt09/paired.py','paired');sys.modules['paired']=paired
+        try:
+            fh=_module('experiments/egitim/egt09/file_handoff.py','file_handoff');sys.modules['file_handoff']=fh
+            stage=_module('experiments/egitim/egt09/batch_stage.py','egt09_trusted_stage')
+        finally:
+            sys.modules.pop('file_handoff',None);sys.modules.pop('paired',None)
+        manifest=_module('scripts/egt18/manifest.py','egt09_trusted_manifest')
+        shots=paired.bind_shots(shot_rows,custody['shot_ids'],custody['shot_manifest_sha256'])
+        active=handle._pair.readiness['request']['active']; directory=Path(active['runtime_root'])/'egt09-check-only'
+        directory.mkdir(mode=0o700)
+        exchange=fh.Exchange(str(directory),active['run_id'],release,custody['release_sha256'],summary,custody['summary_sha256'])
+        batch=stage.plan(exchange,shots)
+        manager=_CheckBatch(handle,exchange,batch,stage,fh,paired,manifest)
+        try: yield manager
+        finally: manager._closed=True

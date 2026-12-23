@@ -3,9 +3,12 @@ import hashlib
 import json
 import os
 import re
+import stat
 import paired
 
 LIMIT = 262144
+# At most 80 individually bounded records plus JSON framing.
+BATCH_LIMIT = 80 * (LIMIT + 1) + 1024
 NAME = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 SHA = re.compile(r"^[0-9a-f]{64}$")
 
@@ -23,19 +26,39 @@ def _unique(pairs):
     return result
 
 
-def read(path):
+def read(path, *, limit=LIMIT):
     with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), "rb") as f:
-        data = f.read(LIMIT + 1)
-    if len(data) > LIMIT:
+        data = f.read(limit + 1)
+    if len(data) > limit:
         raise ValueError("oversized JSON")
     return json.loads(data.decode(), object_pairs_hook=_unique,
                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError("constant")))
 
 
-def create(path, value):
+def read_authenticated(path, trusted_sha):
+    """Read and authenticate the same bounded regular-file bytes exactly once."""
+    if not isinstance(trusted_sha, str) or not SHA.fullmatch(trusted_sha):
+        raise ValueError("independent reply digest")
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as stream:
+        st = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(st.st_mode) or st.st_size > LIMIT or st.st_uid != os.getuid() or
+            st.st_nlink != 1 or st.st_mode & 0o022):
+            raise ValueError("reply file")
+        data = stream.read(LIMIT + 1)
+    if len(data) > LIMIT or hashlib.sha256(data).hexdigest() != trusted_sha:
+        raise ValueError("reply digest")
+    return json.loads(data.decode(), object_pairs_hook=_unique,
+                      parse_constant=lambda _: (_ for _ in ()).throw(ValueError("constant")))
+
+def encoded(value, *, limit=LIMIT):
     data = paired.canonical(value).encode()
-    if len(data) > LIMIT:
+    if len(data) > limit:
         raise ValueError("oversized JSON")
+    return data
+
+def create(path, value, *, limit=LIMIT):
+    data = encoded(value, limit=limit)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     with os.fdopen(os.open(path, flags, 0o600), "wb") as f:
         f.write(data)

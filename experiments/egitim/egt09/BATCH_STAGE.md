@@ -3,3 +3,29 @@
 The trusted single operator persists 80 release-bound initial prompts, submits bounded actions, consumes strict check-only replies, and allows one repair only after initial FAIL with the fixed sanitized message and original task. `finish` closes the batch and writes 80 custodian records: only PASS check actions are exported, all missing/invalid/failing cases remain missing_or_failed. It produces no behavior boolean or score. The custodian alone evaluates behavior. Keep these files private; hashes bind contents but do not authenticate their source. No concurrent writers are supported.
 
 This CPU protocol has not run a sealed panel. The manager must still integrate an independently reviewed readiness-gated `PairedGenerator`, custody transfer, and crash recovery. Interrupted writes fail closed and may leave an incomplete batch; no silent replay. No model/GPU is started by this module.
+
+
+The opt-in `trusted_entry.open_check_batch` joins the admitted paired model and
+this check-only protocol. Its source approval pins the batch and handoff modules
+as well as the verifier manifest. It creates one private owned exchange under the
+authenticated runtime root, and freezes the existing task, shots, target and
+identical initial prompt for both arms. A bounded full typed reply is read once
+from that exchange and verified against the independently conveyed custodian
+SHA. Only an admitted first FAIL allows the fixed repair suffix, once. The
+manager remembers admissions for the lifetime of the context, so files alone
+cannot authorize a repair or checked export. An interrupted run fails closed.
+The final 80-record file is for the custodian, with no behavior result or score.
+
+The digest argument must come from the separate authenticated custodian
+channel, not from the reply file, model, or request. That live channel, owned
+check-only verifier bridge and process watchdog still require independent
+production integration and acceptance. CPU fixture success does not authorize
+a sealed panel or prove that the external channel exists. No raw completion is
+logged or returned by the check batch entry. The trusted runtime root remains
+single-writer and private.
+
+Initial and custodian batches are separately bounded to 80 individually bounded
+records plus framing. This allows a legitimate aggregate larger than a single
+receipt while retaining the existing per-record and receipt limits. Final
+serialization is checked before the close marker is written. I/O failures and
+interruptions still fail closed and are not silently retried.

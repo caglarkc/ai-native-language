@@ -157,6 +157,70 @@ class Tests(unittest.TestCase):
         for dtype in ("bf16","fp32"):
             with self.subTest(dtype=dtype): self._exercise_open_pair_real_entry_and_both_arms_with_cpu_fakes(dtype)
 
+    def test_public_check_batch_full_binding_and_one_repair(self):
+        from test_batch_stage import action
+        with tempfile.TemporaryDirectory() as d:
+            f=self.fixture(d); model=FakePEFT(); tok=Tok()
+            tok.decode=lambda *a,**k:json.dumps(action(f['release']['tasks'][0]))
+            weight=SimpleNamespace(dtype='bf16',shape=(1,),detach=lambda:SimpleNamespace(cpu=lambda:weight))
+            torch=SimpleNamespace(bfloat16='bf16',float32='fp32',tensor=lambda x,device:Tensor(x),inference_mode=contextlib.nullcontext,
+                equal=lambda a,b:True,isfinite=lambda _:SimpleNamespace(all=lambda:SimpleNamespace(item=lambda:True)),cuda=SimpleNamespace(is_available=lambda:True,device_count=lambda:1,is_bf16_supported=lambda **k:True))
+            transformer=SimpleNamespace(AutoModelForCausalLM=SimpleNamespace(from_pretrained=Mock(return_value=MistralForCausalLM())))
+            peft=SimpleNamespace(PeftModel=SimpleNamespace(from_pretrained=Mock(return_value=model)),get_peft_model_state_dict=lambda *a,**k:{'adapter':weight})
+            safe=SimpleNamespace(load_file=lambda *a,**k:{'adapter':weight}); original=builtins.__import__
+            def fake_import(name,*args,**kwargs):
+                return {'torch':torch,'transformers':transformer,'peft':peft,'safetensors.torch':safe}.get(name) or original(name,*args,**kwargs)
+            original_module=entry._module
+            def load(relative,name):
+                if relative.endswith('egt04_05/harness.py'): return SimpleNamespace(load_tokenizer=lambda _:tok)
+                return original_module(relative,name)
+            with patch.object(entry,'_modules',return_value=f['modules']),patch.object(entry,'_module',side_effect=load), \
+                 patch('builtins.__import__',side_effect=fake_import), \
+                 patch.dict(os.environ,{'CUBLAS_WORKSPACE_CONFIG':':4096:8','HF_HUB_OFFLINE':'1','TRANSFORMERS_OFFLINE':'1'},clear=True),patch.dict(sys.modules,{}):
+                sys.modules.pop('paired',None);sys.modules.pop('generator',None);sys.modules.pop('file_handoff',None)
+                with entry.open_check_batch(f['request'],**self.kwargs(f)) as batch:
+                    batch.initial('0'); ex=batch._exchange; fh=batch._fh
+                    for arm,status in (('baseline','FAIL'),('sft','PASS')):
+                        req=batch._stage._request(ex,'0',arm,0)
+                        reply={'schema':1,'run':ex.run,'release_sha256':ex.trusted_sha,'summary_release_sha256':ex.summary_sha,
+                               'task_id':'0','arm':arm,'turn':0,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'status':status}
+                        path=ex.path('0',arm,0,'reply');fh.create(path,reply);sha=hashlib.sha256(Path(path).read_bytes()).hexdigest()
+                        self.assertEqual(batch.reply('0',arm,0,trusted_reply_sha256=sha),status)
+                    with self.assertRaises(ValueError): batch.repair('0','sft')
+                    batch.repair('0','baseline')
+                    req=batch._stage._request(ex,'0','baseline',1)
+                    reply={'schema':1,'run':ex.run,'release_sha256':ex.trusted_sha,'summary_release_sha256':ex.summary_sha,
+                           'task_id':'0','arm':'baseline','turn':1,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'status':'FAIL'}
+                    path=ex.path('0','baseline',1,'reply');fh.create(path,reply)
+                    self.assertEqual(batch.reply('0','baseline',1,trusted_reply_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest()),'FAIL')
+                    with self.assertRaises(FileExistsError): batch.reply('0','baseline',1,trusted_reply_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
+                    with self.assertRaises(FileExistsError): batch.repair('0','baseline')
+                    tok.decode=lambda *a,**k:json.dumps(action(f['release']['tasks'][1]))
+                    batch.initial('1')
+                    for arm,status in (('baseline','FAIL'),('sft','PASS')):
+                        forged=batch._stage._request(ex,'1',arm,0)
+                        fh.create(ex.path('1',arm,0,'decision'),{'request_sha256':fh.digest(forged),'status':status})
+                    with self.assertRaisesRegex(ValueError,'authenticated FAIL'): batch.repair('1','baseline')
+                    tok.decode=lambda *a,**k:json.dumps(action(f['release']['tasks'][2]))
+                    batch.initial('2')
+                    req=batch._stage._request(ex,'2','baseline',0)
+                    reply={'schema':1,'run':ex.run,'release_sha256':ex.trusted_sha,'summary_release_sha256':ex.summary_sha,
+                           'task_id':'2','arm':'baseline','turn':0,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'status':'FAIL'}
+                    path=ex.path('2','baseline',0,'reply');fh.create(path,reply)
+                    self.assertEqual(batch.reply('2','baseline',0,trusted_reply_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest()),'FAIL')
+                    count=len(model.calls)
+                    with patch.object(batch._handle._pair.guard,'verify_readiness',side_effect=ValueError('expired')):
+                        batch.repair('2','baseline')
+                    self.assertEqual(len(model.calls),count)
+                    with self.assertRaises(FileExistsError): batch.repair('2','baseline')
+                    batch.finish()
+                    records=fh.read(Path(ex.directory)/(ex.run+'.custodian.json'))['results']
+                    self.assertEqual(len(records),80)
+                    self.assertEqual(records[1]['status'],'checked')
+                    self.assertEqual(records[0]['status'],'missing_or_failed')
+                    self.assertEqual(records[3]['status'],'missing_or_failed')
+                with self.assertRaises(ValueError): batch.initial('1')
+
     def test_ongoing_phase_uses_pinned_historical_auth_and_active_lease(self):
         sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"egt05_runtime"))
         import runtime_safety as real
