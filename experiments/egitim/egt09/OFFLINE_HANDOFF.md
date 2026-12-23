@@ -25,3 +25,13 @@ use this CPU candidate as evidence that the live panel is ready.
 
 Run `cd experiments/egitim/egt09 && python3 -m unittest test_offline_handoff`
 (and repeat with `python3 -O`). Fixtures are synthetic; no Rust executes.
+
+`LocalEnd.prepare_checked_reply` accepts only the existing check-only
+PASS/FAIL plus NOT_RUN data contract, bound to the stored request and action.
+The independently authenticated outcome digest is SHA-256 of canonical JSON
+bytes (`fh.encoded`); invalid or interrupted preparation permanently reserves
+the turn. It writes only the fixed owned reply path. `LocalEnd.reply` separately
+checks the exact reply bytes. This adapter does not authenticate the issuer or
+run a verifier. The test-only subprocess fixture carries canonical projections,
+manifest results and one permit between two processes; its digests are test
+fixtures and do not provide live authority.

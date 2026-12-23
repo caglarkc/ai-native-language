@@ -96,6 +96,24 @@ class LocalEnd:
             return stage.submit(self.exchange,self.batch,task,arm,'',validate)
         return stage.submit_repair(self.exchange,task,arm,'',validate)
 
+    def prepare_checked_reply(self, task_id, arm, turn, outcome, *, trusted_outcome_sha256):
+        """Prepare fixed local reply from separately authenticated check-only data."""
+        stage._open(self.exchange)
+        req = stage._request(self.exchange,task_id,arm,turn)
+        fh.create(self.exchange.path(task_id,arm,turn,'outcome-consumed'), {'request_sha256':fh.digest(req)})
+        data = _copy(outcome)
+        expected = {'schema':1,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],
+                    'check':data.get('check') if isinstance(data,dict) else None,'behavior':'NOT_RUN'}
+        if (not isinstance(data,dict) or type(data.get('schema')) is not int or data != expected or
+            data['check'] not in ('PASS','FAIL') or not isinstance(trusted_outcome_sha256,str) or
+            not fh.SHA.fullmatch(trusted_outcome_sha256) or fh.digest(data) != trusted_outcome_sha256):
+            raise ValueError('check outcome authority')
+        reply = {'schema':1,'run':self.exchange.run,'release_sha256':self.exchange.trusted_sha,
+                 'summary_release_sha256':self.exchange.summary_sha,'task_id':task_id,'arm':arm,'turn':turn,
+                 'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'status':data['check']}
+        fh.create(self.exchange.path(task_id,arm,turn,'reply'),reply)
+        return hashlib.sha256(fh.encoded(reply)).hexdigest()
+
     def reply(self, task_id, arm, turn, *, trusted_sha256):
         if not isinstance(trusted_sha256, str) or not fh.SHA.fullmatch(trusted_sha256): raise ValueError('independent digest')
         if task_id not in self.exchange.tasks or arm not in stage.ARMS or type(turn) is not int or turn not in (0,1): raise ValueError('scope')
