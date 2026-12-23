@@ -150,6 +150,46 @@ PROFILE_KEYS = {"gpu_name", "gpu_total_bytes", "compute_capability", "driver_ver
 DETERMINISTIC_CUDA = "cuda-deterministic-math-v1"
 CUBLAS_WORKSPACE = ":4096:8"
 
+def validate_candidate_hardware(snapshot):
+    """Validate an opt-in *candidate* observation; this does not authorize a run.
+
+    Exact CUDA memory remains part of the snapshot and is never normalized.
+    Callers must still bind live observations and authorization before admission.
+    """
+    keys = {"selection", "gpu_name", "gpu_total_bytes", "smi_total_mib",
+            "compute_capability", "driver_version", "torch_version", "cuda_version",
+            "python_version", "runtime_label", "native_bf16", "torch_arch_list"}
+    if not isinstance(snapshot, dict) or set(snapshot) != keys:
+        raise ValueError("candidate hardware schema")
+    choice = snapshot["selection"]
+    if choice == "a100-sxm4-80":
+        names = ("A100-SXM4-80GB", "NVIDIA A100-SXM4-80GB")
+        low, high, capability, arch = 76, 80, [8, 0], "sm_80"
+        if snapshot["smi_total_mib"] != 81920:
+            raise ValueError("candidate nvidia-smi memory")
+    elif choice == "rtx-pro-6000-server":
+        names = ("NVIDIA RTX PRO 6000 Blackwell Server Edition",)
+        low, high, capability, arch = 40, 96, [12, 0], "sm_120"
+        mib = snapshot["smi_total_mib"]
+        if type(mib) is not int or not (40 * 1024 <= mib <= 48 * 1024 or 85 * 1024 <= mib <= 96 * 1024):
+            raise ValueError("candidate nvidia-smi memory")
+        if type(snapshot["gpu_total_bytes"]) is not int or not ((40 * 2**30 <= snapshot["gpu_total_bytes"] <= 48 * 2**30 and mib <= 48 * 1024) or
+                (85 * 2**30 <= snapshot["gpu_total_bytes"] <= 96 * 2**30 and mib >= 85 * 1024)):
+            raise ValueError("candidate capacity class")
+    else:
+        raise ValueError("candidate selection")
+    memory = snapshot["gpu_total_bytes"]
+    arches = snapshot["torch_arch_list"]
+    if (snapshot["gpu_name"] not in names or type(memory) is not int or
+        not low * 2**30 <= memory <= high * 2**30 or
+        snapshot["compute_capability"] != capability or
+        snapshot["driver_version"] != "580.82.07" or snapshot["torch_version"] != "2.8.0+cu128" or
+        snapshot["cuda_version"] != "12.8" or snapshot["python_version"] != "3.12.16" or
+        snapshot["runtime_label"] != "2026.07" or snapshot["native_bf16"] is not True or
+        not isinstance(arches, list) or any(not isinstance(a, str) for a in arches) or arch not in arches):
+        raise ValueError("candidate hardware mismatch")
+    return True
+
 def validate_profile(profile):
     if not isinstance(profile, dict) or set(profile) not in (PROFILE_KEYS, PROFILE_KEYS | {"determinism"}):
         raise ValueError("hardware profile schema")
