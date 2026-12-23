@@ -45,17 +45,22 @@ class Tests(unittest.TestCase):
                     else: lease.assert_not_called()
 
     def test_simulated_success_actual_subprocess(self):
-        with tempfile.TemporaryDirectory() as d:
-            root=Path(d);request=root/"request.json";request.write_text("{}")
-            worker=root/"benign.py"
-            worker.write_text("import json,sys; from pathlib import Path; p=Path(sys.argv[1]); (p.parent/'egt17-capacity-result.json').write_text(json.dumps(dict(schema=1,request_sha256=sys.argv[2],profile_sha256='a'*64,eg07_parity_sha256='a'*64,load_seconds=1,prompt_tokens=3,generated_tokens=1,generation_seconds=1,peak_cuda_bytes=1,max_new_tokens=384)))")
-            cfg={"active":{"runtime_root":str(root),"phase_seconds":15,"auth_path":"a","auth_sha":H,"run_id":"run","profile":{},"lease_path":"lease","lease_sha":H}}
-            proof={"profile_sha256":H,"eg07_parity_sha256":H}
-            with (patch.object(launcher,"_admit",return_value=(cfg,proof)),patch.object(launcher,"_lease"),patch.object(launcher,"_WORKER",worker),
-                  patch.object(runtime_safety,"check_authorization",return_value={"profile":{}}),
-                  patch.object(runtime_safety,"_read_json",side_effect=lambda p,h: {"roots":{"cache":str(root)}} if p=="lease" else json.loads(Path(p).read_text()))):
-                result=launcher.launch(str(request),H)
-            self.assertEqual(result["generated_tokens"],1)
+        from test_diagnostic_operator_next import deterministic_profile
+        for alternate in (False,True):
+            with self.subTest(alternate=alternate), tempfile.TemporaryDirectory() as d:
+                root=Path(d);request=root/"request.json";request.write_text("{}")
+                worker=root/"benign.py"
+                expected=runtime_safety.CUBLAS_WORKSPACE if alternate else None
+                worker.write_text("import json,os,sys; from pathlib import Path; assert os.environ.get('CUBLAS_WORKSPACE_CONFIG') == %r; p=Path(sys.argv[1]); (p.parent/'egt17-capacity-result.json').write_text(json.dumps(dict(schema=1,request_sha256=sys.argv[2],profile_sha256='a'*64,eg07_parity_sha256='a'*64,load_seconds=1,prompt_tokens=3,generated_tokens=1,generation_seconds=1,peak_cuda_bytes=1,max_new_tokens=384)))" % expected)
+                profile=deterministic_profile() if alternate else {}
+                cfg={"active":{"runtime_root":str(root),"phase_seconds":15,"auth_path":"a","auth_sha":H,"run_id":"run","profile":profile,"lease_path":"lease","lease_sha":H}}
+                proof={"profile_sha256":H,"eg07_parity_sha256":H}
+                with (patch.object(launcher,"_admit",return_value=(cfg,proof)),patch.object(launcher,"_lease"),patch.object(launcher,"_WORKER",worker),
+                      patch.dict(os.environ,{"CUBLAS_WORKSPACE_CONFIG":"untrusted"}),
+                      patch.object(runtime_safety,"check_authorization",return_value={"profile":profile}),
+                      patch.object(runtime_safety,"_read_json",side_effect=lambda p,h: {"roots":{"cache":str(root)}} if p=="lease" else json.loads(Path(p).read_text()))):
+                    result=launcher.launch(str(request),H)
+                self.assertEqual(result["generated_tokens"],1)
 
     def test_public_timeout_reaps_only_own_child(self):
         with tempfile.TemporaryDirectory() as d:
@@ -78,7 +83,7 @@ class Tests(unittest.TestCase):
         import guard, proof_guard, synthetic_snapshot
         from test_proof_guard import RealContracts
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d); fixture,_,_=RealContracts().make_fixture(root)
+            root=Path(d); fixture,_,_=RealContracts().make_fixture(root,deterministic=True)
             repo=Path(fixture["repo_root"])
             status=repo/"docs/plan/egitim/gorevler.json";status.parent.mkdir(parents=True)
             status.write_text(json.dumps({"tasks":[{"id":"EGT-07","status":"done"}]}))
@@ -113,6 +118,10 @@ class Tests(unittest.TestCase):
                   patch.object(launcher.preflight,"_watch") as watch):
                 with self.assertRaises(ValueError): launcher.launch(str(request),H)
                 watch.assert_not_called()
+                with patch.object(runtime_safety,"check_authorization",return_value={"profile":{}}):
+                    with self.assertRaisesRegex(ValueError,"profile approval"):
+                        launcher.launch(str(request),H)
+                watch.assert_not_called()
 
     def test_direct_worker_without_parent_claim_fails_closed(self):
         with tempfile.TemporaryDirectory() as d:
@@ -123,17 +132,18 @@ class Tests(unittest.TestCase):
             self.assertNotEqual(p.returncode,0)
             self.assertFalse((root/"egt17-capacity-worker-claim.json").exists())
 
-    def test_real_proof_lease_auth_to_benign_worker(self):
+    def _exercise_real_proof_lease_auth_to_benign_worker(self, deterministic):
         import guard, proof_guard, synthetic_snapshot, time
         from types import SimpleNamespace
         from test_proof_guard import RealContracts
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d);fixture,values,approval=RealContracts().make_fixture(root)
+            root=Path(d)
+            env=root/"env";env.mkdir();cache=root/"cache";cache.mkdir()
+            lock=env/"requirements.lock";lock.write_text("synthetic-lock")
+            fixture,values,approval=RealContracts().make_fixture(root,deterministic=deterministic,lock_sha=sha(lock))
             repo=Path(fixture["repo_root"])
             status=repo/"docs/plan/egitim/gorevler.json";status.parent.mkdir(parents=True)
             status.write_text(json.dumps({"tasks":[{"id":"EGT-07","status":"done"}]}))
-            env=root/"env";env.mkdir();cache=root/"cache";cache.mkdir()
-            lock=env/"requirements.lock";lock.write_text("synthetic-lock")
             fixture["profile"]["lock_sha256"]=sha(lock)
             profile_sha=runtime_safety.profile_digest(fixture["profile"])
             for name,value in values.items():
@@ -174,7 +184,7 @@ class Tests(unittest.TestCase):
             proof={k:fixture[k] for k in keys}
             cfg={"status_path":str(status),"status_sha256":sha(status),"active":active,"proof":proof}
             worker=root/"benign.py"
-            worker.write_text("import json,sys; from pathlib import Path; p=Path(sys.argv[1]); (p.parent/'egt17-capacity-result.json').write_text(json.dumps(dict(schema=1,request_sha256=sys.argv[2],profile_sha256=%r,eg07_parity_sha256=%r,load_seconds=1,prompt_tokens=3,generated_tokens=1,generation_seconds=1,peak_cuda_bytes=1,max_new_tokens=384)))" % (profile_sha,fixture["approval_sha"]))
+            worker.write_text("import json,os,sys; from pathlib import Path; assert os.environ.get('CUBLAS_WORKSPACE_CONFIG') == %r; p=Path(sys.argv[1]); (p.parent/'egt17-capacity-result.json').write_text(json.dumps(dict(schema=1,request_sha256=sys.argv[2],profile_sha256=%r,eg07_parity_sha256=%r,load_seconds=1,prompt_tokens=3,generated_tokens=1,generation_seconds=1,peak_cuda_bytes=1,max_new_tokens=384)))" % (runtime_safety.CUBLAS_WORKSPACE if deterministic else None,profile_sha,fixture["approval_sha"]))
             original_sha=runtime_safety._sha
             def fake_sha(p):
                 return proof_guard.MODEL_INDEX if Path(p).name=="model.safetensors.index.json" else original_sha(p)
@@ -188,5 +198,10 @@ class Tests(unittest.TestCase):
                   patch.object(runtime_safety.os,"statvfs",return_value=SimpleNamespace(f_bavail=100*1024**3//4096,f_frsize=4096))):
                 result=launcher.launch(str(request),sha(request))
             self.assertEqual(result["generated_tokens"],1)
+
+    def test_real_proof_lease_auth_to_benign_worker(self):
+        for deterministic in (False, True):
+            with self.subTest(deterministic=deterministic):
+                self._exercise_real_proof_lease_auth_to_benign_worker(deterministic)
 
 if __name__=="__main__": unittest.main()
