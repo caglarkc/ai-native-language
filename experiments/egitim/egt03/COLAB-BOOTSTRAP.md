@@ -30,7 +30,9 @@ The fixed commands use provider CPython 3.12.16, copied venv executables,
 `pip --python`, `--require-hashes`, `--only-binary :all:`, the fixed PyPI index,
 `--no-compile`, a disabled pip config and isolated environment. Venv, install,
 pip check and exact installed-metadata verification have 35, 390, 30 and 30
-second watchdogs respectively. Failure stops and reaps the owned process group.
+second watchdogs respectively. Each owned child starts with umask `0077`, so
+new environment and pip files do not inherit a group-writable parent umask.
+The scanner's ownership and permission rules remain unchanged. Failure stops and reaps the owned process group.
 A claim prevents automatic retry. The receipt contains only measured resource
 values, stage durations, exact lock, historical reserve and completion status.
 No secret, account identifier or model content is recorded.

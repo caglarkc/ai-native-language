@@ -182,6 +182,55 @@ class Tests(unittest.TestCase):
         self.assertEqual(boot._clock(100*second,50*second,1900*second,101*second,51*second,historic_seconds=6000),second)
         self.assertEqual(boot.MODEL_RESERVE+boot.TRANSIENT_RESERVE+boot.RECOVERY_RESERVE,24505083892+16*1024**2+4*1024**3)
 
+    @unittest.skipUnless(sys.platform=='linux','Linux provider-mode diagnostic')
+    def test_unrestricted_linux_venv_modes_diagnostic(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();env=root/'environment'
+            subprocess.run([sys.executable,'-I','-B','-m','venv','--copies','--without-pip',str(env)],
+                           check=True,timeout=35,umask=0o002,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            unsafe=[]
+            for base,dirs,files in os.walk(env,followlinks=False):
+                for name in dirs+files:
+                    path=Path(base)/name;st=path.lstat()
+                    if not path.is_symlink() and st.st_mode&0o022:
+                        unsafe.append((str(path.relative_to(env)),oct(st.st_mode&0o777)))
+            unsafe.sort()
+            print('unrestricted synthetic venv modes:',unsafe[:12])
+            self.assertTrue(unsafe)
+            with self.assertRaisesRegex(ValueError,'permissions'):
+                boot.scan(root,fresh_env=env)
+
+    def test_real_venv_under_parent_umask_0002_has_safe_modes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();env=root/'environment';tmp=root/'tmp';tmp.mkdir()
+            clean={'PATH':os.environ.get('PATH','/usr/bin:/bin'),'HOME':str(tmp),'TMPDIR':str(tmp)}
+            before=os.umask(0o002)
+            try:
+                with patch.object(boot,'_clock',return_value=0),patch.object(boot,'MIN_FREE',0), \
+                     patch.object(boot,'MODEL_RESERVE',0),patch.object(boot,'RECOVERY_RESERVE',0), \
+                     patch.object(boot,'TRANSIENT_RESERVE',0):
+                    try:
+                        boot._run([sys.executable,'-I','-B','-m','venv','--copies','--without-pip',str(env)],
+                                  clean,root,1,1,2,(env,tmp),35,fresh_env=env)
+                    except ValueError as exc:
+                        # Only relative paths and modes from this synthetic owned
+                        # test directory are shown for cross-platform diagnosis.
+                        unsafe=[]
+                        if env.exists():
+                            for base,dirs,files in os.walk(env,followlinks=False):
+                                for name in dirs+files:
+                                    path=Path(base)/name;st=path.lstat()
+                                    if not path.is_symlink() and st.st_mode&0o022:
+                                        unsafe.append((str(path.relative_to(env)),oct(st.st_mode&0o777)))
+                        self.fail('fresh venv unsafe modes: '+repr(unsafe[:12])+'; '+str(exc))
+                    boot._remove_fresh_lib64(env)
+                    boot.scan(root)
+                    for name in ('python','python3',f'python3.{sys.version_info[1]}'):
+                        path=env/'bin'/name
+                        if path.exists() and not path.is_symlink(): self.assertFalse(path.stat().st_mode&0o022)
+            finally:
+                os.umask(before)
+
     def test_stage_entry_sequences_real_venv_offline_pip_and_receipt(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve();repo=root/'runtime/secondary/repo/experiments/egitim/egt03';repo.mkdir(parents=True)
@@ -211,7 +260,9 @@ class Tests(unittest.TestCase):
                  patch.object(boot,'TRANSIENT_RESERVE',0),patch.object(boot,'LOCK_SHA',lock_sha), \
                  patch.object(boot,'PROFILE_SHA',profile_sha),patch.object(boot,'__file__',str(helper)), \
                  patch.object(boot,'_run',side_effect=offline_seam):
-                proof_sha=boot.stage(root,1,1,2,6000,source_sha)
+                previous_umask=os.umask(0o002)
+                try: proof_sha=boot.stage(root,1,1,2,6000,source_sha)
+                finally: os.umask(previous_umask)
                 proof=json.loads((root/'bootstrap-proof.json').read_text())
                 self.assertEqual(hashlib.sha256((root/'bootstrap-proof.json').read_bytes()).hexdigest(),proof_sha)
                 self.assertEqual(proof['historic_seconds'],6000);self.assertEqual(proof['source_sha256'],source_sha)

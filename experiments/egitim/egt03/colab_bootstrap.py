@@ -162,7 +162,7 @@ def _run(argv,env,root,start_wall,start_boot,deadline,mutable,stage_seconds,fres
     check()
     budget(root,check=check)
     proc=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                          env=env,start_new_session=True)
+                          env=env,start_new_session=True,umask=0o077)
     try:
         while proc.poll() is None:
             check()
