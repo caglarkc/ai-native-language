@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import time
+import tempfile
 from pathlib import Path
 import runtime_safety as safety
 
@@ -326,6 +327,107 @@ def run_plan(plan_path, approved_plan_sha):
     return result
 
 
+def preweight(authorization_path, authorization_sha, output):
+    """Weight-free opt-in probe. No model is loaded and no phase is claimed."""
+    import platform
+    import subprocess
+    import sys
+    import preflight
+    import guard
+    auth = safety._read_json(authorization_path, authorization_sha)
+    keys = {"schema", "snapshot", "allocation", "runtime_root", "model_root", "repo_root",
+            "bundle_path", "bundle_sha256", "operator_sha256", "lock_path", "lock_sha256",
+            "lease_path", "lease_sha256", "run_id", "manifest_sha256", "predicted_bytes", "new_spend"}
+    if not isinstance(auth, dict) or set(auth) != keys or auth["schema"] != 1 or auth["new_spend"] is not False:
+        raise ValueError("probe authorization schema")
+    if not _hashes([authorization_sha, auth["bundle_sha256"], auth["operator_sha256"],
+                    auth["lock_sha256"], auth["lease_sha256"], auth["manifest_sha256"]]):
+        raise ValueError("probe hashes")
+    safety.validate_candidate_hardware(auth["snapshot"])
+    a = auth["allocation"]
+    ak = {"wall_start_ns", "boot_start_ns", "deadline_wall_ns", "close_reserve_ns", "historic_ns", "boot_id_sha256"}
+    if not isinstance(a, dict) or set(a) != ak or not _hashes([a["boot_id_sha256"]]):
+        raise ValueError("probe allocation")
+    if any(type(a[k]) is not int or a[k] < 0 for k in ak - {"boot_id_sha256"}):
+        raise ValueError("probe allocation time")
+    if a["historic_ns"] < 6457 * 10**9 or a["close_reserve_ns"] < 90 * 10**9 or a["deadline_wall_ns"] > a["wall_start_ns"] + 1800 * 10**9:
+        raise ValueError("probe resource limit")
+    def clock():
+        wall, boot = time.time_ns(), time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        if (safety.current_boot_digest() != a["boot_id_sha256"] or wall < a["wall_start_ns"] or boot < a["boot_start_ns"] or
+            max(wall-a["wall_start_ns"], boot-a["boot_start_ns"]) + a["historic_ns"] >= safety.MAX_WALL_NS or
+            max(wall-a["wall_start_ns"], boot-a["boot_start_ns"]) + a["close_reserve_ns"] >= min(1800 * 10**9, a["deadline_wall_ns"]-a["wall_start_ns"])):
+            raise ValueError("probe deadline or boot")
+        return wall, boot
+    clock()
+    runtime = safety._root(auth["runtime_root"]); model = safety._root(auth["model_root"])
+    model_stat = model.stat()
+    if (runtime.stat().st_uid != os.getuid() or runtime.stat().st_mode & 0o022 or
+        model_stat.st_uid != os.getuid() or model_stat.st_mode & 0o022 or any(model.iterdir())):
+        raise ValueError("model root is not owned and empty")
+    if Path.cwd() != runtime or Path(output).parent != runtime or not Path(output).is_absolute():
+        raise ValueError("probe output or working directory")
+    repo = safety._root(auth["repo_root"])
+    if Path(__file__).resolve().parents[3] != repo or safety._sha(Path(__file__)) != auth["operator_sha256"]:
+        raise ValueError("probe operator fingerprint")
+    safety.verify_bundle(repo, auth["bundle_path"], auth["bundle_sha256"])
+    if safety._sha(auth["lock_path"]) != auth["lock_sha256"]:
+        raise ValueError("probe lock fingerprint")
+    lease = safety._read_json(auth["lease_path"], auth["lease_sha256"])
+    if any(lease[k] != a[k] for k in ("wall_start_ns", "boot_start_ns", "historic_ns", "deadline_wall_ns", "boot_id_sha256")):
+        raise ValueError("probe lease allocation")
+    if Path(sys.prefix).resolve() != safety._root(lease["roots"]["environment"]):
+        raise ValueError("probe environment root")
+    safety.check_lease(auth["lease_path"], auth["lease_sha256"], auth["run_id"], auth["manifest_sha256"],
+                       str(runtime), str(model), 1, auth["predicted_bytes"])
+    guard.existing_module("egt03_probe_profile", "runtime_profile.py").installed(auth["lock_path"])
+    if os.environ.get("CUBLAS_WORKSPACE_CONFIG") != safety.CUBLAS_WORKSPACE:
+        raise ValueError("probe workspace")
+    import torch
+    expected = auth["snapshot"]
+    with preflight._deterministic_context(torch, {"determinism": safety.DETERMINISTIC_CUDA}):
+        preflight._verify_deterministic_context(torch, {"determinism": safety.DETERMINISTIC_CUDA})
+        if not torch.cuda.is_available() or torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported(including_emulation=False):
+            raise ValueError("probe CUDA device")
+        smi = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version,compute_cap", "--format=csv,noheader,nounits"],
+                             check=True, capture_output=True, text=True, timeout=10).stdout.splitlines()
+        if len(smi) != 1: raise ValueError("probe smi count")
+        fields = [x.strip() for x in smi[0].split(",")]
+        if len(fields) != 4 or fields[0] != expected["gpu_name"] or fields[1] != str(expected["smi_total_mib"]) or fields[2] != expected["driver_version"] or fields[3] != ".".join(map(str, expected["compute_capability"])):
+            raise ValueError("probe smi identity")
+        actual = {**expected, "gpu_name": torch.cuda.get_device_name(0),
+                  "gpu_total_bytes": torch.cuda.get_device_properties(0).total_memory,
+                  "compute_capability": list(torch.cuda.get_device_capability(0)),
+                  "torch_version": torch.__version__, "cuda_version": torch.version.cuda,
+                  "python_version": platform.python_version(), "native_bf16": True,
+                  "torch_arch_list": torch.cuda.get_arch_list()}
+        if actual != expected: raise ValueError("probe observation mismatch")
+        x = torch.ones((1, 1, 8, 8), device="cuda", dtype=torch.bfloat16)
+        y = x @ x
+        z = torch.nn.functional.scaled_dot_product_attention(x, x, x)
+        if not bool(torch.isfinite(y).all().item()) or not bool(torch.isfinite(z).all().item()):
+            raise ValueError("probe kernel result")
+        torch.cuda.synchronize()
+        preflight._verify_deterministic_context(torch, {"determinism": safety.DETERMINISTIC_CUDA})
+    wall, boot = clock()
+    safety.check_lease(auth["lease_path"], auth["lease_sha256"], auth["run_id"], auth["manifest_sha256"], str(runtime), str(model), 1, auth["predicted_bytes"])
+    final_stat = model.stat()
+    if (model.is_symlink() or (final_stat.st_dev, final_stat.st_ino) != (model_stat.st_dev, model_stat.st_ino) or
+        any(model.iterdir())): raise ValueError("model root changed")
+    proof = {"schema": 1, "authorization_sha256": authorization_sha, "bundle_sha256": auth["bundle_sha256"],
+             "model_root": str(model), "snapshot": actual, "allocation": a, "wall_ns": wall, "boot_ns": boot}
+    fd, temp = tempfile.mkstemp(prefix=".preweight-", dir=runtime)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(proof, stream, sort_keys=True, separators=(",", ":"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temp, output, follow_symlinks=False)
+    finally:
+        os.unlink(temp)
+    return safety._sha(output)
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Explicit synthetic diagnostic operator")
     sub=parser.add_subparsers(dest="command",required=True)
@@ -333,9 +435,16 @@ def main(argv=None):
     bundle.add_argument("--repo",required=True); bundle.add_argument("--output",required=True)
     run=sub.add_parser("run")
     run.add_argument("--plan",required=True); run.add_argument("--plan-sha",required=True)
+    probe=sub.add_parser("preweight")
+    probe.add_argument("--authorization",required=True); probe.add_argument("--authorization-sha",required=True); probe.add_argument("--output",required=True)
     args=parser.parse_args(argv)
     if args.command=="bundle":
         print(make_bundle(Path(args.repo),Path(args.output)))
+    elif args.command=="preweight":
+        try:
+            print(preweight(args.authorization,args.authorization_sha,args.output))
+        except Exception:
+            raise SystemExit("preweight stopped") from None
     else:
         try:
             print(json.dumps(run_plan(args.plan,args.plan_sha),sort_keys=True))
