@@ -1,0 +1,26 @@
+# EGT-09 offline projection: CPU candidate
+
+`offline_handoff.LocalEnd` owns the existing authenticated release, summary,
+private journal and 80-record check-only export. `initial` exposes only one
+approved task prompt and scope; `submit` accepts only the corresponding bounded
+declarative manifest. `reply` requires an independently authenticated exact
+file-byte digest, and the existing journal reserves each response before use.
+Only a verified first FAIL permits the fixed repair prompt; no second repair is
+possible. The final export includes missing/failed entries; it is not a score.
+
+`ModelEnd` consumes an individual projection and a separately authenticated
+projection digest, enforces the same initial prompt for both arms and emits a
+validated manifest, never a raw completion. It does not authenticate the digest,
+implement transport, manage a lease or load a model. Its generator must be
+provided by the separately admitted, pinned production owner under the existing
+watchdog; this candidate is not wired into that owner. An external trusted
+operator must authenticate each projection, particularly turn 1, only after
+local receipt verification. Hashes alone do not establish authority. Memory
+state is not crash recovery; an interruption requires independent disposition.
+No private release, summary, journal, authorization or oracle is transferred.
+The isolated checker, separately authenticated channel, owner integration,
+manifest application validation and terminal receipt binding remain open. Do not
+use this CPU candidate as evidence that the live panel is ready.
+
+Run `cd experiments/egitim/egt09 && python3 -m unittest test_offline_handoff`
+(and repeat with `python3 -O`). Fixtures are synthetic; no Rust executes.
