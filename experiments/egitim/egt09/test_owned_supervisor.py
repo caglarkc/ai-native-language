@@ -160,6 +160,37 @@ class Tests(unittest.TestCase):
                 sibling.terminate()
                 sibling.wait()
 
+    def test_scan_failure_still_kills_owned_group(self):
+        with tempfile.TemporaryDirectory() as d:
+            sibling=subprocess.Popen([sys.executable,'-c','import time;time.sleep(15)'])
+            owner=self.owner(d,'import time;time.sleep(15)',5)
+            try:
+                with patch.object(s.subprocess,'run',side_effect=OSError('ps unavailable')):
+                    owner._terminate()
+                    self.assertIsNotNone(owner.proc.returncode)
+                    self.assertIsNone(sibling.poll())
+                    owner.close()
+                result=json.loads((Path(d)/'receipt').read_text())
+                self.assertEqual(result['outcome'],'failure')
+                self.assertFalse(result['reaped'])
+                self.assertTrue(owner.uncertain)
+            finally:
+                sibling.terminate()
+                sibling.wait()
+
+    def test_fifo_export_fails_without_blocking(self):
+        code="import json,sys; x=json.loads(sys.stdin.readline()); print(json.dumps({'ok':True,'seq':x['seq'],'op':x['op'],'value':None}),flush=True)"
+        with tempfile.TemporaryDirectory() as d:
+            directory=Path(d)/'egt09-check-only'
+            directory.mkdir()
+            os.mkfifo(directory/'r.custodian.json')
+            owner=self.owner(d,code,4)
+            start=time.monotonic()
+            with self.assertRaises(s.WorkerFailure): owner.finish()
+            self.assertLess(time.monotonic()-start,3)
+            owner.close()
+            self.assertEqual(json.loads((Path(d)/'receipt').read_text())['outcome'],'failure')
+
     def test_fixed_worker_authenticated_roundtrip(self):
         import hashlib
         import trusted_entry as entry

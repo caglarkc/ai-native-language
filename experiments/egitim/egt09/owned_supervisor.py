@@ -51,10 +51,6 @@ class _Owner:
         # The leader remains our unreaped child, pinning PID and PGID.
         if self.proc.returncode is not None:
             raise WorkerFailure('group identity no longer pinned')
-        members=self._live_group_members()
-        if any(uid!=os.getuid() for _,uid in members):
-            self.uncertain=True
-            raise WorkerFailure('foreign group member')
         try:
             os.killpg(self.proc.pid,sig)
         except ProcessLookupError:
@@ -64,6 +60,31 @@ class _Owner:
             if self._live_group_members():
                 self.uncertain=True
                 raise WorkerFailure('group signal denied') from None
+        except OSError:
+            self.uncertain=True
+            raise WorkerFailure('group signal failed') from None
+
+    def _signal_pair(self):
+        for sig in (signal.SIGTERM,signal.SIGKILL):
+            try:
+                self._signal_owned_group(sig)
+            except WorkerFailure:
+                # Attempt KILL even when TERM or its confirmation failed.
+                self.uncertain=True
+
+    def _verify_group_stopped(self):
+        until=time.monotonic()+2
+        while True:
+            members=self._live_group_members()
+            if not members:
+                return
+            if any(uid!=os.getuid() for _,uid in members):
+                self.uncertain=True
+                raise WorkerFailure('foreign group member')
+            if time.monotonic()>=until:
+                self.uncertain=True
+                raise WorkerFailure('group cleanup')
+            time.sleep(.02)
 
     def _terminate(self):
         if not self.lock.acquire(timeout=5):
@@ -73,19 +94,11 @@ class _Owner:
         try:
             self.failed=True
             if self.proc.returncode is None:
+                self._signal_pair()
                 try:
-                    self._signal_owned_group(signal.SIGTERM)
+                    self._verify_group_stopped()
                 except WorkerFailure:
                     self.uncertain=True
-                    return
-                until=time.monotonic()+1
-                while not self._exit_observed() and time.monotonic()<until:
-                    time.sleep(.02)
-                try:
-                    self._signal_owned_group(signal.SIGKILL)
-                except WorkerFailure:
-                    self.uncertain=True
-                    return
                 try:
                     self.proc.wait(timeout=2)
                 except subprocess.TimeoutExpired:
@@ -98,21 +111,18 @@ class _Owner:
             if self.failed or self.proc.returncode is not None or not self._exit_observed():
                 raise WorkerFailure('worker completion unavailable')
             # Signal while WNOWAIT keeps the exited leader and its identity pinned.
-            self._signal_owned_group(signal.SIGTERM)
-            self._signal_owned_group(signal.SIGKILL)
-            # A fixed system ps checks for still-live members before we release PGID.
-            until=time.monotonic()+2
-            while True:
-                members=self._live_group_members()
-                if not members: break
-                if any(uid!=os.getuid() for _,uid in members):
-                    self.uncertain=True
-                    raise WorkerFailure('foreign group member')
-                if time.monotonic()>=until:
-                    self.uncertain=True
-                    raise WorkerFailure('group cleanup')
-                time.sleep(.02)
-            self.proc.wait(timeout=2)
+            self._signal_pair()
+            try:
+                self._verify_group_stopped()
+            except WorkerFailure:
+                self.uncertain=True
+            try:
+                self.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.uncertain=True
+                raise WorkerFailure('worker reap') from None
+            if self.uncertain:
+                raise WorkerFailure('group cleanup unconfirmed')
 
     def _deadline_watch(self):
         if not self.stop.wait(max(0,(self.deadline-time.monotonic_ns())/1e9)): self._terminate()
@@ -203,7 +213,7 @@ class _Owner:
             self._terminate(); raise WorkerFailure('worker exit')
         a=self.admission['request']['active']
         path=Path(a['runtime_root'])/'egt09-check-only'/(a['run_id']+'.custodian.json')
-        fd=os.open(path,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0))
+        fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|getattr(os,'O_NOFOLLOW',0))
         with os.fdopen(fd,'rb') as stream:
             st=os.fstat(stream.fileno())
             if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_nlink!=1 or st.st_mode&0o022 or st.st_size>80*(262144+1)+1024:
