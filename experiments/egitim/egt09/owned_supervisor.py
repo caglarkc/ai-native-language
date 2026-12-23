@@ -28,21 +28,92 @@ class _Owner:
         a=self.admission['request']['active']; s=self.admission['modules']['safety']
         if time.monotonic_ns()>=self.deadline: raise WorkerFailure('deadline')
         s.check_lease(a['lease_path'],a['lease_sha256'],a['run_id'],a['manifest_sha256'],a['runtime_root'],a['model_root'],1,a['predicted_bytes'])
+        if self.failed or time.monotonic_ns()>=self.deadline: raise WorkerFailure('deadline')
+    def _exit_observed(self):
+        if self.proc.returncode is not None:
+            return True
+        return os.waitid(os.P_PID,self.proc.pid,os.WEXITED|os.WNOHANG|os.WNOWAIT) is not None
+
+    def _live_group_members(self):
+        try:
+            snapshot=subprocess.run(['/bin/ps','-axo','pid=,pgid=,stat=,uid='],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=1,check=True,text=True,env={'PATH':'/usr/bin:/bin','LC_ALL':'C'}).stdout
+            members=[]
+            for line in snapshot.splitlines():
+                pid,pgid,state,uid=line.split()
+                if int(pgid)==self.proc.pid and not state.startswith('Z'):
+                    members.append((int(pid),int(uid)))
+            return members
+        except (OSError,subprocess.SubprocessError,ValueError):
+            self.uncertain=True
+            raise WorkerFailure('group inspection') from None
+
+    def _signal_owned_group(self, sig):
+        # The leader remains our unreaped child, pinning PID and PGID.
+        if self.proc.returncode is not None:
+            raise WorkerFailure('group identity no longer pinned')
+        members=self._live_group_members()
+        if any(uid!=os.getuid() for _,uid in members):
+            self.uncertain=True
+            raise WorkerFailure('foreign group member')
+        try:
+            os.killpg(self.proc.pid,sig)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            # Darwin can report EPERM for an exclusively zombie group.
+            if self._live_group_members():
+                self.uncertain=True
+                raise WorkerFailure('group signal denied') from None
+
     def _terminate(self):
         if not self.lock.acquire(timeout=5):
-            self.failed=True; self.uncertain=True; return
+            self.failed=True
+            self.uncertain=True
+            return
         try:
             self.failed=True
-            if self.proc.poll() is None:
-                try: os.killpg(self.proc.pid,signal.SIGTERM)
-                except ProcessLookupError: pass
-                try: self.proc.wait(timeout=2)
+            if self.proc.returncode is None:
+                try:
+                    self._signal_owned_group(signal.SIGTERM)
+                except WorkerFailure:
+                    self.uncertain=True
+                    return
+                until=time.monotonic()+1
+                while not self._exit_observed() and time.monotonic()<until:
+                    time.sleep(.02)
+                try:
+                    self._signal_owned_group(signal.SIGKILL)
+                except WorkerFailure:
+                    self.uncertain=True
+                    return
+                try:
+                    self.proc.wait(timeout=2)
                 except subprocess.TimeoutExpired:
-                    try: os.killpg(self.proc.pid,signal.SIGKILL)
-                    except ProcessLookupError: pass
-                    try: self.proc.wait(timeout=2)
-                    except subprocess.TimeoutExpired: self.uncertain=True
-        finally: self.lock.release()
+                    self.uncertain=True
+        finally:
+            self.lock.release()
+
+    def _clean_group_and_reap(self):
+        with self.lock:
+            if self.failed or self.proc.returncode is not None or not self._exit_observed():
+                raise WorkerFailure('worker completion unavailable')
+            # Signal while WNOWAIT keeps the exited leader and its identity pinned.
+            self._signal_owned_group(signal.SIGTERM)
+            self._signal_owned_group(signal.SIGKILL)
+            # A fixed system ps checks for still-live members before we release PGID.
+            until=time.monotonic()+2
+            while True:
+                members=self._live_group_members()
+                if not members: break
+                if any(uid!=os.getuid() for _,uid in members):
+                    self.uncertain=True
+                    raise WorkerFailure('foreign group member')
+                if time.monotonic()>=until:
+                    self.uncertain=True
+                    raise WorkerFailure('group cleanup')
+                time.sleep(.02)
+            self.proc.wait(timeout=2)
+
     def _deadline_watch(self):
         if not self.stop.wait(max(0,(self.deadline-time.monotonic_ns())/1e9)): self._terminate()
     def _bounded_lease(self):
@@ -52,7 +123,7 @@ class _Owner:
             except Exception as exc: errors.append(exc)
             finally: done.set()
         threading.Thread(target=scan,daemon=True).start()
-        if not done.wait(min(30,max(0,(self.deadline-time.monotonic_ns())/1e9))) or errors:
+        if not done.wait(min(30,max(0,(self.deadline-time.monotonic_ns())/1e9))) or errors or self.failed or time.monotonic_ns()>=self.deadline:
             raise WorkerFailure("lease unavailable")
     def _watch(self):
         while not self.stop.wait(1):
@@ -64,7 +135,7 @@ class _Owner:
             view=memoryview(data)
             while view:
                 if time.monotonic_ns()>=self.deadline: raise WorkerFailure('deadline')
-                if self.failed or self.proc.poll() is not None: raise WorkerFailure('worker stopped')
+                if self.failed or self._exit_observed(): raise WorkerFailure('worker stopped')
                 if not select.select([], [fd], [], min(.1,max(0,(self.deadline-time.monotonic_ns())/1e9)))[1]: continue
                 try: n=os.write(fd,view)
                 except BlockingIOError: continue
@@ -123,8 +194,10 @@ class _Owner:
         value=self._exchange({'op':'finish'})
         if value is not None: self._terminate(); raise WorkerFailure('finish response')
         self.proc.stdin.close()
-        try: self.proc.wait(timeout=max(0,(self.deadline-time.monotonic_ns())/1e9))
-        except subprocess.TimeoutExpired: self._terminate(); raise WorkerFailure('finish timeout') from None
+        while not self._exit_observed():
+            if self.failed or time.monotonic_ns()>=self.deadline: raise WorkerFailure('finish timeout')
+            time.sleep(.01)
+        self._clean_group_and_reap()
         self._bounded_lease()
         if self.failed or self.proc.returncode!=0 or self.proc.stdout.read(1)!=b'':
             self._terminate(); raise WorkerFailure('worker exit')
@@ -167,13 +240,16 @@ class _Owner:
                 if len(pairs)!=80: raise ValueError('coverage')
             except Exception: raise WorkerFailure('invalid export') from None
         self._bounded_lease()
-        if self.failed: raise WorkerFailure('expired export')
-        self.export_sha256=digest.hexdigest(); self.finished=True
+        with self.lock:
+            if self.failed or time.monotonic_ns()>=self.deadline: raise WorkerFailure('expired export')
+            self.export_sha256=digest.hexdigest()
+            self.finished=True
     def close(self):
         if not self.finished: self._terminate()
         self.stop.set(); self.thread.join(timeout=3); self.timer.join(timeout=3)
         if self.thread.is_alive() or self.timer.is_alive(): self.failed=True; self.uncertain=True
-        if self.proc.poll() is None: self._terminate()
+        if self.proc.returncode is None: self._terminate()
+        if time.monotonic_ns()>=self.deadline: self.failed=True
         for f in (self.proc.stdin,self.proc.stdout):
             if f and not f.closed: f.close()
         a=self.admission['request']['active']
@@ -207,6 +283,7 @@ def open_owned(admission,request,args,root):
         lease=admission['modules']['safety']._read_json(a['lease_path'],a['lease_sha256'])
         environment=Path(lease['roots']['environment'])
         if Path(sys.prefix).resolve()!=environment: raise WorkerFailure('environment root')
+        if admission['profile'].get('determinism')!='cuda-deterministic-math-v1': raise WorkerFailure('profile')
         env={'PATH':str(environment/'bin')+':/usr/bin:/bin','HOME':str(directory),
              'VIRTUAL_ENV':str(environment),'LANG':'C.UTF-8','CUBLAS_WORKSPACE_CONFIG':':4096:8',
              'HF_HUB_OFFLINE':'1','TRANSFORMERS_OFFLINE':'1'}

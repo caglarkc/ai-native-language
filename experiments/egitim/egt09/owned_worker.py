@@ -30,6 +30,7 @@ def main():
         raise ValueError('start')
     remaining=(start['deadline_ns']-time.monotonic_ns())/1e9
     if remaining<=0: raise ValueError('deadline')
+    signal.signal(signal.SIGALRM,signal.SIG_DFL)
     signal.setitimer(signal.ITIMER_REAL,remaining)
     path=Path(__file__).resolve().parent/'trusted_entry.py'
     spec=importlib.util.spec_from_file_location('egt09_worker_entry',path); entry=importlib.util.module_from_spec(spec);spec.loader.exec_module(entry)

@@ -45,3 +45,10 @@ late or mismatched receipt leaves any partial export unusable. A complete
 80-record export may still contain `missing_or_failed` individual results.
 The separately authenticated live custody and isolated check bridge remain
 external requirements. These CPU tests do not establish a live evaluation.
+
+The owner observes leader exit with `waitid(..., WNOWAIT)` on Linux and macOS,
+keeps its PID reserved while checking and signalling the owned process group,
+and only then reaps it. A bounded `ps` snapshot must show no live group members;
+unknown inspection or a foreign member fails closed. On Darwin, a signal error
+for an exclusively zombie group is accepted only after that snapshot confirms
+there are no live members. No group signal is issued after leader reaping.

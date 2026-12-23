@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -19,7 +20,7 @@ class Tests(unittest.TestCase):
     def admission(self,root,seconds=4):
         active={'run_id':'r','lease_path':'lease','lease_sha256':'a'*64,'manifest_sha256':'b'*64,'runtime_root':root,'model_root':root,'predicted_bytes':1}
         safety=SimpleNamespace(check_lease=lambda *a:None)
-        return {'request':{'active':active},'modules':{'safety':safety},'deadline_ns':time.monotonic_ns()+int(seconds*1e9)}
+        return {'profile':{'determinism':'cuda-deterministic-math-v1'},'request':{'active':active},'modules':{'safety':safety},'deadline_ns':time.monotonic_ns()+int(seconds*1e9)}
     def owner(self,root,code,seconds=4):
         proc=subprocess.Popen([sys.executable,'-u','-c',code],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True,bufsize=0)
         os.set_blocking(proc.stdin.fileno(),False);os.set_blocking(proc.stdout.fileno(),False)
@@ -95,6 +96,70 @@ class Tests(unittest.TestCase):
             o.close()
             self.assertEqual(json.loads((Path(d)/'receipt').read_text())['outcome'],'failure')
 
+    def test_lease_return_after_deadline_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            o=self.owner(d,'import time; time.sleep(10)',.35)
+            entered=threading.Event()
+            release=threading.Event()
+            o.admission['modules']['safety'].check_lease=lambda *args:(entered.set(),release.wait(3))
+            errors=[]
+            def scan():
+                try: o._bounded_lease()
+                except Exception as exc: errors.append(exc)
+            t=threading.Thread(target=scan)
+            t.start()
+            self.assertTrue(entered.wait(1))
+            time.sleep(.8)
+            self.assertIsNotNone(o.proc.poll())
+            release.set()
+            t.join(2)
+            self.assertTrue(errors)
+            o.close()
+            self.assertEqual(json.loads((Path(d)/'receipt').read_text())['outcome'],'failure')
+
+    def test_group_descendant_terminated_and_sibling_preserved(self):
+        with tempfile.TemporaryDirectory() as d:
+            marker=Path(d)/'childpid'
+            code="import subprocess,sys,time; p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(15)']); open("+repr(str(marker))+",'w').write(str(p.pid)); time.sleep(15)"
+            sibling=subprocess.Popen([sys.executable,'-c','import time;time.sleep(15)'])
+            o=self.owner(d,code,5)
+            try:
+                until=time.monotonic()+3
+                while not marker.exists() and time.monotonic()<until: time.sleep(.02)
+                self.assertTrue(marker.exists())
+                descendant=int(marker.read_text())
+                o._terminate()
+                self.assertIsNone(sibling.poll())
+                ps=subprocess.run(['/bin/ps','-o','stat=','-p',str(descendant)],capture_output=True,text=True,timeout=2)
+                self.assertTrue(ps.returncode!=0 or not ps.stdout.strip() or ps.stdout.strip().startswith('Z'))
+                o.close()
+                self.assertEqual(json.loads((Path(d)/'receipt').read_text())['outcome'],'failure')
+            finally:
+                sibling.terminate()
+                sibling.wait()
+
+    def test_finish_cleans_descendant_before_reaping_leader(self):
+        with tempfile.TemporaryDirectory() as d:
+            marker=Path(d)/'childpid'
+            export=Path(d)/'egt09-check-only/r.custodian.json'
+            export.parent.mkdir()
+            export.write_text(json.dumps({'schema':1,'run':'r','release_sha256':'c'*64,'summary_release_sha256':'d'*64,
+                'results':[{'task_id':str(i),'arm':arm,'status':'missing_or_failed'} for i in range(40) for arm in ('baseline','sft')]}))
+            code="import json,sys,subprocess; x=json.loads(sys.stdin.readline()); p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(15)']); open("+repr(str(marker))+",'w').write(str(p.pid)); print(json.dumps({'ok':True,'seq':x['seq'],'op':x['op'],'value':None}),flush=True)"
+            sibling=subprocess.Popen([sys.executable,'-c','import time;time.sleep(15)'])
+            o=self.owner(d,code,5)
+            try:
+                o.finish()
+                descendant=int(marker.read_text())
+                ps=subprocess.run(['/bin/ps','-o','stat=','-p',str(descendant)],capture_output=True,text=True,timeout=2)
+                self.assertTrue(ps.returncode!=0 or not ps.stdout.strip() or ps.stdout.strip().startswith('Z'))
+                self.assertIsNone(sibling.poll())
+                o.close()
+                self.assertEqual(json.loads((Path(d)/'receipt').read_text())['outcome'],'complete')
+            finally:
+                sibling.terminate()
+                sibling.wait()
+
     def test_fixed_worker_authenticated_roundtrip(self):
         import hashlib
         import trusted_entry as entry
@@ -154,6 +219,88 @@ def _open_check_batch_child(request,**args):
             receipt=json.loads((root/'r.egt09-owner-terminal.json').read_text())
             self.assertEqual(receipt['outcome'],'complete')
             self.assertTrue(receipt['reaped'])
+            self.assertEqual(receipt['export_sha256'],hashlib.sha256((root/'egt09-check-only/r.custodian.json').read_bytes()).hexdigest())
+
+    def test_real_entry_and_admission_with_cpu_fakes_in_fixed_worker(self):
+        # Real production admission/custody and child context; model and safety
+        # dependencies are CPU fakes, not live resource or custody acceptance.
+        import hashlib
+        import trusted_entry as entry
+        from test_trusted_entry import Tests as TrustedFixture
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            f=TrustedFixture().fixture(d)
+            f['lease']['roots']['cache']=d
+            worker_dir=root/'experiments/egitim/egt09'
+            worker_dir.mkdir(parents=True)
+            (worker_dir/'owned_worker.py').write_bytes((P/'owned_worker.py').read_bytes())
+            wrapper="""import sys
+sys.path.insert(0, %r)
+sys.path.insert(0, %r)
+import builtins,contextlib,json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock,patch
+import test_trusted_entry as fixture
+import trusted_entry as real
+from test_batch_stage import action
+from test_generator import Tensor,Tok
+_original_mkdir=Path.mkdir
+def mkdir(self,*a,**kw):
+    kw['exist_ok']=True
+    return _original_mkdir(self,*a,**kw)
+with patch.object(Path,'mkdir',mkdir):
+    data=fixture.Tests().fixture(%r)
+data['lease']['roots']['cache']=%r
+model=fixture.FakePEFT()
+tok=Tok()
+tok.decode=lambda *a,**k:json.dumps(action(data['release']['tasks'][0]))
+weight=SimpleNamespace(dtype='bf16',shape=(1,),detach=lambda:SimpleNamespace(cpu=lambda:weight))
+torch=SimpleNamespace(bfloat16='bf16',float32='fp32',tensor=lambda x,device:Tensor(x),inference_mode=contextlib.nullcontext,
+    equal=lambda a,b:True,isfinite=lambda _:SimpleNamespace(all=lambda:SimpleNamespace(item=lambda:True)),cuda=SimpleNamespace(is_available=lambda:True,device_count=lambda:1,is_bf16_supported=lambda **k:True))
+transformer=SimpleNamespace(AutoModelForCausalLM=SimpleNamespace(from_pretrained=Mock(return_value=fixture.MistralForCausalLM())))
+peft=SimpleNamespace(PeftModel=SimpleNamespace(from_pretrained=Mock(return_value=model)),get_peft_model_state_dict=lambda *a,**k:{'adapter':weight})
+safe=SimpleNamespace(load_file=lambda *a,**k:{'adapter':weight})
+original_import=builtins.__import__
+def fake_import(name,*args,**kwargs):
+    return {'torch':torch,'transformers':transformer,'peft':peft,'safetensors.torch':safe}.get(name) or original_import(name,*args,**kwargs)
+original_module=real._module
+def load(relative,name):
+    if relative.endswith('egt04_05/harness.py'): return SimpleNamespace(load_tokenizer=lambda _:tok)
+    return original_module(relative,name)
+@contextlib.contextmanager
+def _open_check_batch_child(request,**args):
+    with patch.object(real,'_modules',return_value=data['modules']),patch.object(real,'_module',side_effect=load),patch('builtins.__import__',side_effect=fake_import),patch.dict(sys.modules,{}):
+        for name in ('paired','generator','file_handoff'): sys.modules.pop(name,None)
+        with real._open_check_batch_child(request,**args) as batch:
+            yield batch
+""" % (str(P),str(P.parent/'egt08_runtime'),d,d)
+            (worker_dir/'trusted_entry.py').write_text(wrapper)
+            original=entry._module
+            def load(relative,name):
+                if relative.endswith('owned_supervisor.py'): return s
+                return original(relative,name)
+            with patch.object(entry,'ROOT',root),patch.object(entry,'_modules',return_value=f['modules']),patch.object(entry,'_module',side_effect=load),patch.dict(sys.modules,{}):
+                for name in ('paired','generator','file_handoff'): sys.modules.pop(name,None)
+                # admit validates the production source root, while only the
+                # fixed synthetic worker files are staged under the test root.
+                with patch.object(entry,'ROOT',Path(__file__).resolve().parents[3]):
+                    admission=entry.admit(f['request'],acceptance_path=str(f['approval_path']),trusted_acceptance_sha=f['approval_sha'],trusted_inference_authorization_sha='c'*64)
+                    entry._validate_custody(admission,str(f['custody_path']),f['custody_sha'],f['release'],f['summary'],f['rows'])
+                # The parent wrapper repeats these real functions against the
+                # production source root; the supervisor receives test worker root.
+                real_admit=entry.admit
+                real_custody=entry._validate_custody
+                def admitted(*args,**kwargs):
+                    with patch.object(entry,'ROOT',Path(__file__).resolve().parents[3]): return real_admit(*args,**kwargs)
+                def custody(*args,**kwargs):
+                    with patch.object(entry,'ROOT',Path(__file__).resolve().parents[3]): return real_custody(*args,**kwargs)
+                with patch.object(entry,'admit',side_effect=admitted),patch.object(entry,'_validate_custody',side_effect=custody):
+                    with entry.open_check_batch(f['request'],**TrustedFixture().kwargs(f)) as batch:
+                        batch.initial('0')
+                        batch.finish()
+            receipt=json.loads((root/'r.egt09-owner-terminal.json').read_text())
+            self.assertEqual(receipt['outcome'],'complete')
             self.assertEqual(receipt['export_sha256'],hashlib.sha256((root/'egt09-check-only/r.custodian.json').read_bytes()).hexdigest())
 
     def test_public_admission_failure_never_spawns(self):
