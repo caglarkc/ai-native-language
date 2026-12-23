@@ -5,12 +5,17 @@ or GPU allocation is authorized by this command. A separately approved immutable
 JSON and exact SHA are required before any future live attempt.
 
 ```
-CUBLAS_WORKSPACE_CONFIG=:4096:8 python -I -B diagnostic_operator.py preweight \
+cd /absolute/runtime
+CUBLAS_WORKSPACE_CONFIG=:4096:8 /absolute/approved-env/bin/python -I -B /absolute/runtime/secondary/repo/experiments/egitim/egt05_runtime/diagnostic_operator.py preweight \
   --authorization /absolute/path/to/approved.json \
   --authorization-sha APPROVED_SHA256 --output /absolute/runtime/proof.json
 ```
 
 Run in the owned runtime directory with the pinned environment. The command
+uses the exact approved environment interpreter and the pinned script inside the
+measured nested repository; replace the example absolute paths with the approved
+lease and authorization paths.
+The command
 checks an empty model directory, the exact source bundle, lock, lease, allocation
 and candidate snapshot. The source must be inside the measured runtime on the same
 filesystem. Its owned child probes native BF16 and small deterministic CUDA matmul

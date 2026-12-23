@@ -27,12 +27,15 @@ class Tests(unittest.TestCase):
             preflight._watch([sys.executable,"-I","-B","-c","import time; time.sleep(10)"],b"",0.1,{"PATH":os.environ.get("PATH","")})
 
     def test_isolated_cli_reaches_admission(self):
-        result=subprocess.run([sys.executable,"-I","-B",str(Path(op.__file__).resolve()),"preweight",
-                               "--authorization","/does-not-exist","--authorization-sha","invalid",
-                               "--output","/does-not-exist/proof"],capture_output=True,text=True,timeout=10)
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn("preweight stopped",result.stderr)
-        self.assertNotIn("ModuleNotFoundError",result.stderr)
+        with tempfile.TemporaryDirectory() as directory:
+            runtime=Path(directory).resolve(); proof=runtime/"proof.json"
+            result=subprocess.run([str(Path(sys.executable).absolute()),"-I","-B",str(Path(op.__file__).resolve()),"preweight",
+                                   "--authorization",str(runtime/"missing.json"),"--authorization-sha","invalid",
+                                   "--output",str(proof)],cwd=runtime,capture_output=True,text=True,timeout=10)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn("preweight stopped",result.stderr)
+            self.assertNotIn("ModuleNotFoundError",result.stderr)
+            self.assertFalse(proof.exists())
     def test_cli_weight_free_and_nonempty_model_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp).resolve(); model=root/'model'; model.mkdir(); env=root/'env'; env.mkdir()
