@@ -1,4 +1,4 @@
-import hashlib,json,tempfile,unittest,subprocess,sys
+import hashlib,json,tempfile,unittest,subprocess,sys,select
 from pathlib import Path
 import paired, file_handoff as fh, offline_handoff as h, batch_stage as stage
 from test_batch_stage import setup,action
@@ -21,7 +21,7 @@ class Tests(unittest.TestCase):
             outcome={'schema':1,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'check':'FAIL','behavior':'NOT_RUN'}
             digest=local.prepare_checked_reply('0','baseline',0,outcome,trusted_outcome_sha256=fh.digest(outcome))
             self.assertEqual(local.reply('0','baseline',0,trusted_sha256=digest),'FAIL')
-            with self.assertRaises(FileExistsError):local.reply('0','baseline',0,trusted_sha256='0'*64)
+            with self.assertRaises((ValueError,FileExistsError)):local.reply('0','baseline',0,trusted_sha256='0'*64)
             repair,permit=local.repair('0','baseline')
             with self.assertRaises(ValueError):model.generate(repair,trusted_projection_sha256=fh.digest(repair))
             bad={**permit,'turn':False}
@@ -89,17 +89,21 @@ class Tests(unittest.TestCase):
             req=local.submit(p,out,trusted_result_sha256=fh.digest(out))
             outcome={'schema':1,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'check':'FAIL','behavior':'NOT_RUN'}
             with self.assertRaises(ValueError):local.prepare_checked_reply('0','baseline',0,outcome,trusted_outcome_sha256='0'*64)
-            self.assertFalse(Path(ex.path('0','baseline',0,'reply')).exists())
+            path=ex.path('0','baseline',0,'reply');self.assertFalse(Path(path).exists())
+            reply={'schema':1,'run':ex.run,'release_sha256':ex.trusted_sha,'summary_release_sha256':ex.summary_sha,'task_id':'0','arm':'baseline','turn':0,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'status':'FAIL'}
+            fh.create(path,reply)
+            with self.assertRaises((ValueError,FileNotFoundError)):local.reply('0','baseline',0,trusted_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
             with self.assertRaises(FileExistsError):local.prepare_checked_reply('0','baseline',0,outcome,trusted_outcome_sha256=fh.digest(outcome))
 
     def test_two_process_canonical_data_handoff(self):
         with tempfile.TemporaryDirectory() as root:
             ex,shots=setup(root);local=h.LocalEnd(ex,shots)
-            child=subprocess.Popen([sys.executable,'-I',str(Path(__file__).with_name('offline_fixture_child.py'))],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            child=subprocess.Popen([sys.executable,'-I','-B',str(Path(__file__).with_name('offline_fixture_child.py'))],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
             def call(p,permit=None):
                 envelope={'projection':p,'projection_sha256':fh.digest(p)}
                 if permit is not None:envelope.update(permit=permit,permit_sha256=fh.digest(permit))
                 child.stdin.write(paired.canonical(envelope)+'\n');child.stdin.flush()
+                if not select.select([child.stdout],[],[],5)[0]: raise TimeoutError('fixture reply timeout')
                 result=json.loads(child.stdout.readline())
                 return local.submit(p,result['result'],trusted_result_sha256=result['result_sha256'])
             try:
@@ -112,9 +116,13 @@ class Tests(unittest.TestCase):
                 outcome={'schema':1,'request_sha256':fh.digest(second),'action_sha256':second['action_sha256'],'check':'PASS','behavior':'NOT_RUN'}
                 reply_sha=local.prepare_checked_reply('0','baseline',1,outcome,trusted_outcome_sha256=fh.digest(outcome))
                 self.assertEqual(local.reply('0','baseline',1,trusted_sha256=reply_sha),'PASS')
-                rows=local.finish();self.assertEqual(len(rows),80);self.assertEqual(sum(r['status']=='checked' for r in rows),1)
+                rows=local.finish();self.assertEqual(len(rows),80);self.assertEqual(sum(r['status']=='checked' for r in rows),1);self.assertEqual(sum(r['status']=='missing_or_failed' for r in rows),79)
             finally:
-                child.stdin.close();self.assertEqual(child.wait(timeout=5),0);child.stdout.close();child.stderr.close()
+                child.stdin.close()
+                try: code=child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill();child.wait(timeout=5);raise
+                child.stdout.close();child.stderr.close();self.assertEqual(code,0)
 
     def test_bad_reply(self):
         with tempfile.TemporaryDirectory() as root:

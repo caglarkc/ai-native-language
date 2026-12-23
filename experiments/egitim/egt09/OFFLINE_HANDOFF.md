@@ -20,7 +20,8 @@ binds the initial projection and manifest before one repair. Hashes alone do not
 state is not crash recovery; an interruption requires independent disposition.
 No private release, summary, journal, authorization or oracle is transferred.
 The isolated checker, separately authenticated channel, owner integration,
-manifest application validation and terminal receipt binding remain open. Do not
+terminal receipt binding remain open. Both ends already use the pinned pure byte
+manifest validator; isolated verifier execution and its authority remain open. Do not
 use this CPU candidate as evidence that the live panel is ready.
 
 Run `cd experiments/egitim/egt09 && python3 -m unittest test_offline_handoff`
@@ -35,3 +36,6 @@ checks the exact reply bytes. This adapter does not authenticate the issuer or
 run a verifier. The test-only subprocess fixture carries canonical projections,
 manifest results and one permit between two processes; its digests are test
 fixtures and do not provide live authority.
+
+A consumed outcome also requires a separately persisted prepared-reply digest;
+missing or interrupted preparation cannot be completed by inserting a reply file.

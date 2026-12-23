@@ -112,12 +112,18 @@ class LocalEnd:
                  'summary_release_sha256':self.exchange.summary_sha,'task_id':task_id,'arm':arm,'turn':turn,
                  'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'status':data['check']}
         fh.create(self.exchange.path(task_id,arm,turn,'reply'),reply)
-        return hashlib.sha256(fh.encoded(reply)).hexdigest()
+        digest = hashlib.sha256(fh.encoded(reply)).hexdigest()
+        fh.create(self.exchange.path(task_id,arm,turn,'prepared-reply'), {'sha256':digest})
+        return digest
 
     def reply(self, task_id, arm, turn, *, trusted_sha256):
         if not isinstance(trusted_sha256, str) or not fh.SHA.fullmatch(trusted_sha256): raise ValueError('independent digest')
         if task_id not in self.exchange.tasks or arm not in stage.ARMS or type(turn) is not int or turn not in (0,1): raise ValueError('scope')
         path = self.exchange.path(task_id,arm,turn,'reply')
+        marker = self.exchange.path(task_id,arm,turn,'outcome-consumed')
+        if Path(marker).exists():
+            prepared = fh.read(self.exchange.path(task_id,arm,turn,'prepared-reply'))
+            if prepared != {'sha256':trusted_sha256}: raise ValueError('prepared reply binding')
         status = stage.accept_reply(self.exchange,task_id,arm,turn,path,trusted_sha256=trusted_sha256)
         if status in ('PASS','FAIL'):
             req = stage._request(self.exchange,task_id,arm,turn)
