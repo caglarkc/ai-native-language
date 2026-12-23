@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import time
+import types
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[3]
@@ -314,18 +315,8 @@ class _PairHandle:
         self._closed=True;self._pair=None;self._tasks.clear()
 
 @contextlib.contextmanager
-def open_pair(request, *, acceptance_path, trusted_acceptance_sha, trusted_inference_authorization_sha,
-              custody_path, trusted_custody_sha, release, summary, shot_rows):
-    """Open paired inference only after two independently pinned acceptance channels.
-
-    Release and summary are public custodian outputs. This function neither reads
-    nor transports hidden panel data. The process owner supplies the EGT-08 and
-    custody digests out of band, and must provide its separately authorized
-    offline process, active lease and watchdog.
-    """
-    admission=admit(request,acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
-                    trusted_inference_authorization_sha=trusted_inference_authorization_sha)
-    _validate_custody(admission,custody_path,trusted_custody_sha,release,summary,shot_rows)
+def _open_admitted_model(admission):
+    """Internal guarded model context; caller first authenticates admission."""
     m=admission["modules"];profile=admission["profile"];active=admission["request"]["active"]
     if "torch" in sys.modules or os.environ.get("CUBLAS_WORKSPACE_CONFIG")!=m["safety"].CUBLAS_WORKSPACE or os.environ.get("HF_HUB_OFFLINE")!="1" or os.environ.get("TRANSFORMERS_OFFLINE")!="1":
         raise ValueError("clean offline worker environment")
@@ -389,11 +380,74 @@ def open_pair(request, *, acceptance_path, trusted_acceptance_sha, trusted_infer
         pair=GuardedPair(model,tokenizer,torch.tensor,torch.inference_mode,guard,admission)
         guard.model=model;guard.tokenizer=tokenizer
         m["preflight"]._verify_deterministic_context(torch,profile)
+        yield pair
+        guard.verify_readiness(admission,model,tokenizer)
+
+@contextlib.contextmanager
+def open_pair(request, *, acceptance_path, trusted_acceptance_sha, trusted_inference_authorization_sha,
+              custody_path, trusted_custody_sha, release, summary, shot_rows):
+    """Open the owned paired model only after admission and custody validation."""
+    admission=admit(request,acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
+                    trusted_inference_authorization_sha=trusted_inference_authorization_sha)
+    _validate_custody(admission,custody_path,trusted_custody_sha,release,summary,shot_rows)
+    with _open_admitted_model(admission) as pair:
         rows=_validate_custody(admission,custody_path,trusted_custody_sha,release,summary,shot_rows,prompt_counter=pair)
         handle=_PairHandle(pair,rows)
         try: yield handle
         finally: handle._close()
-        guard.verify_readiness(admission,model,tokenizer)
+
+
+
+class _ProjectionCallback:
+    """Private callback for a future owned IPC, not an authorization channel."""
+    def __init__(self, endpoint):
+        self._endpoint=endpoint
+    def generate(self, projection, *, trusted_projection_sha256, permit=None, trusted_permit_sha256=None):
+        if self._endpoint is None: raise ValueError('projection context closed')
+        return self._endpoint.generate(projection, trusted_projection_sha256=trusted_projection_sha256,
+                                       permit=permit, trusted_permit_sha256=trusted_permit_sha256)
+    def _close(self): self._endpoint=None
+
+@contextlib.contextmanager
+def _open_owned_projection_callback(request, *, acceptance_path, trusted_acceptance_sha,
+                                    trusted_inference_authorization_sha, scope, trusted_scope_sha,
+                                    trusted_projection_source_sha):
+    """Internal seam only: no IPC, watchdog, custody channel or live owner yet.
+
+    A caller must not expose this as a standalone live entry. All independent
+    pins must originate outside this request, and the eventual owner must enforce
+    a fixed owned worker, current lease and terminal receipt.
+    """
+    admission=admit(request,acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
+                    trusted_inference_authorization_sha=trusted_inference_authorization_sha)
+    active=admission['request']['active']
+    expected={'schema':1,'run':active['run_id'],'profile_sha256':admission['identity']['profile'],
+              'lease_sha256':active['lease_sha256'],'authorization_sha256':active['authorization_sha256'],
+              'acceptance_sha256':trusted_acceptance_sha,'projection_source_sha256':trusted_projection_source_sha}
+    if (not isinstance(scope,dict) or type(scope.get('schema')) is not int or set(scope)!=set(expected) or
+        any(not isinstance(scope[k],str) for k in expected if k!='schema') or scope!=expected):
+        raise ValueError('projection scope')
+    canonical=json.dumps(scope,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
+    if not isinstance(trusted_scope_sha,str) or hashlib.sha256(canonical).hexdigest()!=trusted_scope_sha:
+        raise ValueError('projection scope')
+    path=ROOT/'experiments/egitim/egt09/offline_handoff.py'
+    source=path.read_bytes()
+    if not isinstance(trusted_projection_source_sha,str) or hashlib.sha256(source).hexdigest()!=trusted_projection_source_sha:
+        raise ValueError('projection source pin')
+    if any(name in sys.modules for name in ('paired','file_handoff','batch_stage')): raise ValueError('unclean projection imports')
+    paired=_module('experiments/egitim/egt09/paired.py','paired');sys.modules['paired']=paired
+    try:
+        fh=_module('experiments/egitim/egt09/file_handoff.py','file_handoff');sys.modules['file_handoff']=fh
+        stage=_module('experiments/egitim/egt09/batch_stage.py','batch_stage');sys.modules['batch_stage']=stage
+        offline=types.ModuleType('egt09_owned_projection');offline.__file__=str(path)
+        exec(compile(source,str(path),'exec'),offline.__dict__)
+    finally:
+        sys.modules.pop('batch_stage',None);sys.modules.pop('file_handoff',None);sys.modules.pop('paired',None)
+    with _open_admitted_model(admission) as pair:
+        callback=_ProjectionCallback(offline.ModelEnd(pair,expected_run=scope['run']))
+        try: yield callback
+        finally: callback._close()
+
 
 class _CheckBatch:
     """One owner, frozen tasks and a pinned external check-only reply channel."""

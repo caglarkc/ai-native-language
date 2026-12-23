@@ -157,6 +157,45 @@ class Tests(unittest.TestCase):
         for dtype in ("bf16","fp32"):
             with self.subTest(dtype=dtype): self._exercise_open_pair_real_entry_and_both_arms_with_cpu_fakes(dtype)
 
+    def test_private_projection_admission_cpu_fixture(self):
+        from test_batch_stage import action
+        import file_handoff as fh
+        with tempfile.TemporaryDirectory() as d:
+            f=self.fixture(d); task=f['release']['tasks'][0]
+            rows=[['a','1','add','2'],['b','2','add','3']]
+            prompt=paired.canonical({'schema':'rust-action-v1','task':task,'train_examples':rows})
+            source=hashlib.sha256((entry.ROOT/'experiments/egitim/egt09/offline_handoff.py').read_bytes()).hexdigest()
+            scope={'schema':1,'run':'r','profile_sha256':H('f'),'lease_sha256':H('5'),'authorization_sha256':H('c'),
+                   'acceptance_sha256':f['approval_sha'],'projection_source_sha256':source}
+            projection={'schema':1,'run':'r','task_id':task['id'],'arm':'baseline','turn':0,'prompt':prompt}
+            class SyntheticGenerator:
+                def generate(self,prompt,**kwargs): return paired.canonical(action(task))
+            args=dict(acceptance_path=str(f['approval_path']),trusted_acceptance_sha=f['approval_sha'],
+                trusted_inference_authorization_sha=H('c'),scope=scope,trusted_scope_sha=fh.digest(scope),
+                trusted_projection_source_sha=source)
+            with patch.object(entry,'_modules',return_value=f['modules']), patch.object(entry,'_open_admitted_model',return_value=contextlib.nullcontext(SyntheticGenerator())),patch.dict(sys.modules,{}):
+                for name in ('paired','file_handoff','batch_stage'):sys.modules.pop(name,None)
+                with entry._open_owned_projection_callback(f['request'],**args) as cb:
+                    result=cb.generate(projection,trusted_projection_sha256=fh.digest(projection))
+                    self.assertEqual(result['projection_sha256'],fh.digest(projection))
+                    self.assertEqual(result['manifest']['fixture_id'],task['id'])
+                    other={**projection,'arm':'sft'}
+                    self.assertEqual(cb.generate(other,trusted_projection_sha256=fh.digest(other))['manifest'],result['manifest'])
+                    repair={**projection,'turn':1,'prompt':prompt+'\ncargo check failed'}
+                    with self.assertRaises(ValueError):cb.generate(repair,trusted_projection_sha256=fh.digest(repair))
+                    permit={'schema':1,'run':'r','task_id':task['id'],'arm':'baseline','turn':0,'projection_sha256':fh.digest(projection),'manifest_sha256':fh.digest(result['manifest']),'status':'FAIL'}
+                    self.assertEqual(cb.generate(repair,trusted_projection_sha256=fh.digest(repair),permit=permit,trusted_permit_sha256=fh.digest(permit))['manifest'],result['manifest'])
+                    with self.assertRaises(ValueError):cb.generate(projection,trusted_projection_sha256=fh.digest(projection))
+                with self.assertRaises(ValueError):cb.generate(projection,trusted_projection_sha256=fh.digest(projection))
+                with self.assertRaises(ValueError):
+                    with entry._open_owned_projection_callback(f['request'],**{**args,'trusted_scope_sha':'0'*64}): pass
+                for field in ('lease_sha256','authorization_sha256','acceptance_sha256','projection_source_sha256'):
+                    altered={**scope,field:'0'*64}
+                    with self.assertRaises(ValueError):
+                        with entry._open_owned_projection_callback(f['request'],**{**args,'scope':altered,'trusted_scope_sha':fh.digest(altered)}): pass
+                with self.assertRaises(ValueError):
+                    with entry._open_owned_projection_callback(f['request'],**{**args,'trusted_projection_source_sha':'0'*64}): pass
+
     def test_public_check_batch_full_binding_and_one_repair(self):
         from test_batch_stage import action
         with tempfile.TemporaryDirectory() as d:
