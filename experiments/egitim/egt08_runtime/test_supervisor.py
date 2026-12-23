@@ -88,6 +88,22 @@ class Tests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"stale"): supervisor.launch(**kw)
                 self.assertFalse((root/("r."+phase+".supervisor-claim")).exists())
 
+    def test_existing_terminal_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();worker=root/"worker.py";request=create_request(root)
+            worker.write_text('import json; print(json.dumps({"run_id":"r","status":"complete","checkpoint":"cp"}))')
+            terminal=root/"r.start.terminal-receipt.json";terminal.write_text("preserved")
+            sha=hashlib.sha256((root/"evidence").read_bytes()).hexdigest()
+            kw=dict(phase="start",run_id="r",root=root,model_dir=root,lease_path=root/"evidence",lease_sha=sha,
+                manifest_sha=sha,authorization_path=root/"evidence",authorization_sha=sha,phase_seconds=10,predicted_bytes=4*1024**3,
+                worker_path=worker,worker_sha=hashlib.sha256(worker.read_bytes()).hexdigest(),request_path=request,
+                request_sha=hashlib.sha256(request.read_bytes()).hexdigest(),safety=fake_safety(),verify_bundles=Mock(),
+                verify_capsule=Mock(),verify_receipt=Mock())
+            with self.assertRaises(FileExistsError): supervisor.launch(**kw)
+            self.assertEqual(terminal.read_text(),"preserved")
+            self.assertFalse(list(root.glob(".terminal-*")))
+            self.assertEqual(json.loads((root/"r.start.supervisor-result.json").read_text())["outcome"],"failure")
+
     def test_no_automatic_retry(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve(); worker=root/"worker.py"; worker.write_text("import sys; sys.exit(2)")
@@ -101,6 +117,10 @@ class Tests(unittest.TestCase):
             request=create_request(root); receipt=Mock(); kw=dict(phase="start",run_id="r",root=root,model_dir=root,lease_path=root/"evidence",lease_sha=hashlib.sha256((root/"evidence").read_bytes()).hexdigest(),manifest_sha=hashlib.sha256((root/"evidence").read_bytes()).hexdigest(),authorization_path=root/"evidence",authorization_sha=hashlib.sha256((root/"evidence").read_bytes()).hexdigest(),phase_seconds=10,predicted_bytes=4*1024**3,worker_path=worker,worker_sha=hashlib.sha256(worker.read_bytes()).hexdigest(),request_path=request,request_sha=hashlib.sha256(request.read_bytes()).hexdigest(),safety=fake_safety(),verify_bundles=Mock(),verify_capsule=Mock(),verify_receipt=receipt)
             self.assertEqual(supervisor.launch(**kw)["status"],"complete")
             receipt.assert_called_once()
+            terminal=json.loads((root/"r.start.terminal-receipt.json").read_text())
+            self.assertEqual(terminal["request_sha256"],kw["request_sha"])
+            self.assertEqual(terminal["lease_sha256"],kw["lease_sha"])
+            self.assertEqual(terminal["receipt"]["status"],"complete")
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve(); worker=root/"worker.py"; worker.write_text('print("x"*100000)')
             request=create_request(root); kw.update(root=root,model_dir=root,lease_path=root/"evidence",authorization_path=root/"evidence",worker_path=worker,worker_sha=hashlib.sha256(worker.read_bytes()).hexdigest(),request_path=request,request_sha=hashlib.sha256(request.read_bytes()).hexdigest())

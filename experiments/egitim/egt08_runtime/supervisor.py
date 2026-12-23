@@ -11,6 +11,7 @@ import signal
 import selectors
 import time
 import subprocess
+import tempfile
 from pathlib import Path
 from worker_envelope import validate as validate_request
 
@@ -97,6 +98,21 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
             raise ValueError("worker profile or fit receipt binding")
         # Trusted verifier checks same-run/dataset full checkpoint, status and cursor.
         verify_receipt(result,request)
+        # Archive only a successfully verified terminal receipt with immutable
+        # request and lease bindings. A failure to persist is not completion.
+        terminal=root/(run_id+"."+phase+".terminal-receipt.json")
+        fd,tmp=tempfile.mkstemp(prefix=".terminal-",dir=root)
+        try:
+            with os.fdopen(fd,"w",encoding="utf-8") as stream:
+                json.dump({"schema":1,"request_sha256":request_sha,"lease_sha256":lease_sha,
+                           "receipt":result},stream,sort_keys=True,separators=(",",":"))
+                stream.flush();os.fsync(stream.fileno())
+            os.link(tmp,terminal,follow_symlinks=False)
+        finally:
+            os.unlink(tmp)
+        fd=os.open(root,os.O_RDONLY)
+        try: os.fsync(fd)
+        finally: os.close(fd)
         outcome="complete"
         return result
     except TimeoutError:

@@ -68,3 +68,9 @@ verifier. A future trusted owner must bind EGT-08 completion and capsule to an
 active lease, both arms to the same effective raw GPU profile, and immutable
 prompt, shot and custodian evidence. No caller-supplied model or readiness flag
 is accepted as that proof.
+
+The supervisor now atomically publishes a verified terminal receipt bound to its
+request and lease before recording completion. Its changed source requires a
+new independently approved production bundle. Earlier runs without the
+persisted receipt do not satisfy the EGT-09 archive contract. No old receipt
+is reconstructed or treated as new evidence.
