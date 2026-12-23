@@ -408,18 +408,7 @@ class _ProjectionCallback:
                                        permit=permit, trusted_permit_sha256=trusted_permit_sha256)
     def _close(self): self._endpoint=None
 
-@contextlib.contextmanager
-def _open_owned_projection_callback(request, *, acceptance_path, trusted_acceptance_sha,
-                                    trusted_inference_authorization_sha, scope, trusted_scope_sha,
-                                    trusted_projection_source_sha):
-    """Internal seam only: no IPC, watchdog, custody channel or live owner yet.
-
-    A caller must not expose this as a standalone live entry. All independent
-    pins must originate outside this request, and the eventual owner must enforce
-    a fixed owned worker, current lease and terminal receipt.
-    """
-    admission=admit(request,acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
-                    trusted_inference_authorization_sha=trusted_inference_authorization_sha)
+def _validate_projection_scope(admission,scope,trusted_scope_sha,trusted_acceptance_sha,trusted_projection_source_sha):
     active=admission['request']['active']
     expected={'schema':1,'run':active['run_id'],'profile_sha256':admission['identity']['profile'],
               'lease_sha256':active['lease_sha256'],'authorization_sha256':active['authorization_sha256'],
@@ -434,6 +423,24 @@ def _open_owned_projection_callback(request, *, acceptance_path, trusted_accepta
     source=path.read_bytes()
     if not isinstance(trusted_projection_source_sha,str) or hashlib.sha256(source).hexdigest()!=trusted_projection_source_sha:
         raise ValueError('projection source pin')
+    return None
+
+@contextlib.contextmanager
+def _open_owned_projection_callback(request, *, acceptance_path, trusted_acceptance_sha,
+                                    trusted_inference_authorization_sha, scope, trusted_scope_sha,
+                                    trusted_projection_source_sha):
+    """Internal seam only: no IPC, watchdog, custody channel or live owner yet.
+
+    A caller must not expose this as a standalone live entry. All independent
+    pins must originate outside this request, and the eventual owner must enforce
+    a fixed owned worker, current lease and terminal receipt.
+    """
+    admission=admit(request,acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
+                    trusted_inference_authorization_sha=trusted_inference_authorization_sha)
+    _validate_projection_scope(admission,scope,trusted_scope_sha,trusted_acceptance_sha,trusted_projection_source_sha)
+    path=ROOT/'experiments/egitim/egt09/offline_handoff.py'
+    source=path.read_bytes()
+    if hashlib.sha256(source).hexdigest()!=trusted_projection_source_sha: raise ValueError('projection source pin')
     if any(name in sys.modules for name in ('paired','file_handoff','batch_stage')): raise ValueError('unclean projection imports')
     paired=_module('experiments/egitim/egt09/paired.py','paired');sys.modules['paired']=paired
     try:
@@ -572,3 +579,18 @@ def open_check_batch(request, *, acceptance_path, trusted_acceptance_sha, truste
     supervisor=_module("experiments/egitim/egt09/owned_supervisor.py","egt09_owned_supervisor")
     with supervisor.open_owned(admission,request,args,ROOT) as handle:
         yield handle
+
+@contextlib.contextmanager
+def open_owned_projection(request, *, acceptance_path, trusted_acceptance_sha,
+                          trusted_inference_authorization_sha, scope, trusted_scope_sha,
+                          trusted_projection_source_sha):
+    """Owned projection worker only; no custody, verifier, export or score."""
+    admission=admit(request,acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
+                    trusted_inference_authorization_sha=trusted_inference_authorization_sha)
+    _validate_projection_scope(admission,scope,trusted_scope_sha,trusted_acceptance_sha,trusted_projection_source_sha)
+    args=dict(acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
+              trusted_inference_authorization_sha=trusted_inference_authorization_sha,scope=scope,
+              trusted_scope_sha=trusted_scope_sha,trusted_projection_source_sha=trusted_projection_source_sha)
+    supervisor=_module('experiments/egitim/egt09/owned_supervisor.py','egt09_owned_supervisor')
+    with supervisor.open_owned_projection(admission,request,args,ROOT) as owner:
+        yield owner
