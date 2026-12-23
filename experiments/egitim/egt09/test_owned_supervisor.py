@@ -349,11 +349,23 @@ def _open_check_batch_child(request,**args):
             try:
                 owner._exchange({'op':'start_projection','request':admission['request'],'args':args,'deadline_ns':admission['deadline_ns']})
                 a=local.initial('0','baseline'); b=local.initial('0','sft');self.assertEqual(a['prompt'],b['prompt'])
-                result=owner.project(a,trusted_projection_sha256=fh.digest(a));req=local.submit(a,result,trusted_result_sha256=fh.digest(result))
+                original_a=json.loads(json.dumps(a)); original_exchange=owner._exchange
+                def mutate_project(message):
+                    if message['op']=='project':a['secret']='should not cross'
+                    return original_exchange(message)
+                with patch.object(owner,'_exchange',side_effect=mutate_project):
+                    result=owner.project(a,trusted_projection_sha256=fh.digest(original_a))
+                self.assertEqual(result['projection_sha256'],fh.digest(original_a));a=original_a
+                req=local.submit(a,result,trusted_result_sha256=fh.digest(result))
                 result=owner.project(b,trusted_projection_sha256=fh.digest(b));other=local.submit(b,result,trusted_result_sha256=fh.digest(result))
                 outcome={'schema':1,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'check':'FAIL','behavior':'NOT_RUN'}
                 sha=local.prepare_checked_reply('0','baseline',0,outcome,trusted_outcome_sha256=fh.digest(outcome));local.reply('0','baseline',0,trusted_sha256=sha)
-                repair,permit=local.repair('0','baseline');result=owner.project(repair,trusted_projection_sha256=fh.digest(repair),permit=permit,trusted_permit_sha256=fh.digest(permit))
+                repair,permit=local.repair('0','baseline');oldpermit=json.loads(json.dumps(permit))
+                def mutate_permit(message):
+                    if message['op']=='project':permit['secret']='should not cross'
+                    return original_exchange(message)
+                with patch.object(owner,'_exchange',side_effect=mutate_permit):
+                    result=owner.project(repair,trusted_projection_sha256=fh.digest(repair),permit=permit,trusted_permit_sha256=fh.digest(oldpermit))
                 req=local.submit(repair,result,trusted_result_sha256=fh.digest(result));self.assertEqual(req['turn'],1)
                 def check_pass(request):
                     outcome={'schema':1,'request_sha256':fh.digest(request),'action_sha256':request['action_sha256'],'check':'PASS','behavior':'NOT_RUN'}
@@ -391,6 +403,27 @@ def _open_check_batch_child(request,**args):
                 finally:owner.close()
                 self.assertEqual(json.loads(Path(d,'terminal').read_text())['outcome'],'failure')
 
+    def test_projection_result_after_deadline_is_failure(self):
+        import file_handoff as fh
+        import offline_handoff as offline
+        import paired
+        from test_batch_stage import setup,action
+        with tempfile.TemporaryDirectory() as d:
+            ex,shots=setup(d);local=offline.LocalEnd(ex,shots);p=local.initial('0','baseline')
+            admission=self.admission(d,5);admission['request']['active']['run_id']='run';admission['identity']={'profile':'f'*64}
+            proc=subprocess.Popen([sys.executable,'-c','import time;time.sleep(10)'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True,bufsize=0)
+            owner=s._ProjectionOwner(proc,admission,{'path':str(Path(d)/'terminal'),'scope_sha256':'a'*64})
+            manifest=paired.bridge_manifest(action(ex.tasks['0']),ex.tasks['0'])
+            def late(_message):
+                owner.deadline=0
+                return {'schema':1,'projection_sha256':fh.digest(p),'manifest':manifest}
+            try:
+                with patch.object(owner,'_exchange',side_effect=late):
+                    with self.assertRaises(s.WorkerFailure):owner.project(p,trusted_projection_sha256=fh.digest(p))
+                self.assertEqual(owner.count,0)
+            finally:owner.close()
+            self.assertEqual(json.loads(Path(d,'terminal').read_text())['outcome'],'failure')
+
     def test_projection_public_entry_checks_scope_before_supervisor(self):
         import hashlib
         import trusted_entry as entry
@@ -404,14 +437,16 @@ def _open_check_batch_child(request,**args):
             sentinel=object();called=[]
             @__import__('contextlib').contextmanager
             def launch(admission,request,wire,root):
-                called.append(wire);yield sentinel
+                scope['run']='foreign';f['request']['active']['run_id']='foreign'
+                called.append((json.loads(json.dumps(wire)),json.loads(json.dumps(request))));yield sentinel
             original=entry._module
             def module(path,name):
                 if path.endswith('owned_supervisor.py'):return SimpleNamespace(open_owned_projection=launch)
                 return original(path,name)
             with patch.object(entry,'_modules',return_value=f['modules']),patch.object(entry,'_module',side_effect=module):
                 with entry.open_owned_projection(f['request'],**args) as owner:self.assertIs(owner,sentinel)
-                self.assertEqual(len(called),1);self.assertEqual(called[0]['scope'],scope)
+                scope['run']='r';f['request']['active']['run_id']='r'
+                self.assertEqual(len(called),1);self.assertEqual(called[0][0]['scope'],scope);self.assertEqual(called[0][1]['active']['run_id'],'r')
                 with self.assertRaises(ValueError):
                     with entry.open_owned_projection(f['request'],**{**args,'trusted_scope_sha':'0'*64}):pass
                 self.assertEqual(len(called),1)

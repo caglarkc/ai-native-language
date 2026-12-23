@@ -273,6 +273,17 @@ class _Owner:
         with os.fdopen(fd,'w') as f:
             json.dump(result,f,sort_keys=True,separators=(',',':')); f.flush(); os.fsync(f.fileno())
 
+def _snapshot(value):
+    raw=json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()
+    if len(raw)>262144:raise ValueError('input bound')
+    def unique(items):
+        d={}
+        for key,item in items:
+            if key in d:raise ValueError('duplicate')
+            d[key]=item
+        return d
+    return json.loads(raw,object_pairs_hook=unique,parse_constant=lambda _:(_ for _ in ()).throw(ValueError('constant')))
+
 def _projection_inputs(projection, projection_sha, permit, permit_sha, run):
     if (not isinstance(projection,dict) or set(projection)!={'schema','run','task_id','arm','turn','prompt'} or
         type(projection['schema']) is not int or projection['schema']!=1 or projection['run']!=run or
@@ -326,6 +337,8 @@ class _ProjectionOwner(_Owner):
             raise WorkerFailure('projection response')
     def project(self,projection,*,trusted_projection_sha256,permit=None,trusted_permit_sha256=None):
         try:
+            projection=_snapshot(projection)
+            permit=_snapshot(permit)
             task,paired=_projection_inputs(projection,trusted_projection_sha256,permit,trusted_permit_sha256,self.admission['request']['active']['run_id'])
         except Exception:
             self._terminate();raise WorkerFailure('projection scope') from None
@@ -345,8 +358,13 @@ class _ProjectionOwner(_Owner):
         except Exception:
             self._terminate();raise WorkerFailure('invalid projection result') from None
         record={'projection_sha256':trusted_projection_sha256,'result_sha256':hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()}
-        self.transcript.update(json.dumps(record,sort_keys=True,separators=(',',':')).encode()+b'\n')
-        self.count+=1
+        with self.lock:
+            expired=self.failed or time.monotonic_ns()>=self.deadline
+            if not expired:
+                self.transcript.update(json.dumps(record,sort_keys=True,separators=(',',':')).encode()+b'\n')
+                self.count+=1
+        if expired:
+            self._terminate();raise WorkerFailure('projection expired')
         return value
     def finish(self):
         self._exchange({'op':'finish_projection'})

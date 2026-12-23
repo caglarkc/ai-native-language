@@ -580,11 +580,24 @@ def open_check_batch(request, *, acceptance_path, trusted_acceptance_sha, truste
     with supervisor.open_owned(admission,request,args,ROOT) as handle:
         yield handle
 
+def _projection_snapshot(value):
+    raw=json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()
+    if len(raw)>262144:raise ValueError('projection input bound')
+    def unique(items):
+        result={}
+        for key,item in items:
+            if key in result:raise ValueError('duplicate')
+            result[key]=item
+        return result
+    return json.loads(raw,object_pairs_hook=unique,parse_constant=lambda _:(_ for _ in ()).throw(ValueError('constant')))
+
 @contextlib.contextmanager
 def open_owned_projection(request, *, acceptance_path, trusted_acceptance_sha,
                           trusted_inference_authorization_sha, scope, trusted_scope_sha,
                           trusted_projection_source_sha):
     """Owned projection worker only; no custody, verifier, export or score."""
+    request=_projection_snapshot(request)
+    scope=_projection_snapshot(scope)
     admission=admit(request,acceptance_path=acceptance_path,trusted_acceptance_sha=trusted_acceptance_sha,
                     trusted_inference_authorization_sha=trusted_inference_authorization_sha)
     _validate_projection_scope(admission,scope,trusted_scope_sha,trusted_acceptance_sha,trusted_projection_source_sha)
@@ -592,5 +605,5 @@ def open_owned_projection(request, *, acceptance_path, trusted_acceptance_sha,
               trusted_inference_authorization_sha=trusted_inference_authorization_sha,scope=scope,
               trusted_scope_sha=trusted_scope_sha,trusted_projection_source_sha=trusted_projection_source_sha)
     supervisor=_module('experiments/egitim/egt09/owned_supervisor.py','egt09_owned_supervisor')
-    with supervisor.open_owned_projection(admission,request,args,ROOT) as owner:
+    with supervisor.open_owned_projection(admission,admission['request'],args,ROOT) as owner:
         yield owner
