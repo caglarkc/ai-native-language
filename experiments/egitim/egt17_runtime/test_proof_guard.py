@@ -15,10 +15,15 @@ def sha(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def write(p,v): Path(p).write_text(json.dumps(v,sort_keys=True,separators=(",",":")))
 
 class RealContracts(unittest.TestCase):
-    def make_fixture(self, root):
+    def make_fixture(self, root, deterministic=False, lock_sha=None):
         profile={"gpu_name":"A100","gpu_total_bytes":123,"compute_capability":[8,0],
                  "driver_version":"1","allocation_family":"A100","torch_version":"2","cuda_version":"12.8",
                  "python_version":"3.12.16","runtime_label":"2026.07","os_release_sha256":H,"lock_sha256":H}
+        if lock_sha is not None: profile["lock_sha256"]=lock_sha
+        if deterministic:
+            profile.update(gpu_name="NVIDIA A100-SXM4-40GB",gpu_total_bytes=42405855232,
+                driver_version="580.82.07",torch_version="2.8.0+cu128",
+                determinism=runtime_safety.DETERMINISTIC_CUDA)
         source=root/"repo";source.mkdir()
         files={}
         for name in runtime_safety.SOURCE_FILES:
@@ -26,6 +31,7 @@ class RealContracts(unittest.TestCase):
         bundle=root/"bundle.json";write(bundle,{"schema":1,"files":files});bundle_sha=sha(bundle)
         identity={"run":"run","dataset":synthetic_snapshot.dataset_hash(4),"model":g.MODEL_INDEX,
                   "tokenizer":H,"environment":H,"code":bundle_sha}
+        if deterministic: identity["profile"]=runtime_safety.profile_digest(profile)
         archive={"schema":1,"run_id":"run","mode":"synthetic_preflight",
                  "evidence":{k:{"path":"/unavailable/archive","sha256":H} for k in guard.GATES},
                  "inputs":{k:{"path":"/unavailable/archive","sha256":identity[k]}
@@ -48,6 +54,10 @@ class RealContracts(unittest.TestCase):
         values={"continuous":{**shared,"phase":"continuous","global_step":4,"pid":10,"sample_ids":ids,"probe":probe(4),**final},
                 "split_first":{**shared,"phase":"split_first","global_step":2,"pid":11,"sample_ids":ids[:8],"probe":probe(2),"checkpoint_manifest_sha256":cpsha},
                 "resume":{**shared,"phase":"resume","global_step":4,"pid":12,"sample_ids":ids[8:],"probe":probe(4),**final}}
+        for index,(phase,value) in enumerate(values.items()):
+            value.update(schema=1,process_nonce=f"fixture-{index}",authorization_sha256=H,
+                         elapsed_seconds=1.0,nonpadding_tokens=len(value["sample_ids"])*2048,
+                         tokens_per_second=2048.0,peak_cuda_bytes=1,resources={"remaining_ns":1})
         paths={k:str(root/(k+".json")) for k in g.PHASES}
         for k in paths: write(paths[k],values[k])
         hashes={k:sha(paths[k]) for k in paths}
@@ -76,14 +86,37 @@ class RealContracts(unittest.TestCase):
             self.assertEqual(result["source_lease_sha256"],H)
             kw["model_files"].verify.assert_called_once_with(kw["model_root"],g.REVISION)
 
-    def test_alternate_profile_rejected_before_evidence_acceptance(self):
+    def test_alternate_profile_bound_to_real_checkpoint_and_approval(self):
         with tempfile.TemporaryDirectory() as d:
-            kw,_,_=self.make_fixture(Path(d))
-            kw["profile"].update(gpu_name="NVIDIA A100-SXM4-40GB", gpu_total_bytes=42405855232,
-                driver_version="580.82.07", torch_version="2.8.0+cu128",
-                determinism=runtime_safety.DETERMINISTIC_CUDA)
-            with self.assertRaisesRegex(ValueError,"unsupported"): self.verify(kw)
-            kw["model_files"].verify.assert_not_called()
+            kw,values,approval=self.make_fixture(Path(d),deterministic=True)
+            result=self.verify(kw)
+            self.assertFalse(result["live_resources_checked"])
+            self.assertEqual(result["profile_sha256"],runtime_safety.profile_digest(kw["profile"]))
+            bads=[dict(kw,approval_sha="b"*64),
+                  dict(kw,checkpoint_identity={k:v for k,v in kw["checkpoint_identity"].items() if k!="profile"}),
+                  dict(kw,checkpoint_identity={**kw["checkpoint_identity"],"profile":"b"*64}),
+                  dict(kw,profile={**kw["profile"],"gpu_name":"A100-SXM4-40GB"}),
+                  dict(kw,profile={**kw["profile"],"determinism":"forged"})]
+            for bad in bads:
+                with self.assertRaises(ValueError): self.verify(bad)
+            # Rehash a forged receipt and approval to ensure raw profile comparison,
+            # not merely a stale fingerprint, rejects it.
+            forged=dict(values["resume"],profile={**kw["profile"],"gpu_name":"A100-SXM4-40GB"})
+            write(kw["phase_paths"]["resume"],forged)
+            hashes={**kw["phase_hashes"],"resume":sha(kw["phase_paths"]["resume"])}
+            approval["phase_sha256"]=hashes;write(kw["approval_path"],approval)
+            with self.assertRaises(ValueError):
+                self.verify(dict(kw,phase_hashes=hashes,approval_sha=sha(kw["approval_path"])))
+
+    def test_alternate_wrong_phase_rejected_even_with_rehashed_approval(self):
+        with tempfile.TemporaryDirectory() as d:
+            kw,values,approval=self.make_fixture(Path(d),deterministic=True)
+            altered=dict(values["resume"],phase="continuous")
+            write(kw["phase_paths"]["resume"],altered)
+            hashes={**kw["phase_hashes"],"resume":sha(kw["phase_paths"]["resume"])}
+            approval["phase_sha256"]=hashes;write(kw["approval_path"],approval)
+            with self.assertRaisesRegex(ValueError,"phase mismatch"):
+                self.verify(dict(kw,phase_hashes=hashes,approval_sha=sha(kw["approval_path"])))
 
     def test_strict_live_style_divergence_and_nonreceipt_markers_fail(self):
         with tempfile.TemporaryDirectory() as d:

@@ -1,7 +1,5 @@
 """Fixed owned worker; no model output is emitted."""
 import os
-_fd=os.open(os.devnull,os.O_RDWR)
-os.dup2(_fd,1);os.dup2(_fd,2);os.close(_fd)
 import sys, json, time, hashlib, platform
 from pathlib import Path
 
@@ -39,6 +37,8 @@ def main():
     config,proof=launcher._admit(request_path,request_sha,in_phase=True)
     safety=launcher.safety
     active=config["active"]
+    if "determinism" in active["profile"] and os.environ.get("CUBLAS_WORKSPACE_CONFIG") != safety.CUBLAS_WORKSPACE:
+        raise ValueError("deterministic startup environment")
     import torch
     import subprocess
     from transformers import AutoModelForCausalLM
@@ -47,6 +47,12 @@ def main():
     spec=importlib.util.spec_from_file_location("egt17_kernel_verified",Path(__file__).with_name("measure_kernel.py"))
     measure_kernel=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(measure_kernel)
+    with launcher.preflight._deterministic_context(torch,active["profile"],safety.CUBLAS_WORKSPACE):
+        launcher.preflight._verify_deterministic_context(torch,active["profile"])
+        _measure(launcher,torch,AutoModelForCausalLM,logging,measure_kernel,subprocess,active,proof,request_sha)
+
+def _measure(launcher,torch,AutoModelForCausalLM,logging,measure_kernel,subprocess,active,proof,request_sha):
+    safety=launcher.safety
     logging.set_verbosity_error()
     if not torch.cuda.is_available() or torch.cuda.device_count()!=1 or not torch.cuda.is_bf16_supported(including_emulation=False):
         raise ValueError("device")
@@ -61,22 +67,33 @@ def main():
       "allocation_family":active["profile"]["allocation_family"],
       "os_release_sha256":hashlib.sha256(Path("/etc/os-release").read_bytes()).hexdigest(),
       "lock_sha256":safety._sha(active["lock_path"])}
+    if "determinism" in active["profile"]:
+        observed["determinism"]=active["profile"]["determinism"]
+    launcher.preflight._verify_deterministic_context(torch,observed)
     safety.validate_profile(observed)
     if observed!=active["profile"]: raise ValueError("observed profile")
     launcher._lease(active,1)
     start=time.monotonic()
     model=AutoModelForCausalLM.from_pretrained(active["model_root"],local_files_only=True,
-          trust_remote_code=False,torch_dtype=torch.bfloat16,device_map={"":0})
+          trust_remote_code=False,torch_dtype=torch.bfloat16,device_map={"":0},
+          **({"attn_implementation":"sdpa"} if "determinism" in observed else {}))
+    if "determinism" in observed and (model.config.model_type!="mistral" or
+        model.config._attn_implementation!="sdpa" or type(model).__name__!="MistralForCausalLM"):
+        raise ValueError("unexpected Mistral attention implementation")
+    launcher.preflight._verify_deterministic_context(torch,observed)
     for param in model.parameters(): param.requires_grad_(False)
     torch.cuda.synchronize()
     loaded=time.monotonic()-start
     launcher._lease(active,1)
     measurement=measure_kernel.observe(model,torch)
+    launcher.preflight._verify_deterministic_context(torch,observed)
     launcher._lease(active,1)
     result={"schema":1,"request_sha256":request_sha,"profile_sha256":proof["profile_sha256"],
             "eg07_parity_sha256":proof["eg07_parity_sha256"],"load_seconds":loaded,**measurement}
     launcher.preflight._exclusive(Path(active["runtime_root"])/"egt17-capacity-result.json",result)
 
 if __name__=="__main__":
+    _fd=os.open(os.devnull,os.O_RDWR)
+    os.dup2(_fd,1);os.dup2(_fd,2);os.close(_fd)
     try: main()
     except BaseException: sys.exit(1)

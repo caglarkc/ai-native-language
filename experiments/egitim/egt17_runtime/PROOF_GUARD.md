@@ -13,3 +13,16 @@ cannot by themselves satisfy this guard. No phase is launched.
 
 The archived manifest bytes are hash-verified and shape-validated without opening
 historical paths. Its run and four input hashes bind the checkpoint identity.
+
+The archive schema contains only the primary continuous, split and resume phase
+receipts. The independent acceptance must separately check the second baseline,
+operator ledger and diagnostic sidecars before approving EGT-07. These three
+receipts alone cannot establish that all four diagnostic phases passed. A
+synthetic witness or an approval hash alone is not a live result.
+
+The alternative deterministic profile requires its exact raw profile and digest
+in the approved phases and the published checkpoint identity. Its capacity
+worker selects the same deterministic settings, but CPU tests do not prove CUDA
+execution. The EGT-05 source bundle stays unchanged. Archived receipts and the EGT-17
+launcher must still bind the same verified bundle, so an archive from a different
+source cannot silently qualify.

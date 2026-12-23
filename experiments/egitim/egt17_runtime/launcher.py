@@ -132,6 +132,8 @@ def launch(request_path,request_sha):
     env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","PYTHONNOUSERSITE":"1",
                 "HOME":cache,"HF_HOME":cache,"XDG_CACHE_HOME":cache,"TORCH_HOME":cache,
                 "PIP_CACHE_DIR":cache,"TMPDIR":cache})
+    if "determinism" in active["profile"]:
+        env["CUBLAS_WORKSPACE_CONFIG"]=safety.CUBLAS_WORKSPACE
     raw=preflight._watch([sys.executable,"-I",str(_WORKER),str(request),request_sha],b"",
                          active["phase_seconds"]-5,env)
     if raw:
