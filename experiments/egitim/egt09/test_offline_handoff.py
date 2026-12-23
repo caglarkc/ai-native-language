@@ -1,6 +1,6 @@
 import hashlib,json,tempfile,unittest
 from pathlib import Path
-import paired, file_handoff as fh, offline_handoff as h
+import paired, file_handoff as fh, offline_handoff as h, batch_stage as stage
 from test_batch_stage import setup,action
 class Generator:
     def __init__(self): self.prompts=[]
@@ -15,7 +15,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(a['prompt'],b['prompt'])
             first=model.generate(a,trusted_projection_sha256=fh.digest(a))
             with self.assertRaises(ValueError): model.generate(a,trusted_projection_sha256=fh.digest(a))
-            req=local.submit(a,first);local.submit(b,model.generate(b,trusted_projection_sha256=fh.digest(b)))
+            req=local.submit(a,first,trusted_result_sha256=fh.digest(first)); other=model.generate(b,trusted_projection_sha256=fh.digest(b));local.submit(b,other,trusted_result_sha256=fh.digest(other))
             self.assertEqual(gen.prompts[0],gen.prompts[1])
             reply={'schema':1,'run':ex.run,'release_sha256':ex.trusted_sha,'summary_release_sha256':ex.summary_sha,'task_id':'0','arm':'baseline','turn':0,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'status':'FAIL'}
             path=ex.path('0','baseline',0,'reply');fh.create(path,reply)
@@ -23,10 +23,12 @@ class Tests(unittest.TestCase):
             with self.assertRaises(FileExistsError):local.reply('0','baseline',0,trusted_sha256='0'*64)
             repair,permit=local.repair('0','baseline')
             with self.assertRaises(ValueError):model.generate(repair,trusted_projection_sha256=fh.digest(repair))
+            bad={**permit,'turn':False}
+            with self.assertRaises(ValueError):model.generate(repair,trusted_projection_sha256=fh.digest(repair),permit=bad,trusted_permit_sha256=fh.digest(bad))
             bad={**permit,'arm':'sft'}
             with self.assertRaises(ValueError):model.generate(repair,trusted_projection_sha256=fh.digest(repair),permit=bad,trusted_permit_sha256=fh.digest(bad))
             with self.assertRaises(FileExistsError):local.repair('0','baseline')
-            req=local.submit(repair,model.generate(repair,trusted_projection_sha256=fh.digest(repair),permit=permit,trusted_permit_sha256=fh.digest(permit)))
+            out=model.generate(repair,trusted_projection_sha256=fh.digest(repair),permit=permit,trusted_permit_sha256=fh.digest(permit));req=local.submit(repair,out,trusted_result_sha256=fh.digest(out))
             reply.update(turn=1,request_sha256=fh.digest(req),action_sha256=req['action_sha256'],status='PASS')
             path=ex.path('0','baseline',1,'reply');fh.create(path,reply)
             self.assertEqual(local.reply('0','baseline',1,trusted_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest()),'PASS')
@@ -40,10 +42,11 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):h.ModelEnd(Generator(),expected_run='other').generate(a,trusted_projection_sha256=fh.digest(a))
             with self.assertRaises(FileExistsError):local.initial('0','baseline')
             out=model.generate(a,trusted_projection_sha256=fh.digest(a))
+            with self.assertRaises(ValueError): local.submit(a,out,trusted_result_sha256='0'*64)
             for bad in ({**out,'path':'x'}, {**out,'projection_sha256':'0'*64}):
-                with self.assertRaises(ValueError):local.submit(a,bad)
-            out['manifest']['fixture_id']='1';self.assertIsNone(local.submit(a,out))
-            with self.assertRaises(FileExistsError):local.submit(a,out)
+                with self.assertRaises(ValueError):local.submit(a,bad,trusted_result_sha256=fh.digest(bad))
+            out['manifest']['fixture_id']='1';self.assertIsNone(local.submit(a,out,trusted_result_sha256=fh.digest(out)))
+            with self.assertRaises(FileExistsError):local.submit(a,out,trusted_result_sha256=fh.digest(out))
             with self.assertRaises((ValueError,FileNotFoundError)):local.repair('0','baseline')
             self.assertTrue(all(r['status']=='missing_or_failed' for r in local.finish()))
     def test_bad_shots_and_manifest_limits(self):
@@ -57,10 +60,30 @@ class Tests(unittest.TestCase):
                     return paired.canonical(item)
             with self.assertRaises(ValueError):h.ModelEnd(Big(),expected_run='run').generate(a,trusted_projection_sha256=fh.digest(a))
 
+    def test_pending_permit_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            ex,shots=setup(root); local=h.LocalEnd(ex,shots); model=h.ModelEnd(Generator(),expected_run='run')
+            a=local.initial('0','baseline'); out=model.generate(a,trusted_projection_sha256=fh.digest(a))
+            req=local.submit(a,out,trusted_result_sha256=fh.digest(out))
+            reply={'schema':1,'run':ex.run,'release_sha256':ex.trusted_sha,'summary_release_sha256':ex.summary_sha,'task_id':'0','arm':'baseline','turn':0,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'status':'FAIL'}
+            path=ex.path('0','baseline',0,'reply');fh.create(path,reply)
+            local.reply('0','baseline',0,trusted_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
+            p=h._projection(stage.repair_request(ex,local.batch,'0','baseline'))
+            result={'schema':1,'projection_sha256':fh.digest(p),'manifest':out['manifest']}
+            with self.assertRaises(FileNotFoundError):local.submit(p,result,trusted_result_sha256=fh.digest(result))
+
+    def test_task_limit(self):
+        with tempfile.TemporaryDirectory() as root:
+            ex,shots=setup(root); local=h.LocalEnd(ex,shots); model=h.ModelEnd(Generator(),expected_run='run')
+            for task in ex.tasks:
+                p=local.initial(task,'baseline');model.generate(p,trusted_projection_sha256=fh.digest(p))
+            p=local.initial('0','sft');doc=json.loads(p['prompt']);doc['task']['id']='new';p.update(task_id='new',prompt=paired.canonical(doc))
+            with self.assertRaises(ValueError):model.generate(p,trusted_projection_sha256=fh.digest(p))
+
     def test_bad_reply(self):
         with tempfile.TemporaryDirectory() as root:
             ex,shots=setup(root); local=h.LocalEnd(ex,shots); model=h.ModelEnd(Generator(),expected_run="run"); a=local.initial('0','baseline')
-            req=local.submit(a,model.generate(a,trusted_projection_sha256=fh.digest(a)))
+            out=model.generate(a,trusted_projection_sha256=fh.digest(a));req=local.submit(a,out,trusted_result_sha256=fh.digest(out))
             reply={'schema':1,'run':ex.run,'release_sha256':ex.trusted_sha,'summary_release_sha256':ex.summary_sha,'task_id':'0','arm':'baseline','turn':0,'request_sha256':fh.digest(req),'action_sha256':req['action_sha256'],'status':'FAIL'}
             path=ex.path('0','baseline',0,'reply');fh.create(path,reply)
             self.assertEqual(local.reply('0','baseline',0,trusted_sha256='0'*64),'INVALID')

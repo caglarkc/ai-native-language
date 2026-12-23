@@ -4,7 +4,8 @@ The caller must authenticate each projection and each checker digest out of band
 A production owner must hold the model lease and watchdog for the whole session.
 """
 import json
-import importlib.util
+import hashlib
+import types
 from pathlib import Path
 import batch_stage as stage
 import file_handoff as fh
@@ -21,9 +22,10 @@ def _projection(row):
 
 def _manifest_check(manifest, task):
     path = Path(__file__).resolve().parents[3] / 'scripts/egt18/manifest.py'
-    spec = importlib.util.spec_from_file_location('egt09_pure_manifest', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    source = path.read_bytes()
+    if hashlib.sha256(source).hexdigest() != '3e6a511904ad2d737a03410d7201decad636eae25ed377ab4af244bd05aaa2a4': raise ValueError('manifest source pin')
+    module = types.ModuleType('egt09_pure_manifest')
+    exec(compile(source,str(path),'exec'),module.__dict__)
     module.apply_manifest(fh.encoded(manifest), task['before'].encode(), task['id'], task['revision'])
 
 
@@ -60,9 +62,10 @@ class LocalEnd:
         if fh.read(self.exchange.path(task_id,arm,0,'projection')) != {'sha256':fh.digest(p)}: raise ValueError('projection not issued')
         return p
 
-    def submit(self, projection, result):
+    def submit(self, projection, result, *, trusted_result_sha256):
         projection, result = _copy(projection), _copy(result)
         if not isinstance(projection,dict) or not isinstance(result,dict): raise ValueError('schema')
+        if not isinstance(trusted_result_sha256,str) or not fh.SHA.fullmatch(trusted_result_sha256) or fh.digest(result) != trusted_result_sha256: raise ValueError('independent result digest')
         if set(projection) != {'schema','run','task_id','arm','turn','prompt'}: raise ValueError('projection')
         task, arm, turn = projection['task_id'], projection['arm'], projection['turn']
         if task not in self.exchange.tasks or arm not in stage.ARMS or type(turn) is not int or turn not in (0,1): raise ValueError('scope')
@@ -71,6 +74,13 @@ class LocalEnd:
             expected = self._initial(task, arm)
         else:
             expected = _projection(fh.read(self.exchange.path(task, arm, 1, 'generation')))
+            first = stage._request(self.exchange,task,arm,0)
+            decision = {'request_sha256':fh.digest(first),'status':'FAIL'}
+            if self.authorized.get((task,arm,0)) != decision or fh.read(self.exchange.path(task,arm,0,'decision')) != decision: raise ValueError('first FAIL authority')
+            permit = {'schema':1,'run':self.exchange.run,'task_id':task,'arm':arm,'turn':0,
+                      'projection_sha256':fh.digest(self._initial(task,arm)),'manifest_sha256':first['action_sha256'],'status':'FAIL'}
+            saved = fh.read(self.exchange.path(task,arm,1,'permit'))
+            if not isinstance(saved,dict) or type(saved.get('schema')) is not int or type(saved.get('turn')) is not int or saved != permit: raise ValueError('permit binding')
         if projection != expected or set(result) != {'schema','projection_sha256','manifest'} or type(result['schema']) is not int or result['schema'] != 1 or result['projection_sha256'] != fh.digest(expected):
             raise ValueError('result binding')
         manifest = result['manifest']
@@ -128,11 +138,12 @@ class ModelEnd:
             if key not in self.initial_results or p['prompt'] != self.initial_prompts[key] + '\ncargo check failed': raise ValueError('repair binding')
             expected_permit = {'schema':1,'run':self.expected_run,'task_id':p['task_id'],'arm':p['arm'],'turn':0,
                                'projection_sha256':self.initial_results[key][0],'manifest_sha256':self.initial_results[key][1],'status':'FAIL'}
-            if not isinstance(permit,dict) or permit != expected_permit or not isinstance(trusted_permit_sha256,str) or not fh.SHA.fullmatch(trusted_permit_sha256) or fh.digest(permit) != trusted_permit_sha256: raise ValueError('repair permit')
+            if not isinstance(permit,dict) or type(permit.get('schema')) is not int or type(permit.get('turn')) is not int or permit != expected_permit or not isinstance(trusted_permit_sha256,str) or not fh.SHA.fullmatch(trusted_permit_sha256) or fh.digest(permit) != trusted_permit_sha256: raise ValueError('repair permit')
             raw_prompt = self.initial_prompts[key]
         else:
             raw_prompt = p['prompt']
             if key in self.initial_prompts: raise ValueError('duplicate initial')
+            if p['task_id'] not in self.task_prompts and len(self.task_prompts) >= paired.N: raise ValueError('task limit')
             if p['task_id'] in self.task_prompts and self.task_prompts[p['task_id']] != raw_prompt: raise ValueError('paired prompt drift')
         doc = json.loads(raw_prompt,object_pairs_hook=fh._unique,parse_constant=lambda _: (_ for _ in ()).throw(ValueError('constant')))
         if not isinstance(doc,dict) or set(doc) != {'schema','task','train_examples'} or doc['schema'] != 'rust-action-v1' or not isinstance(doc['train_examples'],list) or len(doc['train_examples']) != 2 or paired.canonical(doc) != raw_prompt:
