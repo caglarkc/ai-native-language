@@ -28,6 +28,12 @@ MIN_HISTORIC=5722
 MAX_WALL=72000
 CLOSE_RESERVE=90
 MAX_ATTEMPTS=4
+# Fixed stdlib builder: activation scripts are unused and can inherit unsafe
+# provider template modes. The interpreter is always invoked by absolute path.
+VENV_PROGRAM="import sys,venv\nclass Builder(venv.EnvBuilder):\n def setup_scripts(self, context): pass\nBuilder(symlinks=False, with_pip=False).create(sys.argv[1])"
+
+def _venv_command(envdir):
+    return [sys.executable,'-I','-B','-c',VENV_PROGRAM,str(envdir)]
 
 class TransientChange(Exception): pass
 
@@ -228,7 +234,7 @@ def stage(root,start_wall,start_boot,deadline,historic_seconds,source_sha256):
     clean={'PATH':'/usr/local/bin:/usr/bin:/bin','HOME':str(tmp),'TMPDIR':str(tmp),
            'PYTHONDONTWRITEBYTECODE':'1','PYTHONNOUSERSITE':'1','PIP_CONFIG_FILE':os.devnull,
            'PIP_NO_INPUT':'1','PIP_DISABLE_PIP_VERSION_CHECK':'1','HF_HUB_OFFLINE':'1','TRANSFORMERS_OFFLINE':'1'}
-    venv_result=_run([sys.executable,'-I','-B','-m','venv','--copies','--without-pip',str(envdir)],clean,root,
+    venv_result=_run(_venv_command(envdir),clean,root,
          start_wall,start_boot,deadline,(envdir,tmp),35,fresh_env=envdir,historic_seconds=historic_seconds)
     _remove_fresh_lib64(envdir)
     budget(root,check=lambda:_clock(start_wall,start_boot,deadline,historic_seconds=historic_seconds))

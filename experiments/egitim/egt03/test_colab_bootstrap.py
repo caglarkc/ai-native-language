@@ -210,7 +210,7 @@ class Tests(unittest.TestCase):
                      patch.object(boot,'MODEL_RESERVE',0),patch.object(boot,'RECOVERY_RESERVE',0), \
                      patch.object(boot,'TRANSIENT_RESERVE',0):
                     try:
-                        boot._run([sys.executable,'-I','-B','-m','venv','--copies','--without-pip',str(env)],
+                        boot._run(boot._venv_command(env),
                                   clean,root,1,1,2,(env,tmp),35,fresh_env=env)
                     except ValueError as exc:
                         # Only relative paths and modes from this synthetic owned
@@ -225,6 +225,8 @@ class Tests(unittest.TestCase):
                         self.fail('fresh venv unsafe modes: '+repr(unsafe[:12])+'; '+str(exc))
                     boot._remove_fresh_lib64(env)
                     boot.scan(root)
+                    for name in ('activate','activate.csh','activate.fish','Activate.ps1'):
+                        self.assertFalse((env/'bin'/name).exists())
                     for name in ('python','python3',f'python3.{sys.version_info[1]}'):
                         path=env/'bin'/name
                         if path.exists() and not path.is_symlink(): self.assertFalse(path.stat().st_mode&0o022)
@@ -270,6 +272,9 @@ class Tests(unittest.TestCase):
                 self.assertEqual(set(proof['stages']),{'venv','install','pip_check','metadata'})
                 self.assertEqual(len(seen),4);self.assertIn('--require-hashes',seen[1]);self.assertIn('--no-compile',seen[1])
                 self.assertFalse(os.path.lexists(root/'environment/lib64'))
+                self.assertEqual(seen[0],boot._venv_command(root/'environment'))
+                for name in ('activate','activate.csh','activate.fish','Activate.ps1'):
+                    self.assertFalse((root/'environment/bin'/name).exists())
                 with self.assertRaisesRegex(ValueError,'already exists'):boot.stage(root,1,1,2,6000,source_sha)
                 self.assertEqual(len(seen),4)
 
@@ -292,7 +297,7 @@ class Tests(unittest.TestCase):
             with patch.object(boot,'_clock',return_value=0),patch.object(boot,'MIN_FREE',0), \
                  patch.object(boot,'MODEL_RESERVE',0),patch.object(boot,'RECOVERY_RESERVE',0), \
                  patch.object(boot,'TRANSIENT_RESERVE',0):
-                boot._run([sys.executable,'-I','-B','-m','venv','--copies','--without-pip',str(env)],
+                boot._run(boot._venv_command(env),
                           clean,root,1,1,2,(env,tmp),35,fresh_env=env)
                 boot._remove_fresh_lib64(env)
                 report=boot._run(argv,clean,root,1,1,2,(env,tmp),30)
