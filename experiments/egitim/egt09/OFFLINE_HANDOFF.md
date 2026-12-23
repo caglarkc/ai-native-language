@@ -9,13 +9,14 @@ Only a verified first FAIL permits the fixed repair prompt; no second repair is
 possible. The final export includes missing/failed entries; it is not a score.
 
 `ModelEnd` consumes an individual projection and a separately authenticated
-projection digest, enforces the same initial prompt for both arms and emits a
+projection digest bound to a fixed independently supplied run, enforces the same initial prompt for both arms and emits a
 validated manifest, never a raw completion. It does not authenticate the digest,
 implement transport, manage a lease or load a model. Its generator must be
 provided by the separately admitted, pinned production owner under the existing
 watchdog; this candidate is not wired into that owner. An external trusted
 operator must authenticate each projection, particularly turn 1, only after
-local receipt verification. Hashes alone do not establish authority. Memory
+local receipt verification. A separately authenticated, exact scoped FAIL permit
+binds the initial projection and manifest before one repair. Hashes alone do not establish authority. Memory
 state is not crash recovery; an interruption requires independent disposition.
 No private release, summary, journal, authorization or oracle is transferred.
 The isolated checker, separately authenticated channel, owner integration,

@@ -4,6 +4,8 @@ The caller must authenticate each projection and each checker digest out of band
 A production owner must hold the model lease and watchdog for the whole session.
 """
 import json
+import importlib.util
+from pathlib import Path
 import batch_stage as stage
 import file_handoff as fh
 import paired
@@ -14,7 +16,15 @@ def _copy(value):
 
 
 def _projection(row):
-    return {k: row[k] for k in ('schema', 'task_id', 'arm', 'turn', 'prompt')}
+    return {k: row[k] for k in ('schema', 'run', 'task_id', 'arm', 'turn', 'prompt')}
+
+
+def _manifest_check(manifest, task):
+    path = Path(__file__).resolve().parents[3] / 'scripts/egt18/manifest.py'
+    spec = importlib.util.spec_from_file_location('egt09_pure_manifest', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.apply_manifest(fh.encoded(manifest), task['before'].encode(), task['id'], task['revision'])
 
 
 class LocalEnd:
@@ -27,21 +37,38 @@ class LocalEnd:
     def initial(self, task_id, arm):
         rows = [r for r in self.batch['requests'] if r['task_id'] == task_id and r['arm'] == arm]
         if len(rows) != 1: raise ValueError('task or arm')
-        return _copy(_projection(rows[0]))
+        stage._open(self.exchange)
+        projection = _copy(_projection(rows[0]))
+        fh.create(self.exchange.path(task_id,arm,0,'projection'), {'sha256':fh.digest(projection)})
+        return projection
 
     def repair(self, task_id, arm):
         req = stage._request(self.exchange, task_id, arm, 0)
         if self.authorized.get((task_id, arm, 0)) != {'request_sha256': fh.digest(req), 'status': 'FAIL'}:
             raise ValueError('independent FAIL required')
-        return _copy(_projection(stage.repair_request(self.exchange, self.batch, task_id, arm)))
+        projection = _copy(_projection(stage.repair_request(self.exchange, self.batch, task_id, arm)))
+        initial = self._initial(task_id, arm)
+        permit = {'schema':1,'run':self.exchange.run,'task_id':task_id,'arm':arm,'turn':0,
+                  'projection_sha256':fh.digest(initial),'manifest_sha256':req['action_sha256'],'status':'FAIL'}
+        fh.create(self.exchange.path(task_id,arm,1,'permit'),permit)
+        return projection, permit
+
+    def _initial(self, task_id, arm):
+        rows = [r for r in self.batch['requests'] if r['task_id'] == task_id and r['arm'] == arm]
+        if len(rows) != 1: raise ValueError('task or arm')
+        p = _projection(rows[0])
+        if fh.read(self.exchange.path(task_id,arm,0,'projection')) != {'sha256':fh.digest(p)}: raise ValueError('projection not issued')
+        return p
 
     def submit(self, projection, result):
         projection, result = _copy(projection), _copy(result)
-        if set(projection) != {'schema','task_id','arm','turn','prompt'}: raise ValueError('projection')
+        if not isinstance(projection,dict) or not isinstance(result,dict): raise ValueError('schema')
+        if set(projection) != {'schema','run','task_id','arm','turn','prompt'}: raise ValueError('projection')
         task, arm, turn = projection['task_id'], projection['arm'], projection['turn']
         if task not in self.exchange.tasks or arm not in stage.ARMS or type(turn) is not int or turn not in (0,1): raise ValueError('scope')
+        stage._open(self.exchange)
         if turn == 0:
-            expected = self.initial(task, arm)
+            expected = self._initial(task, arm)
         else:
             expected = _projection(fh.read(self.exchange.path(task, arm, 1, 'generation')))
         if projection != expected or set(result) != {'schema','projection_sha256','manifest'} or type(result['schema']) is not int or result['schema'] != 1 or result['projection_sha256'] != fh.digest(expected):
@@ -53,14 +80,17 @@ class LocalEnd:
                 raise ValueError('manifest')
             action['operations'][0]['kind'] = original['kind']
             if paired.bridge_manifest(action, original) != manifest: raise ValueError('manifest binding')
+            _manifest_check(manifest, original)
             return action
         if turn == 0:
             return stage.submit(self.exchange,self.batch,task,arm,'',validate)
         return stage.submit_repair(self.exchange,task,arm,'',validate)
 
-    def reply(self, task_id, arm, turn, reply_path, *, trusted_sha256):
+    def reply(self, task_id, arm, turn, *, trusted_sha256):
         if not isinstance(trusted_sha256, str) or not fh.SHA.fullmatch(trusted_sha256): raise ValueError('independent digest')
-        status = stage.accept_reply(self.exchange,task_id,arm,turn,reply_path,trusted_sha256=trusted_sha256)
+        if task_id not in self.exchange.tasks or arm not in stage.ARMS or type(turn) is not int or turn not in (0,1): raise ValueError('scope')
+        path = self.exchange.path(task_id,arm,turn,'reply')
+        status = stage.accept_reply(self.exchange,task_id,arm,turn,path,trusted_sha256=trusted_sha256)
         if status in ('PASS','FAIL'):
             req = stage._request(self.exchange,task_id,arm,turn)
             self.authorized[(task_id,arm,turn)] = {'request_sha256':fh.digest(req),'status':status}
@@ -76,22 +106,29 @@ class ModelEnd:
     This does not constitute model admission or an authenticated channel.  The
     externally authenticated expected digest must be delivered separately.
     """
-    def __init__(self, generator):
+    def __init__(self, generator, *, expected_run):
+        if not isinstance(expected_run,str) or not fh.NAME.fullmatch(expected_run): raise ValueError('run')
+        self.expected_run = expected_run
         self.generator = generator
         self.used = set()
         self.initial_prompts = {}
         self.task_prompts = {}
+        self.initial_results = {}
 
-    def generate(self, projection, *, trusted_projection_sha256):
+    def generate(self, projection, *, trusted_projection_sha256, permit=None, trusted_permit_sha256=None):
         p = _copy(projection)
-        if not isinstance(p,dict) or set(p) != {'schema','task_id','arm','turn','prompt'} or type(p['schema']) is not int or p['schema'] != 1 or p['arm'] not in stage.ARMS or type(p['turn']) is not int or p['turn'] not in (0,1) or not isinstance(p['task_id'],str) or not fh.NAME.fullmatch(p['task_id']) or not isinstance(p['prompt'],str):
+        if not isinstance(p,dict) or set(p) != {'schema','run','task_id','arm','turn','prompt'} or type(p['schema']) is not int or p['schema'] != 1 or p['arm'] not in stage.ARMS or type(p['turn']) is not int or p['turn'] not in (0,1) or not isinstance(p['task_id'],str) or not fh.NAME.fullmatch(p['task_id']) or not isinstance(p['prompt'],str):
             raise ValueError('projection schema')
+        if p['run'] != self.expected_run: raise ValueError('run binding')
         if not isinstance(trusted_projection_sha256,str) or not fh.SHA.fullmatch(trusted_projection_sha256) or fh.digest(p) != trusted_projection_sha256:
             raise ValueError('projection digest')
         key=(p['task_id'],p['arm']); use=(*key,p['turn'])
         if use in self.used: raise ValueError('duplicate turn')
         if p['turn'] == 1:
-            if key not in self.initial_prompts or p['prompt'] != self.initial_prompts[key] + '\ncargo check failed': raise ValueError('repair binding')
+            if key not in self.initial_results or p['prompt'] != self.initial_prompts[key] + '\ncargo check failed': raise ValueError('repair binding')
+            expected_permit = {'schema':1,'run':self.expected_run,'task_id':p['task_id'],'arm':p['arm'],'turn':0,
+                               'projection_sha256':self.initial_results[key][0],'manifest_sha256':self.initial_results[key][1],'status':'FAIL'}
+            if not isinstance(permit,dict) or permit != expected_permit or not isinstance(trusted_permit_sha256,str) or not fh.SHA.fullmatch(trusted_permit_sha256) or fh.digest(permit) != trusted_permit_sha256: raise ValueError('repair permit')
             raw_prompt = self.initial_prompts[key]
         else:
             raw_prompt = p['prompt']
@@ -100,14 +137,24 @@ class ModelEnd:
         doc = json.loads(raw_prompt,object_pairs_hook=fh._unique,parse_constant=lambda _: (_ for _ in ()).throw(ValueError('constant')))
         if not isinstance(doc,dict) or set(doc) != {'schema','task','train_examples'} or doc['schema'] != 'rust-action-v1' or not isinstance(doc['train_examples'],list) or len(doc['train_examples']) != 2 or paired.canonical(doc) != raw_prompt:
             raise ValueError('prompt schema')
+        shots=doc['train_examples']
+        if any(not isinstance(row,list) or len(row)!=4 or any(not isinstance(v,str) or not v for v in row) for row in shots) or shots[0][0]==shots[1][0]: raise ValueError('shot schema')
         paired.validate_task(doc['task'])
         if doc['task']['id'] != p['task_id']: raise ValueError('task binding')
         self.used.add(use)
         if p['turn'] == 0:
             self.initial_prompts[key] = raw_prompt
             self.task_prompts[p['task_id']] = raw_prompt
-        raw=self.generator.generate(p['prompt'],arm=p['arm'],do_sample=False,max_new_tokens=384)
+        try:
+            raw=self.generator.generate(p['prompt'],arm=p['arm'],do_sample=False,max_new_tokens=384)
+        except Exception:
+            raise ValueError('generation failed') from None
         if not isinstance(raw,str) or len(raw.encode()) > fh.LIMIT: raise ValueError('completion bound')
-        action=json.loads(raw,object_pairs_hook=fh._unique,parse_constant=lambda _: (_ for _ in ()).throw(ValueError('constant')))
-        manifest=paired.bridge_manifest(action,doc['task'])
+        try:
+            action=json.loads(raw,object_pairs_hook=fh._unique,parse_constant=lambda _: (_ for _ in ()).throw(ValueError('constant')))
+            manifest=paired.bridge_manifest(action,doc['task'])
+            _manifest_check(manifest,doc['task'])
+        except Exception:
+            raise ValueError('invalid generated action') from None
+        if p['turn'] == 0: self.initial_results[key]=(fh.digest(p),fh.digest(manifest))
         return _copy({'schema':1,'projection_sha256':fh.digest(p),'manifest':manifest})
