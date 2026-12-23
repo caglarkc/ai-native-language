@@ -69,6 +69,8 @@ def _measure(launcher,torch,AutoModelForCausalLM,logging,measure_kernel,subproce
       "lock_sha256":safety._sha(active["lock_path"])}
     if "determinism" in active["profile"]:
         observed["determinism"]=active["profile"]["determinism"]
+    if "candidate" in active["profile"]:
+        observed["candidate"]=safety.observe_candidate(torch,active["profile"]["candidate"])
     launcher.preflight._verify_deterministic_context(torch,observed)
     safety.validate_profile(observed)
     if observed!=active["profile"]: raise ValueError("observed profile")

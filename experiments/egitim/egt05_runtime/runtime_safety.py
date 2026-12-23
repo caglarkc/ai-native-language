@@ -3,6 +3,9 @@ import hashlib
 import json
 import os
 import stat
+import subprocess
+import platform
+import re
 import time
 from pathlib import Path
 
@@ -150,12 +153,87 @@ PROFILE_KEYS = {"gpu_name", "gpu_total_bytes", "compute_capability", "driver_ver
 DETERMINISTIC_CUDA = "cuda-deterministic-math-v1"
 CUBLAS_WORKSPACE = ":4096:8"
 
+def validate_candidate_hardware(snapshot):
+    """Validate an opt-in *candidate* observation; this does not authorize a run.
+
+    Exact CUDA memory remains part of the snapshot and is never normalized.
+    Callers must still bind live observations and authorization before admission.
+    """
+    keys = {"selection", "gpu_name", "gpu_total_bytes", "smi_total_mib",
+            "compute_capability", "driver_version", "torch_version", "cuda_version",
+            "python_version", "runtime_label", "native_bf16", "torch_arch_list"}
+    if not isinstance(snapshot, dict) or set(snapshot) != keys:
+        raise ValueError("candidate hardware schema")
+    choice = snapshot["selection"]
+    if choice == "a100-sxm4-80":
+        names = ("A100-SXM4-80GB", "NVIDIA A100-SXM4-80GB")
+        low, high, capability, arch = 76, 80, [8, 0], "sm_80"
+        if type(snapshot["smi_total_mib"]) is not int or snapshot["smi_total_mib"] != 81920:
+            raise ValueError("candidate nvidia-smi memory")
+    elif choice == "rtx-pro-6000-server":
+        names = ("NVIDIA RTX PRO 6000 Blackwell Server Edition", "NVIDIA RTX PRO 6000 Blackwell DC-48Q")
+        low, high, capability, arch = 40, 96, [12, 0], "sm_120"
+        mib = snapshot["smi_total_mib"]
+        if type(mib) is not int or not (40 * 1024 <= mib <= 48 * 1024 or 85 * 1024 <= mib <= 96 * 1024):
+            raise ValueError("candidate nvidia-smi memory")
+        if snapshot["gpu_name"] == "NVIDIA RTX PRO 6000 Blackwell DC-48Q" and mib > 48 * 1024:
+            raise ValueError("candidate vGPU capacity class")
+        if type(snapshot["gpu_total_bytes"]) is not int or not ((40 * 2**30 <= snapshot["gpu_total_bytes"] <= 48 * 2**30 and mib <= 48 * 1024) or
+                (85 * 2**30 <= snapshot["gpu_total_bytes"] <= 96 * 2**30 and mib >= 85 * 1024)):
+            raise ValueError("candidate capacity class")
+    else:
+        raise ValueError("candidate selection")
+    memory = snapshot["gpu_total_bytes"]
+    arches = snapshot["torch_arch_list"]
+    if (snapshot["gpu_name"] not in names or type(memory) is not int or
+        not low * 2**30 <= memory <= high * 2**30 or
+        snapshot["compute_capability"] != capability or type(snapshot["compute_capability"]) is not list or
+        any(type(i) is not int for i in snapshot["compute_capability"]) or
+        snapshot["driver_version"] != "580.82.07" or snapshot["torch_version"] != "2.8.0+cu128" or
+        snapshot["cuda_version"] != "12.8" or snapshot["python_version"] != "3.12.16" or
+        snapshot["runtime_label"] != "2026.07" or snapshot["native_bf16"] is not True or
+        not isinstance(arches, list) or any(not isinstance(a, str) or not re.fullmatch(r"(?:sm|compute)_[0-9]+[a-z]?", a) for a in arches) or
+        len(set(arches)) != len(arches) or arch not in arches):
+        raise ValueError("candidate hardware mismatch")
+    return True
+
+def observe_candidate(torch, expected):
+    """Reobserve an already approved candidate without changing any raw identity."""
+    validate_candidate_hardware(expected)
+    if (not torch.cuda.is_available() or torch.cuda.device_count() != 1 or
+        not torch.cuda.is_bf16_supported(including_emulation=False)):
+        raise ValueError("candidate native BF16 device")
+    result = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version,compute_cap",
+                             "--format=csv,noheader,nounits"], check=True,
+                            capture_output=True, text=True, timeout=10).stdout.splitlines()
+    if len(result) != 1: raise ValueError("candidate device count")
+    fields = [item.strip() for item in result[0].split(",")]
+    if (len(fields) != 4 or fields[0] != expected["gpu_name"] or
+        fields[1] != str(expected["smi_total_mib"]) or fields[2] != expected["driver_version"] or
+        fields[3] != ".".join(map(str, expected["compute_capability"]))):
+        raise ValueError("candidate nvidia-smi observation")
+    actual = {**expected, "gpu_name": torch.cuda.get_device_name(0),
+              "gpu_total_bytes": torch.cuda.get_device_properties(0).total_memory,
+              "compute_capability": list(torch.cuda.get_device_capability(0)),
+              "torch_version": torch.__version__, "cuda_version": torch.version.cuda,
+              "python_version": platform.python_version(), "native_bf16": True,
+              "torch_arch_list": torch.cuda.get_arch_list()}
+    validate_candidate_hardware(actual)
+    if actual != expected: raise ValueError("candidate observation changed")
+    return actual
+
 def validate_profile(profile):
-    if not isinstance(profile, dict) or set(profile) not in (PROFILE_KEYS, PROFILE_KEYS | {"determinism"}):
+    if not isinstance(profile, dict) or set(profile) not in (PROFILE_KEYS, PROFILE_KEYS | {"determinism"}, PROFILE_KEYS | {"determinism", "candidate"}):
         raise ValueError("hardware profile schema")
     if "determinism" in profile and profile["determinism"] != DETERMINISTIC_CUDA:
         raise ValueError("unknown deterministic profile")
-    if "determinism" in profile and (
+    if "candidate" in profile:
+        candidate = profile["candidate"]
+        validate_candidate_hardware(candidate)
+        if (any(profile[key] != candidate[key] for key in ("gpu_name", "gpu_total_bytes", "compute_capability", "driver_version", "torch_version", "cuda_version", "python_version", "runtime_label")) or
+            profile["allocation_family"] != ("A100" if candidate["selection"] == "a100-sxm4-80" else "G4")):
+            raise ValueError("candidate physical profile mismatch")
+    elif "determinism" in profile and (
         profile["gpu_name"] not in ("A100-SXM4-40GB", "NVIDIA A100-SXM4-40GB") or
         profile["allocation_family"] != "A100" or profile["gpu_total_bytes"] != 42405855232 or
         profile["compute_capability"] != [8, 0] or profile["driver_version"] != "580.82.07" or
@@ -196,10 +274,62 @@ def require_default_profile(profile):
     if "determinism" in profile:
         raise ValueError("deterministic profile unsupported by this runtime")
 
+def verify_preweight_plan(reference, profile, lease_sha, model_root, bundle_sha, run_id, manifest_sha):
+    """Bind a phase to the independently pinned plan and its preweight proof."""
+    if not isinstance(reference, dict) or set(reference) != {"path", "sha256"}:
+        raise ValueError("preweight plan reference")
+    plan = _read_json(reference["path"], reference["sha256"])
+    pw = plan.get("preweight")
+    if not isinstance(pw, dict) or set(pw) != {"path", "sha256", "authorization_path", "authorization_sha256"}:
+        raise ValueError("preweight binding")
+    auth = _read_json(pw["authorization_path"], pw["authorization_sha256"])
+    proof = _read_json(pw["path"], pw["sha256"])
+    allocation = plan["allocation"]
+    auth_keys = {"schema", "snapshot", "allocation", "runtime_root", "model_root", "repo_root",
+                 "bundle_path", "bundle_sha256", "operator_sha256", "lock_path", "lock_sha256",
+                 "lease_path", "lease_sha256", "run_id", "manifest_sha256", "predicted_bytes", "new_spend"}
+    if not isinstance(auth, dict) or set(auth) != auth_keys or auth["schema"] != 1 or not isinstance(proof, dict):
+        raise ValueError("preweight authorization schema")
+    if type(proof.get("wall_ns")) is not int or type(proof.get("boot_ns")) is not int:
+        raise ValueError("preweight proof time")
+    if (plan["profile"] != profile or profile.get("candidate") != auth["snapshot"] or
+        proof != {"schema": 1, "authorization_sha256": pw["authorization_sha256"],
+                  "bundle_sha256": bundle_sha, "model_root": str(model_root), "snapshot": profile["candidate"],
+                  "allocation": allocation, "wall_ns": proof.get("wall_ns"), "boot_ns": proof.get("boot_ns"),
+                  "os_release_sha256": profile["os_release_sha256"], "lock_sha256": profile["lock_sha256"]} or
+        auth["allocation"] != allocation or auth["bundle_sha256"] != bundle_sha or plan["bundle_sha256"] != bundle_sha or
+        auth["bundle_path"] != plan["bundle_path"] or auth["runtime_root"] != plan["primary"]["root"] or
+        auth["repo_root"] != str(Path(plan["secondary"]["root"]) / "repo") or
+        auth["repo_root"] != str(Path(__file__).resolve().parents[3]) or
+        auth["model_root"] != str(model_root) or plan["model_dir"] != str(model_root) or
+        auth["lease_path"] != plan["primary"]["lease_path"] or auth["lease_sha256"] != plan["primary"]["lease_sha256"] or auth["run_id"] != plan["primary"]["identity"]["run"] or
+        auth["manifest_sha256"] != plan["primary"]["manifest_sha256"] or auth["lock_sha256"] != profile["lock_sha256"] or
+        auth["lock_path"] != plan["lock_path"] or auth["operator_sha256"] != plan["operator_sha256"] or
+        auth["new_spend"] is not False or allocation["historic_ns"] < 6457*10**9 or
+        allocation["close_reserve_ns"] < 90*10**9 or auth["predicted_bytes"] != plan["predicted_bytes"]):
+        raise ValueError("preweight proof mismatch")
+    if not any(slot["lease_sha256"] == lease_sha and slot["identity"]["run"] == run_id and slot["manifest_sha256"] == manifest_sha
+               for slot in (plan["primary"], plan["secondary"])):
+        raise ValueError("preweight phase identity")
+    wall, boot = time.time_ns(), time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    if (current_boot_digest() != allocation["boot_id_sha256"] or
+        not allocation["wall_start_ns"] <= proof["wall_ns"] <= wall or
+        not allocation["boot_start_ns"] <= proof["boot_ns"] <= boot or
+        max(wall-allocation["wall_start_ns"], boot-allocation["boot_start_ns"]) + allocation["close_reserve_ns"] >=
+        min(1800*10**9, allocation["deadline_wall_ns"]-allocation["wall_start_ns"])):
+        raise ValueError("preweight proof expired")
+    for slot in (plan["primary"], plan["secondary"]):
+        lease = _read_json(slot["lease_path"], slot["lease_sha256"])
+        if (any(lease[k] != allocation[k] for k in ("wall_start_ns", "boot_start_ns", "historic_ns", "deadline_wall_ns", "boot_id_sha256")) or
+            lease["roots"]["model"] != str(model_root) or lease["roots"]["runtime"] != slot["root"] or
+            lease["run_id"] != slot["identity"]["run"] or lease["manifest_sha256"] != slot["manifest_sha256"]):
+            raise ValueError("preweight lease mismatch")
+    return True
+
 def check_authorization(path, digest, run_id, phase, now_ns=None):
     value = _read_json(path, digest)
     keys = {"schema","run_id","phase","issued_ns","expires_ns","profile"}
-    if not isinstance(value, dict) or set(value) != keys or value["schema"] != 1:
+    if not isinstance(value, dict) or set(value) not in (keys, keys | {"preweight_plan"}) or value["schema"] != 1:
         raise ValueError("phase authorization schema")
     if value["run_id"] != run_id or value["phase"] != phase:
         raise ValueError("phase authorization identity")
@@ -209,4 +339,6 @@ def check_authorization(path, digest, run_id, phase, now_ns=None):
     if value["issued_ns"] > now or value["expires_ns"] < now or value["expires_ns"] - value["issued_ns"] > 300*10**9:
         raise ValueError("phase authorization stale")
     validate_profile(value["profile"])
+    if "preweight_plan" in value and "candidate" not in value["profile"]:
+        raise ValueError("unexpected candidate phase proof")
     return value

@@ -243,6 +243,9 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
         raise ValueError("bundle not bound to manifest")
     safety.verify_bundle(repo_root, bundle_path, bundle_sha256)
     authorization = safety.check_authorization(authorization_path, authorization_sha256, identity["run"], phase)
+    if "candidate" in authorization["profile"]:
+        safety.verify_preweight_plan(authorization["preweight_plan"], authorization["profile"], lease_sha256,
+                                     model_dir, bundle_sha256, identity["run"], manifest_sha256)
     safety.check_checkpoint_profile(identity, authorization["profile"])
     if "determinism" in authorization["profile"] and os.environ.get("CUBLAS_WORKSPACE_CONFIG") != safety.CUBLAS_WORKSPACE:
         raise ValueError("deterministic startup environment")
@@ -297,6 +300,8 @@ def _execute_phase(torch, authorization, safety, guard, snapshot, identity, phas
                 "lock_sha256":guard.sha_file(Path(lock_path))}
     if "determinism" in authorization["profile"]:
         observed["determinism"] = authorization["profile"]["determinism"]
+    if "candidate" in authorization["profile"]:
+        observed["candidate"] = safety.observe_candidate(torch, authorization["profile"]["candidate"])
     _verify_deterministic_context(torch, observed)
     safety.validate_profile(observed)
     if observed != authorization["profile"]:
@@ -428,6 +433,9 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
     repo_root = Path(__file__).resolve().parents[3]
     safety.verify_bundle(repo_root, bundle_path, bundle_sha256)
     authorization = safety.check_authorization(authorization_path, authorization_sha256, identity["run"], phase)
+    if "candidate" in authorization["profile"]:
+        safety.verify_preweight_plan(authorization["preweight_plan"], authorization["profile"], lease_sha256,
+                                     model_dir, bundle_sha256, identity["run"], manifest_sha256)
     safety.check_checkpoint_profile(identity, authorization["profile"])
     safety.check_lease(lease_path, lease_sha256, identity["run"], manifest_sha256,
                        root, model_dir, phase_seconds, predicted_bytes)

@@ -4,7 +4,11 @@ import hashlib
 import json
 import os
 import time
+import tempfile
+import sys
 from pathlib import Path
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runtime_safety as safety
 
 FINAL_KEYS=("adapter_sha256","optimizer_sha256","scheduler_sha256","cpu_rng_sha256","cuda_rng_sha256","logits_sha256")
@@ -102,7 +106,7 @@ def _validate_plan_shape(plan):
     """Validate the candidate plan schema without executing a phase."""
     keys={"schema","operator_sha256","bundle_path","bundle_sha256","primary","secondary",
           "model_dir","lock_path","profile","allocation","phase_seconds","predicted_bytes","new_spend"}
-    if not isinstance(plan,dict) or set(plan)!=keys or type(plan["schema"]) is not int or plan["schema"]!=1 or plan["new_spend"] is not False:
+    if not isinstance(plan,dict) or set(plan) not in (keys, keys | {"preweight"}) or type(plan["schema"]) is not int or plan["schema"]!=1 or plan["new_spend"] is not False:
         raise ValueError("plan schema")
     if not _hashes([plan["operator_sha256"],plan["bundle_sha256"]]):
         raise ValueError("plan hashes")
@@ -122,7 +126,9 @@ def _validate_plan_shape(plan):
     if allocation["deadline_wall_ns"]>allocation["wall_start_ns"]+1800*10**9:
         raise ValueError("allocation limit")
     safety.validate_profile(plan["profile"])
-    if plan["profile"]["gpu_name"] not in ("A100-SXM4-40GB", "NVIDIA A100-SXM4-40GB") or plan["profile"]["allocation_family"]!="A100":
+    if ("candidate" in plan["profile"]) != ("preweight" in plan):
+        raise ValueError("candidate proof schema")
+    if "candidate" not in plan["profile"] and (plan["profile"]["gpu_name"] not in ("A100-SXM4-40GB", "NVIDIA A100-SXM4-40GB") or plan["profile"]["allocation_family"]!="A100"):
         raise ValueError("profile")
     slotkeys={"root","manifest_path","manifest_sha256","lease_path","lease_sha256","identity"}
     for name in ("primary","secondary"):
@@ -244,6 +250,8 @@ class _LiveBackend:
             raise ValueError("authorization expiry")
         auth={"schema":1,"run_id":slot["identity"]["run"],"phase":phase,
               "issued_ns":now,"expires_ns":expires,"profile":p["profile"]}
+        if "candidate" in p["profile"]:
+            auth["preweight_plan"] = self.preweight_plan
         _exclusive(auth_path,auth)
         auth_sha=safety._sha(auth_path)
         safety.check_authorization(auth_path,auth_sha,slot["identity"]["run"],phase)
@@ -309,7 +317,13 @@ class _Ledger:
 def run_plan(plan_path, approved_plan_sha):
     plan=safety._read_json(plan_path,approved_plan_sha)
     _validate_plan_shape(plan)
+    reference = {"path":str(plan_path), "sha256":approved_plan_sha}
+    if "candidate" in plan["profile"]:
+        slot=plan["primary"]
+        safety.verify_preweight_plan(reference,plan["profile"],slot["lease_sha256"],plan["model_dir"],
+                                     plan["bundle_sha256"],slot["identity"]["run"],slot["manifest_sha256"])
     backend=_LiveBackend(plan)
+    backend.preweight_plan=reference
     root=backend.roots[0]
     _exclusive(root/"diagnostic-operator-claim.json",{"schema":1,"plan_sha256":approved_plan_sha})
     result=matrix(backend,plan["profile"],{"bundle_sha256":plan["bundle_sha256"]},
@@ -326,6 +340,154 @@ def run_plan(plan_path, approved_plan_sha):
     return result
 
 
+def _preweight_observe(authorization_path, authorization_sha):
+    """Weight-free opt-in probe. No model is loaded and no phase is claimed."""
+    import platform
+    import subprocess
+    import sys
+    import preflight
+    import guard
+    auth = safety._read_json(authorization_path, authorization_sha)
+    keys = {"schema", "snapshot", "allocation", "runtime_root", "model_root", "repo_root",
+            "bundle_path", "bundle_sha256", "operator_sha256", "lock_path", "lock_sha256",
+            "lease_path", "lease_sha256", "run_id", "manifest_sha256", "predicted_bytes", "new_spend"}
+    if not isinstance(auth, dict) or set(auth) != keys or auth["schema"] != 1 or auth["new_spend"] is not False:
+        raise ValueError("probe authorization schema")
+    if not _hashes([authorization_sha, auth["bundle_sha256"], auth["operator_sha256"],
+                    auth["lock_sha256"], auth["lease_sha256"], auth["manifest_sha256"]]):
+        raise ValueError("probe hashes")
+    safety.validate_candidate_hardware(auth["snapshot"])
+    a = auth["allocation"]
+    ak = {"wall_start_ns", "boot_start_ns", "deadline_wall_ns", "close_reserve_ns", "historic_ns", "boot_id_sha256"}
+    if not isinstance(a, dict) or set(a) != ak or not _hashes([a["boot_id_sha256"]]):
+        raise ValueError("probe allocation")
+    if any(type(a[k]) is not int or a[k] < 0 for k in ak - {"boot_id_sha256"}):
+        raise ValueError("probe allocation time")
+    if a["historic_ns"] < 6457 * 10**9 or a["close_reserve_ns"] < 90 * 10**9 or a["deadline_wall_ns"] > a["wall_start_ns"] + 1800 * 10**9:
+        raise ValueError("probe resource limit")
+    def clock():
+        wall, boot = time.time_ns(), time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        if (safety.current_boot_digest() != a["boot_id_sha256"] or wall < a["wall_start_ns"] or boot < a["boot_start_ns"] or
+            max(wall-a["wall_start_ns"], boot-a["boot_start_ns"]) + a["historic_ns"] >= safety.MAX_WALL_NS or
+            max(wall-a["wall_start_ns"], boot-a["boot_start_ns"]) + a["close_reserve_ns"] >= min(1800 * 10**9, a["deadline_wall_ns"]-a["wall_start_ns"])):
+            raise ValueError("probe deadline or boot")
+        return wall, boot
+    clock()
+    runtime = safety._root(auth["runtime_root"]); model = safety._root(auth["model_root"])
+    model_stat = model.stat()
+    if (runtime.stat().st_uid != os.getuid() or runtime.stat().st_mode & 0o022 or
+        model_stat.st_uid != os.getuid() or model_stat.st_mode & 0o022 or any(model.iterdir())):
+        raise ValueError("model root is not owned and empty")
+    if Path.cwd() != runtime:
+        raise ValueError("probe working directory")
+    repo = safety._root(auth["repo_root"])
+    if (Path(__file__).resolve().parents[3] != repo or runtime not in repo.parents or
+        repo.stat().st_dev != runtime.stat().st_dev or safety._sha(Path(__file__)) != auth["operator_sha256"]):
+        raise ValueError("probe operator fingerprint")
+    safety.verify_bundle(repo, auth["bundle_path"], auth["bundle_sha256"])
+    if safety._sha(auth["lock_path"]) != auth["lock_sha256"]:
+        raise ValueError("probe lock fingerprint")
+    lease = safety._read_json(auth["lease_path"], auth["lease_sha256"])
+    if any(lease[k] != a[k] for k in ("wall_start_ns", "boot_start_ns", "historic_ns", "deadline_wall_ns", "boot_id_sha256")):
+        raise ValueError("probe lease allocation")
+    if Path(sys.prefix).resolve() != safety._root(lease["roots"]["environment"]):
+        raise ValueError("probe environment root")
+    safety.check_lease(auth["lease_path"], auth["lease_sha256"], auth["run_id"], auth["manifest_sha256"],
+                       str(runtime), str(model), 1, auth["predicted_bytes"])
+    guard.existing_module("egt03_probe_profile", "runtime_profile.py").installed(auth["lock_path"])
+    if os.environ.get("CUBLAS_WORKSPACE_CONFIG") != safety.CUBLAS_WORKSPACE:
+        raise ValueError("probe workspace")
+    import torch
+    expected = auth["snapshot"]
+    with preflight._deterministic_context(torch, {"determinism": safety.DETERMINISTIC_CUDA}):
+        preflight._verify_deterministic_context(torch, {"determinism": safety.DETERMINISTIC_CUDA})
+        actual = safety.observe_candidate(torch, expected)
+        x = torch.ones((1, 1, 8, 8), device="cuda", dtype=torch.bfloat16)
+        y = x @ x
+        z = torch.nn.functional.scaled_dot_product_attention(x, x, x)
+        if not bool(torch.isfinite(y).all().item()) or not bool(torch.isfinite(z).all().item()):
+            raise ValueError("probe kernel result")
+        torch.cuda.synchronize()
+        preflight._verify_deterministic_context(torch, {"determinism": safety.DETERMINISTIC_CUDA})
+    wall, boot = clock()
+    safety.check_lease(auth["lease_path"], auth["lease_sha256"], auth["run_id"], auth["manifest_sha256"], str(runtime), str(model), 1, auth["predicted_bytes"])
+    final_stat = model.stat()
+    if (model.is_symlink() or (final_stat.st_dev, final_stat.st_ino) != (model_stat.st_dev, model_stat.st_ino) or
+        any(model.iterdir())): raise ValueError("model root changed")
+    return {"snapshot": actual, "wall_ns": wall, "boot_ns": boot,
+            "os_release_sha256": safety._sha(Path("/etc/os-release").resolve())}
+
+
+def preweight(authorization_path, authorization_sha, output):
+    """Bounded owner of one fixed weight-free child; only this parent publishes."""
+    import preflight
+    auth = safety._read_json(authorization_path, authorization_sha)
+    runtime = safety._root(auth["runtime_root"])
+    repo = safety._root(auth["repo_root"])
+    model = safety._root(auth["model_root"])
+    model_identity = (model.stat().st_dev, model.stat().st_ino)
+    if (Path.cwd() != runtime or not Path(output).is_absolute() or Path(output).parent != runtime or
+        runtime.stat().st_uid != os.getuid() or runtime.stat().st_mode & 0o022 or
+        model.stat().st_uid != os.getuid() or model.stat().st_mode & 0o022 or any(model.iterdir()) or
+        runtime not in repo.parents or repo.stat().st_dev != runtime.stat().st_dev or
+        Path(__file__).resolve().parents[3] != repo or safety._sha(Path(__file__)) != auth["operator_sha256"]):
+        raise ValueError("probe parent roots or source")
+    safety.verify_bundle(repo, auth["bundle_path"], auth["bundle_sha256"])
+    lease=safety._read_json(auth["lease_path"],auth["lease_sha256"])
+    a=auth["allocation"]
+    if (auth["new_spend"] is not False or a["historic_ns"] < 6457*10**9 or a["close_reserve_ns"] < 90*10**9 or
+        any(lease[k] != a[k] for k in ("wall_start_ns","boot_start_ns","historic_ns","deadline_wall_ns","boot_id_sha256")) or
+        Path(sys.prefix).resolve() != safety._root(lease["roots"]["environment"])):
+        raise ValueError("probe parent lease")
+    safety.validate_candidate_hardware(auth["snapshot"])
+    safety.check_lease(auth["lease_path"],auth["lease_sha256"],auth["run_id"],auth["manifest_sha256"],runtime,model,1,auth["predicted_bytes"])
+    if safety._sha(auth["lock_path"]) != auth["lock_sha256"]:
+        raise ValueError("probe parent lock changed")
+    def remaining():
+        wall=time.time_ns(); boot=time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        if safety.current_boot_digest()!=a["boot_id_sha256"] or wall<a["wall_start_ns"] or boot<a["boot_start_ns"]:
+            raise ValueError("probe clock")
+        elapsed=max(wall-a["wall_start_ns"],boot-a["boot_start_ns"])
+        return min(1800*10**9,a["deadline_wall_ns"]-a["wall_start_ns"],safety.MAX_WALL_NS-a["historic_ns"])-elapsed-a["close_reserve_ns"]
+    seconds=min(60,remaining()//10**9-5)
+    if seconds<1: raise ValueError("probe deadline")
+    allowed=("PATH","HOME","VIRTUAL_ENV","LD_LIBRARY_PATH","CUDA_VISIBLE_DEVICES","LANG")
+    env={k:os.environ[k] for k in allowed if k in os.environ}
+    env.update({"CUBLAS_WORKSPACE_CONFIG":safety.CUBLAS_WORKSPACE,"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1",
+                "HF_HOME":lease["roots"]["cache"],"PIP_CACHE_DIR":lease["roots"]["cache"],
+                "XDG_CACHE_HOME":lease["roots"]["cache"],"TORCH_HOME":lease["roots"]["cache"]})
+    command=[sys.executable,"-I","-B",str(Path(__file__).resolve()),"preweight-worker",
+             "--authorization",str(authorization_path),"--authorization-sha",authorization_sha]
+    result=preflight._watch(command,b"",seconds,env)
+    if not isinstance(result,bytes) or len(result)>8192: raise ValueError("probe result size")
+    observed=json.loads(result,object_pairs_hook=safety._object)
+    wall=time.time_ns(); boot=time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    if (remaining()<=0 or not isinstance(observed,dict) or set(observed)!={"snapshot","wall_ns","boot_ns","os_release_sha256"} or
+        observed["snapshot"]!=auth["snapshot"] or observed["os_release_sha256"]!=safety._sha(Path("/etc/os-release").resolve()) or
+        type(observed["wall_ns"]) is not int or type(observed["boot_ns"]) is not int or
+        not a["wall_start_ns"]<=observed["wall_ns"]<=wall or not a["boot_start_ns"]<=observed["boot_ns"]<=boot or
+        model.is_symlink() or (model.stat().st_dev, model.stat().st_ino)!=model_identity or any(model.iterdir())):
+        raise ValueError("probe result mismatch")
+    proof={"schema":1,"authorization_sha256":authorization_sha,"bundle_sha256":auth["bundle_sha256"],
+           "model_root":str(model),"snapshot":observed["snapshot"],"allocation":a,
+           "wall_ns":observed["wall_ns"],"boot_ns":observed["boot_ns"],
+           "os_release_sha256":observed["os_release_sha256"],"lock_sha256":auth["lock_sha256"]}
+    safety.check_lease(auth["lease_path"],auth["lease_sha256"],auth["run_id"],auth["manifest_sha256"],runtime,model,1,auth["predicted_bytes"])
+    if safety._sha(auth["lock_path"]) != auth["lock_sha256"]:
+        raise ValueError("probe parent lock changed")
+    safety.verify_bundle(repo,auth["bundle_path"],auth["bundle_sha256"])
+    if safety._sha(Path(__file__)) != auth["operator_sha256"] or remaining() <= 0:
+        raise ValueError("probe source or deadline changed")
+    fd,temp=tempfile.mkstemp(prefix=".preweight-",dir=runtime)
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8") as stream:
+            json.dump(proof,stream,sort_keys=True,separators=(",",":")); stream.flush(); os.fsync(stream.fileno())
+        os.link(temp,output,follow_symlinks=False)
+    finally:
+        os.unlink(temp)
+    return safety._sha(output)
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Explicit synthetic diagnostic operator")
     sub=parser.add_subparsers(dest="command",required=True)
@@ -333,9 +495,23 @@ def main(argv=None):
     bundle.add_argument("--repo",required=True); bundle.add_argument("--output",required=True)
     run=sub.add_parser("run")
     run.add_argument("--plan",required=True); run.add_argument("--plan-sha",required=True)
+    probe=sub.add_parser("preweight")
+    probe.add_argument("--authorization",required=True); probe.add_argument("--authorization-sha",required=True); probe.add_argument("--output",required=True)
+    worker=sub.add_parser("preweight-worker")
+    worker.add_argument("--authorization",required=True); worker.add_argument("--authorization-sha",required=True)
     args=parser.parse_args(argv)
     if args.command=="bundle":
         print(make_bundle(Path(args.repo),Path(args.output)))
+    elif args.command=="preweight-worker":
+        try:
+            print(json.dumps(_preweight_observe(args.authorization,args.authorization_sha),sort_keys=True,separators=(",",":")))
+        except Exception:
+            raise SystemExit("preweight worker stopped") from None
+    elif args.command=="preweight":
+        try:
+            print(preweight(args.authorization,args.authorization_sha,args.output))
+        except Exception:
+            raise SystemExit("preweight stopped") from None
     else:
         try:
             print(json.dumps(run_plan(args.plan,args.plan_sha),sort_keys=True))
