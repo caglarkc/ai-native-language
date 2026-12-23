@@ -25,7 +25,7 @@ Eğitim yöneticisi, uygulamadan ayrı bir sabit SHA incelemesiyle altı hattın
 
 - #187, `75f042f6`: 51 normal ve 51 `-O` kontrolü; 80 kaydın yalnız biri check-only. Bu, tam değerlendirme veya gerçek editör kabulü değildir.
 - Gerçek tokenizer exact koşusu `51344858394`: 144 satır, 288 tur ve iki mod. Exact lock resolve koşusu `51344845212`.
-- `c2410b8f56a7f4bfaa831b0bc25730e2e5941c64` dönüştürücü manifestleri ve `bf4e598` runner ile iki eylem izole check `PASS/NOT_RUN` ve ayrı final `PASS/PASS` aldı. Fiziksel import ve CAS hâlâ açıktır; bu sonuç tam D14 veya EGT-11 kabulü değildir.
+- Yerel dönüştürücü `3167dbb28f852b40ed15da3e1c6b3f4a01ba10a0` ile sabit owner `addition-v1` fiziksel disk girdisi → strict L2 → iki checked editör adayı → normal CLI verify/export → `bf4e598` VZ check/final → iki ayrı `editor_publish.publish` SQLite CAS geçti. İfade aralığı 36..41, gövde 34..43; her depoda bir kayıt ve generation 1, tekrarda sıfır verifier çağrısı kaydedildi. Aday arşivi SHA-256 `22e1483b8359b47de161223e64c1addfd21dc5dcfe5cb4d6f98f68202d3b4d44`; ayrı manifest ve receipt hashleri yerel `docs/evidence/donusturucu/addition-v1-disk-handoff.md` pinleriyle eşleştirildi. İlk deneme yanlış base.gz piniyle guest öncesi durdu, kayıtlı pinle geçti. Bu dar kanıttır; genel CLI import, tam D14, EDT, EGT-11 ve EGT-19 açık, kanıt henüz GitHub main üzerinde taşınmış değildir. GPU adımı kapalıdır.
 - Görev durumları ve GPU görevleri bu belgeyle kapanmaz.
 
 ## CPU sonrası sıra
