@@ -1,5 +1,7 @@
 # Rust ↔ P-Rust dönüştürücüsü — tam plan
 
+CPU öncelikli ortak sıra: [CPU önce entegrasyon planı](../CPU-ONCE-PLANI.md).
+
 Tarih: 2026-12-08. Durum: **AKTİF PLAN**. Bağlayıcı kararlar: [D13](../../decisions/D13-rust-tek-hedef.md), [D14](../../decisions/D14-donusturucu-kapsami.md). Kilitli biçim temeli: [P-Rust v0.1](../../spec/P-RUST-v0.1.md); bu planın genişletmeleri **P-Rust v0.2** olarak yazılır (DN-02).
 Görev durumu: [gorevler.json](gorevler.json). Yürütme promptları: [prompts/donusturucu/](../../../prompts/donusturucu/).
 

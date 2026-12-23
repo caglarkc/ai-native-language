@@ -1,5 +1,7 @@
 # İlk P-Rust editör planı
 
+CPU öncelikli ortak sıra: [CPU önce entegrasyon planı](../CPU-ONCE-PLANI.md).
+
 Durum taslak. Kullanıcı kapsamı ifade ve fonksiyon gövdesi değişimidir. Bu plan ayrı yönetici, görev grafiği ve [durum kaydı](../../operations/EDITOR-STATUS.md) tanımlar. D13, D14 ve [v0.1](../../spec/P-RUST-v0.1.md) korunur. Dönüştürücü veya eğitim planını değiştirmez. Henüz editör uygulanmadı, aşağıdaki teknik tercihler spec ve bağımsız inceleme ile dondurulacak önerilerdir.
 
 [Sözleşme v1](SPEC-v1.md), bu planın editör arayüzü ve sınırları için normatif ayrıntısıdır.
