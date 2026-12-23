@@ -15,11 +15,11 @@ HEX = re.compile(r"^[0-9a-f]{64}$")
 NAME = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$")
 
 def _identity(value):
-    if not isinstance(value, dict) or set(value) != IDENTITY:
+    if not isinstance(value, dict) or set(value) not in (IDENTITY, IDENTITY | {"profile"}):
         raise ValueError("identity fields")
     if not isinstance(value["run"], str) or not NAME.fullmatch(value["run"]):
         raise ValueError("run identity")
-    if any(not isinstance(value[k], str) or not HEX.fullmatch(value[k]) for k in IDENTITY - {"run"}):
+    if any(not isinstance(value[k], str) or not HEX.fullmatch(value[k]) for k in set(value) - {"run"}):
         raise ValueError("identity hash")
 
 def _files(directory):

@@ -46,7 +46,7 @@ def record_consumed(inputs, seen):
     return inputs
 
 
-def build(manifest_path, manifest_sha256, model_dir, lock_path, output_dir, updates, previous_probe=None, stop_after=None, resource_check=None):
+def build(manifest_path, manifest_sha256, model_dir, lock_path, output_dir, updates, previous_probe=None, stop_after=None, resource_check=None, deterministic=False):
     # Explicit operator call only. Fingerprints do not authenticate evidence.
     rows = synthetic_rows(updates)
     if Path(output_dir).exists() or Path(output_dir).is_symlink():
@@ -95,8 +95,15 @@ def build(manifest_path, manifest_sha256, model_dir, lock_path, output_dir, upda
             ds = self.train_dataset if train_dataset is None else train_dataset
             return torch.utils.data.SequentialSampler(ds)
 
+    if type(deterministic) is not bool:
+        raise ValueError("deterministic setting")
     model = AutoModelForCausalLM.from_pretrained(model_dir, local_files_only=True,
-        trust_remote_code=False, torch_dtype=torch.bfloat16, device_map={"": 0})
+        trust_remote_code=False, torch_dtype=torch.bfloat16, device_map={"": 0},
+        **({"attn_implementation":"sdpa"} if deterministic else {}))
+    if deterministic and (model.config.model_type != "mistral" or
+                          model.config._attn_implementation != "sdpa" or
+                          type(model).__name__ != "MistralForCausalLM"):
+        raise ValueError("unexpected Mistral attention implementation")
     model.config.use_cache = False
     for parameter in model.parameters(): parameter.requires_grad_(False)
     targets = ["q_proj", "k_proj", "v_proj", "o_proj"]

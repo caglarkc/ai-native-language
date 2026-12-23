@@ -43,6 +43,7 @@ def child(mode, root, diagnostic=False):
     seen, observations = [], {}
     identity = {"run":"cpu-process", "dataset":synthetic_snapshot.dataset_hash(4),
                 "model":"a"*64, "tokenizer":"b"*64, "environment":"c"*64, "code":"d"*64}
+    if os.environ.get("EGT07_CPU_DETERMINISTIC_TEST") == "1": identity["profile"] = "e"*64
     checkpoint = root / "published-2"
     if mode == "resume":
         info = synthetic_snapshot.verify_resume(checkpoint, identity, 4)
@@ -97,6 +98,10 @@ def child(mode, root, diagnostic=False):
     if mode=="split":
         synthetic_snapshot.publish(root/mode/"checkpoint-2",checkpoint,identity,4,2)
         synthetic_snapshot.verify_resume(checkpoint,identity,4)
+        if "profile" in identity:
+            try: synthetic_snapshot.verify_resume(checkpoint,{k:v for k,v in identity.items() if k!="profile"},4)
+            except ValueError: pass
+            else: raise ValueError("cross-profile checkpoint accepted")
         if diagnostic:
             class HashGuard:
                 @staticmethod
@@ -122,7 +127,15 @@ def child(mode, root, diagnostic=False):
 
 def main():
     if len(sys.argv)==5 and sys.argv[1]=="--child":
-        child(sys.argv[2],sys.argv[3],sys.argv[4]=="on"); return
+        if os.environ.get("EGT07_CPU_DETERMINISTIC_TEST") == "1":
+            selected={"determinism":"cuda-deterministic-math-v1"}
+            with preflight._deterministic_context(torch,selected):
+                preflight._verify_deterministic_context(torch,selected)
+                child(sys.argv[2],sys.argv[3],sys.argv[4]=="on")
+                preflight._verify_deterministic_context(torch,selected)
+        else:
+            child(sys.argv[2],sys.argv[3],sys.argv[4]=="on")
+        return
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
         def run(mode, diagnostic=False, directory=None):

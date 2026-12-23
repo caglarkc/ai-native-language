@@ -76,6 +76,15 @@ class RealContracts(unittest.TestCase):
             self.assertEqual(result["source_lease_sha256"],H)
             kw["model_files"].verify.assert_called_once_with(kw["model_root"],g.REVISION)
 
+    def test_alternate_profile_rejected_before_evidence_acceptance(self):
+        with tempfile.TemporaryDirectory() as d:
+            kw,_,_=self.make_fixture(Path(d))
+            kw["profile"].update(gpu_name="NVIDIA A100-SXM4-40GB", gpu_total_bytes=42405855232,
+                driver_version="580.82.07", torch_version="2.8.0+cu128",
+                determinism=runtime_safety.DETERMINISTIC_CUDA)
+            with self.assertRaisesRegex(ValueError,"unsupported"): self.verify(kw)
+            kw["model_files"].verify.assert_not_called()
+
     def test_strict_live_style_divergence_and_nonreceipt_markers_fail(self):
         with tempfile.TemporaryDirectory() as d:
             kw,values,approval=self.make_fixture(Path(d))
