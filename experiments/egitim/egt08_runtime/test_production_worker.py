@@ -46,13 +46,25 @@ class Tests(unittest.TestCase):
             trainer.cb.on_step_begin(trainer.args,trainer.state,None)
             trainer.cb.on_pre_optimizer_step(trainer.args,trainer.state,None)
             trainer.cb.on_step_end(trainer.args,trainer.state,None)
-            self.assertEqual(guard.check_live_resources.call_count,3)
+            self.assertEqual(guard.check_live_resources.call_count,5)
             guard.check_live_resources.side_effect=ValueError("resource bound")
             with self.assertRaises(ValueError): trainer.cb.on_step_begin(trainer.args,trainer.state,None)
+    def test_alternate_publishes_bound_profile_and_selects_sdpa(self):
+        train=rows("train",128);trainer=Trainer(train);guard=Mock();builder=Mock();builder.build_trainer.return_value=trainer
+        bridge=Mock();identity={k:"a"*64 for k in ("dataset","model","tokenizer","environment","code","profile")}
+        gates={k:"b"*64 for k in ("egt02","egt03","egt04","egt06","egt18")}
+        with tempfile.TemporaryDirectory() as root:
+            w.run(guard=guard,builder=builder,bridge=bridge,callback_type=object,sequential_sampler=lambda x:x,
+                tokenizer=None,train_rows=train,dev_rows=rows("dev",16),model_directory="/model",output_dir="/out",
+                checkpoint_root=root,identity=identity,gates=gates,run_id="r",deterministic=True)
+        self.assertTrue(builder.build_trainer.call_args.kwargs["deterministic"])
+        self.assertTrue(all(call.args[2]["profile"]==identity["profile"] for call in bridge.publish.call_args_list))
+
     def test_bad_resume_stops_before_train(self):
         train=rows("train",128); trainer=Trainer(train); builder=Mock(); builder.build_trainer.return_value=trainer; guard=Mock()
         guard.verify_resume_checkpoint.return_value={"step":16,"order_prefix":[]}
         ident={k:"a"*64 for k in ("dataset","model","tokenizer","environment","code")}; gates={k:"b"*64 for k in ("egt02","egt03","egt04","egt06","egt18")}
         with self.assertRaises(ValueError): w.run(guard=guard,builder=builder,bridge=Mock(),callback_type=object,sequential_sampler=lambda x:x,tokenizer=None,train_rows=train,dev_rows=rows("dev",16),model_directory="/model",output_dir="/out",checkpoint_root="/fake",identity=ident,gates=gates,run_id="r",resume="/bad")
         self.assertIsNone(trainer.resume)
+        builder.build_trainer.assert_not_called()
 if __name__ == "__main__": unittest.main()

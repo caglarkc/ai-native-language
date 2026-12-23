@@ -8,7 +8,7 @@ from types import MethodType
 
 def run(*, guard, builder, bridge, callback_type, sequential_sampler, tokenizer,
         train_rows, dev_rows, model_directory, output_dir, checkpoint_root,
-        identity, gates, run_id, resume=None):
+        identity, gates, run_id, resume=None, deterministic=False):
     guard.verify_before_worker(run_id, identity, gates, model_directory, output_dir)
     if len(train_rows) != 128 or len(dev_rows) != 16:
         raise ValueError("exact dataset required")
@@ -20,11 +20,7 @@ def run(*, guard, builder, bridge, callback_type, sequential_sampler, tokenizer,
     dev_order = [r["metadata"]["fixture_id"] for r in dev_rows]
     if len(set(dev_order)) != 16 or set(order) & set(dev_order):
         raise ValueError("dev identity")
-    # The EGT-04 builder revalidates every encoded row and freezes the BF16 base.
-    trainer = builder.build_trainer(model_directory, tokenizer, train_rows, output_dir,
-        {k:gates[k] for k in ("egt02", "egt03", "egt04", "egt06", "egt18")}, dev_rows)
-    trainer._get_train_sampler = MethodType(lambda self, train_dataset=None:
-        sequential_sampler(self.train_dataset if train_dataset is None else train_dataset), trainer)
+    if type(deterministic) is not bool: raise ValueError("deterministic setting")
     seen = []
     prior = []
     if resume is not None:
@@ -32,6 +28,13 @@ def run(*, guard, builder, bridge, callback_type, sequential_sampler, tokenizer,
         if info["step"] != 16 or info["order_prefix"] != order[:64]:
             raise ValueError("resume checkpoint identity or cursor")
         prior = list(info["order_prefix"])
+    # The EGT-04 builder revalidates every encoded row and freezes the BF16 base.
+    trainer = builder.build_trainer(model_directory, tokenizer, train_rows, output_dir,
+        {k:gates[k] for k in ("egt02", "egt03", "egt04", "egt06", "egt18")}, dev_rows,
+        **({"deterministic":True} if deterministic else {}))
+    guard.check_live_resources()
+    trainer._get_train_sampler = MethodType(lambda self, train_dataset=None:
+        sequential_sampler(self.train_dataset if train_dataset is None else train_dataset), trainer)
     original_collator = trainer.data_collator
     approved = {row["metadata"]["fixture_id"]: row for row in train_rows + dev_rows}
     def collator(rows):
@@ -94,8 +97,10 @@ def run(*, guard, builder, bridge, callback_type, sequential_sampler, tokenizer,
             sampler = {"schema":1, "dataset_sha256":identity["dataset"], "seed":3407,
                        "epoch":0, "order":order, "next_index":step*4}
             destination = root / ("checkpoint-" + str(step))
+            checkpoint_identity={"run":run_id, **{k:identity[k] for k in ("dataset", "model", "tokenizer", "environment", "code")}}
+            if deterministic: checkpoint_identity["profile"]=identity["profile"]
             bridge.publish(Path(args.output_dir) / ("checkpoint-" + str(step)), destination,
-                           {"run":run_id, **{k:identity[k] for k in ("dataset", "model", "tokenizer", "environment", "code")}}, sampler)
+                           checkpoint_identity, sampler)
             published[step] = str(destination)
             return control
     trainer.add_callback(Publisher())
@@ -107,6 +112,7 @@ def run(*, guard, builder, bridge, callback_type, sequential_sampler, tokenizer,
         args.save_only_model or args.load_best_model_at_end or not args.bf16 or args.fp16):
         raise ValueError("trainer recipe mismatch")
     trainer.train(resume_from_checkpoint=resume)
+    guard.check_live_resources()
     if trainer.state.global_step != 32 or trainer.state.max_steps != 32 or prior + seen != order:
         raise ValueError("incomplete run or sampler mismatch")
     if 32 not in published or (resume is None and 16 not in published):

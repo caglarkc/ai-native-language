@@ -4,6 +4,7 @@ No model or GPU work on import. The operator must independently authenticate
 and approve all capsules/gate evidence before invoking these APIs.
 """
 import json
+import importlib.util
 import time
 from pathlib import Path
 
@@ -35,7 +36,14 @@ class Runtime:
         self.checkpoint_gate.approved_capsule(self.files["capsule"]["path"],self.files["capsule"]["sha256"],run_id,identity,gates)
         manifest=self.shared_guard.inspect(self.files["manifest"]["path"],self.files["manifest"]["sha256"],"single_sft")
         if manifest["run_id"]!=run_id: raise ValueError("manifest run")
-        self.safety.check_authorization(self.files["authorization"]["path"],self.files["authorization"]["sha256"],run_id,self.phase)
+        auth=self.safety.check_authorization(self.files["authorization"]["path"],self.files["authorization"]["sha256"],run_id,self.phase)
+        if self.safety.profile_digest(auth["profile"])!=identity["profile"]:
+            raise ValueError("profile authorization binding")
+        if "determinism" in auth["profile"]:
+            spec=importlib.util.spec_from_file_location("egt08_manager_fit_gate",Path(__file__).with_name("fit_gate.py"))
+            fit=importlib.util.module_from_spec(spec);spec.loader.exec_module(fit)
+            lease=self.safety._read_json(self.files["lease"]["path"],self.files["lease"]["sha256"])
+            fit.verify(manifest,gates,identity,auth["profile"],lease,self.paths["repo_root"],self.safety)
         self.safety.check_lease(self.files["lease"]["path"],self.files["lease"]["sha256"],run_id,
             self.files["manifest"]["sha256"],self.root,self.paths["model_root"],
             self.config["phase_seconds"],self.config["predicted_bytes"])
@@ -53,7 +61,16 @@ class Runtime:
         item={"run_id":run_id,"step":step,"manifest_sha256":self.checkpoint_gate.digest_file(path/"manifest.json"),
               "dataset_sha256":identity["dataset"],"sampler_sha256":self.checkpoint_gate.digest_file(path/"sampler.json"),
               "rng_sha256":self.checkpoint_gate.digest_file(path/"rng_state.pth"),"kind":"sft"}
-        self.checkpoint_gate.verify_full_checkpoint(path,item,identity,self.checkpoint_verifier)
+        auth_file=self.files["authorization"]
+        pinned=self.safety._read_json(auth_file["path"],auth_file["sha256"])
+        if not isinstance(pinned,dict) or type(pinned.get("issued_ns")) is not int or pinned["issued_ns"]>time.time_ns():
+            raise ValueError("checkpoint authorization")
+        # Completion may happen after admission TTL. Recheck immutable approval at
+        # its issue time rather than treating an expired capsule as a new launch.
+        auth=self.safety.check_authorization(auth_file["path"],auth_file["sha256"],run_id,self.phase,now_ns=pinned["issued_ns"])
+        if self.safety.profile_digest(auth["profile"])!=identity["profile"]: raise ValueError("checkpoint profile")
+        self.checkpoint_gate.verify_full_checkpoint(path,item,identity,self.checkpoint_verifier,
+                                                     profile_bound="determinism" in auth["profile"])
         expected=[r["id"] for r in self.fixtures.records() if r["split"]=="train"]
         if json.loads((path/"sampler.json").read_text())["order"]!=expected:
             raise ValueError("checkpoint sample order")
@@ -123,8 +140,7 @@ class Runtime:
                 self.files["production_bundle"]["sha256"],self.safety,
                 self.files["shared_bundle"]["path"],self.files["shared_bundle"]["sha256"])
         def verify_capsule():
-            self.checkpoint_gate.approved_capsule(self.files["capsule"]["path"],self.files["capsule"]["sha256"],
-                                                   run_id,identity,self.config["gates"])
+            self.verify_authorization(run_id,self.config["gates"],identity)
         def verify_receipt(receipt,request):
             step=32 if receipt.get("status")=="complete" else 16
             self._checkpoint(receipt["checkpoint"],identity,run_id,step)
@@ -136,8 +152,13 @@ class Runtime:
             worker_path=worker,worker_sha=worker_sha,request_path=self.request_path,request_sha=self.request_sha,
             safety=self.safety,verify_bundles=verify_bundles,verify_capsule=verify_capsule,verify_receipt=verify_receipt)
         step=32 if receipt.get("status")=="complete" else 16
+        auth=self.safety._read_json(self.files["authorization"]["path"],self.files["authorization"]["sha256"])
+        if self.safety.profile_digest(auth["profile"])!=identity["profile"]: raise ValueError("terminal profile")
+        alternate="determinism" in auth["profile"]
         return self.envelope.receipt_to_single_run(receipt,run_id,
-            lambda path:self._checkpoint(path,identity,run_id,step),self.single_run.EnvironmentalInterruption)
+            lambda path:self._checkpoint(path,identity,run_id,step),self.single_run.EnvironmentalInterruption,
+            **({"profile_sha":identity["profile"],"fit_sha":self.config["gates"]["egt17"],
+                 "authorization_sha":self.files["authorization"]["sha256"]} if alternate else {}))
 
 def start(run_root, run_id, gates, identity, runtime, single_run):
     if runtime.phase!="start": raise ValueError("start approval required")

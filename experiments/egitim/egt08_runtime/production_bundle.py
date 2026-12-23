@@ -3,7 +3,9 @@ import hashlib
 import json
 from pathlib import Path
 
-FILES = frozenset(("experiments/egitim/egt08_runtime/single_run.py",
+FILES = frozenset(("experiments/egitim/egt04_05/sft.py",
+                   "experiments/egitim/egt08_runtime/fit_gate.py",
+                   "experiments/egitim/egt08_runtime/single_run.py",
                    "experiments/egitim/egt08_runtime/checkpoint_gate.py",
                    "experiments/egitim/egt08_runtime/integration.py",
                    "experiments/egitim/egt08_runtime/production_bundle.py",

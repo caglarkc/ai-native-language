@@ -40,3 +40,31 @@ verified checkpoint and owner-loss evidence to a separately authorized new lease
 carry all prior allocated and idle wall time including the original 600-second
 reserve, and require a fresh short preflight if the hardware/software profile
 changes. Never infer missing elapsed time or automatically restart the SFT.
+
+The opt-in deterministic profile uses a typed EGT-17 fit link in the existing
+`single_sft` manifest evidence. Its hash must equal the EGT-17 gate in the
+independently authenticated capsule. The link identifies the actual pinned
+EGT-17 request, owned capacity receipt, archived authorization and lease. The
+profile, source bundle, accepted EGT-07 hash, same boot, allocation start and
+model/environment roots are checked before spawn and again in the child. A
+link or `accepted` field is not independent approval. No such real fit decision
+or live EGT-08 result is created by these CPU tests. Operators must stage and
+independently approve real evidence before use.
+
+The approved production source manifest now includes the SFT builder and fit
+validator. The fourteen-file EGT-07 bundle remains unchanged. A new production
+manifest is required because the SFT builder was previously outside both source
+allowlists. This updates source authentication for both profiles. It does not
+change the default Trainer recipe or legacy checkpoint and receipt shapes.
+The alternate profile seals its digest into each SFT checkpoint and binds its
+profile, fit and authorization hashes in the terminal receipt. The child
+validates a resume checkpoint before loading a tokenizer or model. Historical
+checkpoint validation rechecks immutable phase authorization at its issue time,
+while every new start and resume still requires a currently valid authorization.
+
+EGT-09 live execution remains closed. Its present CPU pairing helpers rely on
+an injected readiness guard and have no reviewed production constructor or
+verifier. A future trusted owner must bind EGT-08 completion and capsule to an
+active lease, both arms to the same effective raw GPU profile, and immutable
+prompt, shot and custodian evidence. No caller-supplied model or readiness flag
+is accepted as that proof.

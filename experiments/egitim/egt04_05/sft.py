@@ -41,7 +41,8 @@ def validate_dataset(train_rows, dev_rows, tokenizer):
     if families["train"] & families["dev"]:
         raise ValueError("family/lineage overlap")
 
-def build_trainer(model_directory, tokenizer, encoded_rows, output_dir, gates, encoded_dev_rows=None):
+def build_trainer(model_directory, tokenizer, encoded_rows, output_dir, gates, encoded_dev_rows=None, deterministic=False):
+    if type(deterministic) is not bool: raise ValueError("deterministic setting")
     validate_gate_fingerprints(gates)
     validate_dataset(encoded_rows, encoded_dev_rows, tokenizer)
     from datasets import Dataset
@@ -74,7 +75,11 @@ def build_trainer(model_directory, tokenizer, encoded_rows, output_dir, gates, e
             raise ValueError("missing completion-only mask")
     model = AutoModelForCausalLM.from_pretrained(
         model_directory, local_files_only=True, trust_remote_code=False,
-        torch_dtype=torch.bfloat16, device_map={"": 0})
+        torch_dtype=torch.bfloat16, device_map={"": 0},
+        **({"attn_implementation":"sdpa"} if deterministic else {}))
+    if deterministic and (model.config.model_type!="mistral" or
+        model.config._attn_implementation!="sdpa" or type(model).__name__!="MistralForCausalLM"):
+        raise ValueError("unexpected Mistral attention implementation")
     model.config.use_cache = False
     for param in model.parameters():
         param.requires_grad_(False)

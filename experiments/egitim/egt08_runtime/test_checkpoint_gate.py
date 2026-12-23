@@ -14,6 +14,29 @@ class Tests(unittest.TestCase):
             for digest,now in (("0"*64,50),(sha,101)):
                 with self.assertRaises(ValueError): g.approved_capsule(p,digest,"r",{}, {},now_ns=now)
             with self.assertRaises(ValueError): g.approved_capsule(p,sha,"other",{}, {},now_ns=50)
+    def test_real_checkpoint_profile_and_synthetic_trial_cannot_cross(self):
+        import importlib.util
+        path=Path(__file__).resolve().parent.parent/"egt03/checkpoint.py"
+        spec=importlib.util.spec_from_file_location("egt08_test_checkpoint",path)
+        checkpoint=importlib.util.module_from_spec(spec);spec.loader.exec_module(checkpoint)
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); source=root/"source";source.mkdir()
+            identity={k:"a"*64 for k in ("dataset","environment","model","tokenizer","code","profile")}
+            for name in checkpoint.REQUIRED: (source/name).write_text(name)
+            (source/"trainer_state.json").write_text(json.dumps({"global_step":16}))
+            (source/"sampler.json").write_text(json.dumps({"dataset_sha256":identity["dataset"],
+                "order":[str(i) for i in range(128)],"next_index":64}))
+            expected={**identity,"run":"r"}; cp=root/"checkpoint-16"
+            checkpoint.publish(source,cp,expected)
+            item={"run_id":"r","step":16,"manifest_sha256":g.digest_file(cp/"manifest.json"),
+                  "rng_sha256":g.digest_file(cp/"rng_state.pth"),"sampler_sha256":g.digest_file(cp/"sampler.json")}
+            g.verify_full_checkpoint(cp,item,identity,checkpoint.verify,profile_bound=True)
+            with self.assertRaises(ValueError): g.verify_full_checkpoint(cp,item,{**identity,"profile":"b"*64},checkpoint.verify,profile_bound=True)
+            with self.assertRaises(ValueError): g.verify_full_checkpoint(cp,item,identity,checkpoint.verify)
+            synthetic=root/"synthetic"; checkpoint.publish(source,synthetic,{**expected,"dataset":"c"*64})
+            item["manifest_sha256"]=g.digest_file(synthetic/"manifest.json")
+            with self.assertRaises(ValueError): g.verify_full_checkpoint(synthetic,item,identity,checkpoint.verify,profile_bound=True)
+
     def test_checkpoint_identity_and_cursor(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); identity={k:"a"*64 for k in ("dataset","environment","model","tokenizer","code")}

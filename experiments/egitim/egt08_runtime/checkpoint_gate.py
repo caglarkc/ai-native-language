@@ -37,11 +37,13 @@ def approved_capsule(path, approved_sha256, run_id, identity, gates, now_ns=None
         raise ValueError("stale capsule")
     return c
 
-def verify_full_checkpoint(path, item, identity, verifier):
+def verify_full_checkpoint(path, item, identity, verifier, profile_bound=False):
     """verifier is EGT-03 checkpoint.verify from trusted pinned source bundle."""
     root = Path(path)
     expected = {k: identity[k] for k in ("dataset", "environment", "model", "tokenizer", "code")}
     expected["run"] = item["run_id"]
+    if type(profile_bound) is not bool: raise ValueError("profile binding flag")
+    if profile_bound: expected["profile"] = identity["profile"]
     verifier(root, expected)
     if digest_file(root / "manifest.json") != item["manifest_sha256"]:
         raise ValueError("checkpoint manifest mismatch")
