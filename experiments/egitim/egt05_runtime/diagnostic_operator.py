@@ -129,6 +129,7 @@ def _validate_plan_shape(plan):
         slot=plan[name]
         if not isinstance(slot,dict) or set(slot)!=slotkeys or not _hashes([slot["manifest_sha256"],slot["lease_sha256"]]):
             raise ValueError("slot schema")
+        safety.check_checkpoint_profile(slot["identity"], plan["profile"])
     return True
 
 def _allocation_remaining(plan, wall_ns, boot_ns, boot_id, reserve_only=False):

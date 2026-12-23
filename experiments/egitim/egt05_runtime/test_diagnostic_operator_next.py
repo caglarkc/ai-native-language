@@ -17,6 +17,11 @@ def profile():
             "torch_version":"2","cuda_version":"12.8","python_version":"3.12.16",
             "runtime_label":"2026.07","os_release_sha256":H,"lock_sha256":H}
 
+def deterministic_profile():
+    return {**profile(), "gpu_name":"NVIDIA A100-SXM4-40GB", "gpu_total_bytes":42405855232,
+            "driver_version":"580.82.07", "torch_version":"2.8.0+cu128",
+            "determinism":op.safety.DETERMINISTIC_CUDA}
+
 def plan(root):
     now=time.time_ns()
     slot={"root":str(root),"manifest_path":str(root/"manifest"),"manifest_sha256":H,
@@ -71,7 +76,7 @@ class TestOperatorEntry(unittest.TestCase):
 
 
 class TestRealBackendRoute(unittest.TestCase):
-    def exercise(self, mismatch=None, gpu_name="A100-SXM4-40GB"):
+    def exercise(self, mismatch=None, gpu_name="A100-SXM4-40GB", deterministic=False):
         import json
         import hashlib
         import guard
@@ -93,6 +98,7 @@ class TestRealBackendRoute(unittest.TestCase):
                                 driver_version="580.82.07", torch_version="2.8.0+cu128")
             common={"model":str(root/"model"),"environment":str(root/"env"),"cache":str(root/"cache")}
             p["model_dir"]=common["model"]
+            if deterministic: p["profile"]=deterministic_profile()
             ids=synthetic_snapshot.stream_order(4)
             manifests={}
             for idx,name in enumerate(("primary","secondary")):
@@ -100,6 +106,7 @@ class TestRealBackendRoute(unittest.TestCase):
                 slot["identity"]={"run":"run-a" if idx==0 else "run-b",
                     "dataset":synthetic_snapshot.dataset_hash(4),"model":"c"*64,"tokenizer":"d"*64,
                     "environment":"e"*64,"code":H}
+                if deterministic: slot["identity"]["profile"]=op.safety.profile_digest(p["profile"])
                 slot["manifest_path"]=str(root/("manifest-"+name))
                 slot["lease_path"]=str(root/("lease-"+name))
                 lease={"schema":1,"run_id":slot["identity"]["run"],"manifest_sha256":H,
@@ -173,6 +180,9 @@ class TestRealBackendRoute(unittest.TestCase):
         for name in ("NVIDIA A100-SXM4-40GB", "A100-SXM4-40GB"):
             with self.subTest(gpu_name=name):
                 self.assertEqual(len(self.exercise(gpu_name=name)), 4)
+
+    def test_deterministic_profile_through_real_backend(self):
+        self.assertEqual(len(self.exercise(deterministic=True)), 4)
 
     def test_invalid_profiles_stop_before_backend(self):
         variants = [

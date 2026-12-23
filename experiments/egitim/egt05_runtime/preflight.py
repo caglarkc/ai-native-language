@@ -12,6 +12,7 @@ import uuid
 import sys
 import signal
 import subprocess
+import contextlib
 import platform
 from pathlib import Path
 
@@ -190,6 +191,30 @@ def verify_diagnostics(result, envelope, prior_sha256, checkpoint_sha256=None, r
             raise ValueError("invalid stage hash")
     return True
 
+def _deterministic_context(torch, profile, workspace=None):
+    """Called before CUDA initialization. Legacy leaves all torch settings untouched."""
+    if "determinism" not in profile:
+        return contextlib.nullcontext()
+    if workspace is None:
+        workspace = _module("runtime_safety.py", "egt05_deterministic_safety").CUBLAS_WORKSPACE
+    if (os.environ.get("CUBLAS_WORKSPACE_CONFIG") != workspace or torch.cuda.is_initialized() or
+        torch.__version__ != "2.8.0+cu128"):
+        raise ValueError("deterministic CUDA startup environment")
+    torch.use_deterministic_algorithms(True, warn_only=False)
+    if not torch.are_deterministic_algorithms_enabled() or torch.is_deterministic_algorithms_warn_only_enabled():
+        raise ValueError("deterministic algorithm setting")
+    return torch.nn.attention.sdpa_kernel([torch.nn.attention.SDPBackend.MATH])
+
+def _verify_deterministic_context(torch, profile):
+    if "determinism" not in profile:
+        return
+    cuda = torch.backends.cuda
+    if (not torch.are_deterministic_algorithms_enabled() or
+        torch.is_deterministic_algorithms_warn_only_enabled() or
+        not cuda.math_sdp_enabled() or cuda.flash_sdp_enabled() or
+        cuda.mem_efficient_sdp_enabled() or cuda.cudnn_sdp_enabled()):
+        raise ValueError("deterministic execution settings")
+
 def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
               identity, lease_path, lease_sha256, bundle_path, bundle_sha256,
               authorization_path, authorization_sha256, phase_seconds, predicted_bytes,
@@ -218,6 +243,9 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
         raise ValueError("bundle not bound to manifest")
     safety.verify_bundle(repo_root, bundle_path, bundle_sha256)
     authorization = safety.check_authorization(authorization_path, authorization_sha256, identity["run"], phase)
+    safety.check_checkpoint_profile(identity, authorization["profile"])
+    if "determinism" in authorization["profile"] and os.environ.get("CUBLAS_WORKSPACE_CONFIG") != safety.CUBLAS_WORKSPACE:
+        raise ValueError("deterministic startup environment")
     started_ns = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
     def resource_check():
         if time.clock_gettime_ns(time.CLOCK_BOOTTIME) - started_ns >= phase_seconds * 10**9:
@@ -233,6 +261,21 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
     # Check installed distribution versions and lock before importing torch.
     guard.existing_module("egt03_profile_before_torch", "runtime_profile.py").installed(lock_path)
     import torch
+    with _deterministic_context(torch, authorization["profile"], safety.CUBLAS_WORKSPACE):
+        _verify_deterministic_context(torch, authorization["profile"])
+        return _execute_phase(torch, authorization, safety, guard, snapshot, identity, phase, root,
+                              manifest_path, manifest_sha256, model_dir, lock_path, lease_sha256,
+                              bundle_sha256, authorization_sha256, checkpoint, prior_result, prior_sha256,
+                              diagnostic, resource_check)
+
+def _execute_phase(torch, authorization, safety, guard, snapshot, identity, phase, root,
+                   manifest_path, manifest_sha256, model_dir, lock_path, lease_sha256,
+                   bundle_sha256, authorization_sha256, checkpoint, prior_result, prior_sha256,
+                   diagnostic, resource_check):
+    prior_resource_check = resource_check
+    def resource_check():
+        _verify_deterministic_context(torch, authorization["profile"])
+        return prior_resource_check()
     if not torch.cuda.is_available():
         raise ValueError("GPU unavailable")
     if torch.cuda.device_count() != 1:
@@ -252,6 +295,9 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
                 "allocation_family":authorization["profile"]["allocation_family"],
                 "os_release_sha256":hashlib.sha256(Path("/etc/os-release").read_bytes()).hexdigest(),
                 "lock_sha256":guard.sha_file(Path(lock_path))}
+    if "determinism" in authorization["profile"]:
+        observed["determinism"] = authorization["profile"]["determinism"]
+    _verify_deterministic_context(torch, observed)
     safety.validate_profile(observed)
     if observed != authorization["profile"]:
         raise ValueError("worker profile differs from approved observation")
@@ -281,13 +327,16 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
     prior_probe = previous["probe"] if previous else None
     trainer, probe, order, seen = builder.build(manifest_path, manifest_sha256, model_dir,
         lock_path, root / (phase + "-trainer"), 4, previous_probe=prior_probe,
-        stop_after=2 if phase == "split_first" else None, resource_check=resource_check)
+        stop_after=2 if phase == "split_first" else None, resource_check=resource_check,
+        **({"deterministic":True} if "determinism" in observed else {}))
+    _verify_deterministic_context(torch, observed)
     diagnostics = install_diagnostics(trainer, phase, seen, torch, resource_check) if diagnostic else None
     torch.cuda.reset_peak_memory_stats()
     torch.cuda.synchronize()
     start = time.monotonic()
     _set_stage("training")
     trainer.train(resume_from_checkpoint=str(checkpoint) if phase == "resume" else None)
+    _verify_deterministic_context(torch, observed)
     torch.cuda.synchronize()
     seconds = time.monotonic() - start
     if seconds <= 0:
@@ -332,6 +381,7 @@ def _run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path
         with torch.inference_mode():
             logits = trainer.model(input_ids=torch.tensor([[1,1082,1616]], device="cuda")).logits
         result["logits_sha256"] = _digest(logits, torch)
+    _verify_deterministic_context(torch, observed)
     _set_stage("final_receipt")
     if diagnostic:
         checkpoint_hash = previous.get("checkpoint_manifest_sha256") if previous else result.get("checkpoint_manifest_sha256")
@@ -377,7 +427,8 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
         raise ValueError("bundle not bound to manifest")
     repo_root = Path(__file__).resolve().parents[3]
     safety.verify_bundle(repo_root, bundle_path, bundle_sha256)
-    safety.check_authorization(authorization_path, authorization_sha256, identity["run"], phase)
+    authorization = safety.check_authorization(authorization_path, authorization_sha256, identity["run"], phase)
+    safety.check_checkpoint_profile(identity, authorization["profile"])
     safety.check_lease(lease_path, lease_sha256, identity["run"], manifest_sha256,
                        root, model_dir, phase_seconds, predicted_bytes)
     lease = safety._read_json(lease_path, lease_sha256)
@@ -401,6 +452,8 @@ def run_phase(phase, root, manifest_path, manifest_sha256, model_dir, lock_path,
     env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1",
                 "HF_HOME":lease["roots"]["cache"], "PIP_CACHE_DIR":lease["roots"]["cache"],
                 "XDG_CACHE_HOME":lease["roots"]["cache"], "TORCH_HOME":lease["roots"]["cache"]})
+    if "determinism" in authorization["profile"]:
+        env["CUBLAS_WORKSPACE_CONFIG"] = safety.CUBLAS_WORKSPACE
     worker = Path(__file__).resolve().with_name("worker.py")
     _watch([sys.executable, str(worker)], json.dumps(config).encode(), phase_seconds - 5, env)
     result = json.loads((root / (phase + ".result.json")).read_text(encoding="utf-8"))

@@ -35,3 +35,5 @@ jobs:
         run: .egt03-cpu-env/bin/python -B experiments/egitim/egt05_runtime/cpu_stream_repro.py
       - name: Fresh-process CPU checkpoint diagnosis
         run: .egt03-cpu-env/bin/python -B experiments/egitim/egt05_runtime/cpu_process_diagnosis.py
+      - name: Deterministic profile CPU context and fresh checkpoint identity
+        run: CUBLAS_WORKSPACE_CONFIG=:4096:8 EGT07_CPU_DETERMINISTIC_TEST=1 .egt03-cpu-env/bin/python -B experiments/egitim/egt05_runtime/cpu_process_diagnosis.py

@@ -147,9 +147,21 @@ PROFILE_KEYS = {"gpu_name", "gpu_total_bytes", "compute_capability", "driver_ver
                 "torch_version", "cuda_version", "python_version", "runtime_label",
                 "os_release_sha256", "lock_sha256"}
 
+DETERMINISTIC_CUDA = "cuda-deterministic-math-v1"
+CUBLAS_WORKSPACE = ":4096:8"
+
 def validate_profile(profile):
-    if not isinstance(profile, dict) or set(profile) != PROFILE_KEYS:
+    if not isinstance(profile, dict) or set(profile) not in (PROFILE_KEYS, PROFILE_KEYS | {"determinism"}):
         raise ValueError("hardware profile schema")
+    if "determinism" in profile and profile["determinism"] != DETERMINISTIC_CUDA:
+        raise ValueError("unknown deterministic profile")
+    if "determinism" in profile and (
+        profile["gpu_name"] not in ("A100-SXM4-40GB", "NVIDIA A100-SXM4-40GB") or
+        profile["allocation_family"] != "A100" or profile["gpu_total_bytes"] != 42405855232 or
+        profile["compute_capability"] != [8, 0] or profile["driver_version"] != "580.82.07" or
+        profile["torch_version"] != "2.8.0+cu128" or profile["cuda_version"] != "12.8" or
+        profile["python_version"] != "3.12.16" or profile["runtime_label"] != "2026.07"):
+        raise ValueError("deterministic CUDA physical profile")
     if type(profile["gpu_total_bytes"]) is not int or profile["gpu_total_bytes"] <= 0:
         raise ValueError("GPU memory")
     if profile["allocation_family"] not in ("A100", "G4"):
@@ -172,6 +184,17 @@ def validate_profile(profile):
 def profile_digest(profile):
     validate_profile(profile)
     return hashlib.sha256(json.dumps(profile, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+def check_checkpoint_profile(identity, profile):
+    validate_profile(profile)
+    expected = profile_digest(profile) if "determinism" in profile else None
+    if not isinstance(identity, dict) or (identity.get("profile") != expected) or (expected is None and "profile" in identity):
+        raise ValueError("checkpoint profile identity")
+
+def require_default_profile(profile):
+    validate_profile(profile)
+    if "determinism" in profile:
+        raise ValueError("deterministic profile unsupported by this runtime")
 
 def check_authorization(path, digest, run_id, phase, now_ns=None):
     value = _read_json(path, digest)

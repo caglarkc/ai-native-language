@@ -34,6 +34,24 @@ class Tests(unittest.TestCase):
             gate.approved_capsule.assert_called_once()
             safety.check_lease.assert_called_once()
             shared.existing_module.return_value.installed.assert_called_once()
+            import importlib.util
+            source=Path(child.__file__).resolve().parent.parent/"egt05_runtime"/"runtime_safety.py"
+            spec=importlib.util.spec_from_file_location("egt08_test_safety",source)
+            real_safety=importlib.util.module_from_spec(spec); spec.loader.exec_module(real_safety)
+            alt={"gpu_name":"NVIDIA A100-SXM4-40GB","gpu_total_bytes":42405855232,
+                 "compute_capability":[8,0],"driver_version":"580.82.07","allocation_family":"A100",
+                 "torch_version":"2.8.0+cu128","cuda_version":"12.8","python_version":"3.12.16",
+                 "runtime_label":"2026.07","os_release_sha256":"a"*64,"lock_sha256":"b"*64,
+                 "determinism":real_safety.DETERMINISTIC_CUDA}
+            safety.check_authorization.return_value={"profile":alt}
+            safety.require_default_profile.side_effect=real_safety.require_default_profile
+            safety.check_lease.reset_mock()
+            with patch.object(worker_envelope,"validate",return_value=config):
+                with self.assertRaisesRegex(ValueError,"unsupported"):
+                    child.prepare(request,hashlib.sha256(request.read_bytes()).hexdigest(),
+                                  worker_envelope,safety,gate,shared,bundle)
+            safety.check_lease.assert_not_called()
+            safety.require_default_profile.side_effect=None
             safety.check_lease.side_effect=ValueError("expired")
             with patch.object(worker_envelope,"validate",return_value=config):
                 with self.assertRaises(ValueError):

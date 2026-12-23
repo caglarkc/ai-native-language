@@ -73,6 +73,7 @@ def prepare(request_path, request_sha, envelope, safety, checkpoint_gate, shared
         raise ValueError("shared bundle identity")
     auth=safety.check_authorization(files["authorization"]["path"],files["authorization"]["sha256"],
                                     config["run_id"],request["phase"])
+    safety.require_default_profile(auth["profile"])
     safety.check_lease(files["lease"]["path"],files["lease"]["sha256"],config["run_id"],
         files["manifest"]["sha256"],paths["runtime_root"],paths["model_root"],
         config["phase_seconds"],config["predicted_bytes"])

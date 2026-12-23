@@ -25,6 +25,7 @@ def verify(*, safety, guard, preflight, snapshot, model_files, repo_root, bundle
     for name in ("dataset","tokenizer","environment","code"):
         if archived["inputs"][name]["sha256"] != checkpoint_identity.get(name):
             raise ValueError("archived input identity")
+    safety.require_default_profile(profile)
     profile_sha=safety.profile_digest(profile)
     safety.verify_bundle(repo_root,bundle_path,bundle_sha)
     model_files.verify(model_root,REVISION)

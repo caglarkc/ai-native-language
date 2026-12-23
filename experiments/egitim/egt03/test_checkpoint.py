@@ -22,6 +22,18 @@ class CheckpointTests(unittest.TestCase):
         with self.assertRaises(ValueError): c.publish(self.src, dest, self.ident)
         c.verify(dest, self.ident)
 
+    def test_optional_profile_binds_checkpoint_and_rejects_cross_profile(self):
+        alternate = {**self.ident, "profile":"b"*64}
+        dest = self.root / "cp-profile"
+        c.publish(self.src, dest, alternate)
+        c.verify(dest, alternate)
+        for identity in (self.ident, {**alternate, "profile":"c"*64}, {**alternate, "profile":"bad"}):
+            with self.subTest(identity=identity), self.assertRaises(ValueError):
+                c.verify(dest, identity)
+        old = self.root / "cp-legacy"
+        c.publish(self.src, old, self.ident)
+        with self.assertRaises(ValueError): c.verify(old, alternate)
+
     def test_corrupt_missing_extra_identity(self):
         dest = self.root / "checkpoint-1"
         c.publish(self.src, dest, self.ident)
