@@ -57,7 +57,9 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
         raise ValueError("supervisor request mismatch")
     # Both callbacks must authenticate independent operator-approved manifests.
     verify_bundles(); verify_capsule()
-    safety.check_authorization(authorization_path,authorization_sha,run_id,phase)
+    auth=safety.check_authorization(authorization_path,authorization_sha,run_id,phase)
+    if safety.profile_digest(auth["profile"])!=config["identity"]["profile"]:
+        raise ValueError("profile authorization binding")
     safety.check_lease(lease_path,lease_sha,run_id,manifest_sha,root,model_dir,phase_seconds,predicted_bytes)
     claim=root / (run_id + "." + phase + ".supervisor-claim")
     with claim.open("x", encoding="utf-8") as f:
@@ -69,6 +71,7 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
     allowed=("PATH","HOME","VIRTUAL_ENV","LD_LIBRARY_PATH","CUDA_VISIBLE_DEVICES","LANG")
     env={k:os.environ[k] for k in allowed if k in os.environ}
     env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"})
+    if "determinism" in auth["profile"]: env["CUBLAS_WORKSPACE_CONFIG"]=safety.CUBLAS_WORKSPACE
     # Pass an owned, pinned file rather than blocking on an unread child stdin.
     proc=subprocess.Popen([os.sys.executable,str(worker),str(request_file),request_sha],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT,start_new_session=True,env=env,cwd=config["paths"]["repo_root"])
@@ -86,8 +89,12 @@ def launch(*, phase, run_id, root, model_dir, lease_path, lease_sha, manifest_sh
         if proc.wait(timeout=max(0.01,deadline-time.monotonic())) != 0:
             raise RuntimeError("worker failed; no automatic retry")
         result=json.loads(bytes(data))
-        if not isinstance(result,dict) or set(result) != {"run_id","status","checkpoint"} or result["run_id"]!=run_id or result["status"] not in ("complete","environmental_interruption"):
+        expected={"run_id","status","checkpoint"}
+        if "determinism" in auth["profile"]: expected|={"profile_sha256","fit_gate_sha256","authorization_sha256"}
+        if not isinstance(result,dict) or set(result) != expected or result["run_id"]!=run_id or result["status"] not in ("complete","environmental_interruption"):
             raise ValueError("invalid worker receipt")
+        if "determinism" in auth["profile"] and (result["profile_sha256"]!=config["identity"]["profile"] or result["fit_gate_sha256"]!=config["gates"]["egt17"] or result["authorization_sha256"]!=authorization_sha):
+            raise ValueError("worker profile or fit receipt binding")
         # Trusted verifier checks same-run/dataset full checkpoint, status and cursor.
         verify_receipt(result,request)
         outcome="complete"

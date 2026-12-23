@@ -67,9 +67,17 @@ def validate(request, root):
         raise ValueError("resource bounds")
     return config
 
-def receipt_to_single_run(receipt, run_id, verify_checkpoint, interruption_type):
-    if not isinstance(receipt,dict) or set(receipt)!={"run_id","status","checkpoint"} or receipt["run_id"]!=run_id or receipt["status"] not in ("complete","environmental_interruption"):
+def receipt_to_single_run(receipt, run_id, verify_checkpoint, interruption_type, profile_sha=None, fit_sha=None, authorization_sha=None):
+    expected={"run_id","status","checkpoint"}
+    pins=(profile_sha,fit_sha,authorization_sha)
+    if any(value is not None for value in pins):
+        if any(not isinstance(value,str) or not HEX.fullmatch(value) for value in pins):
+            raise ValueError("incomplete terminal binding")
+        expected|={"profile_sha256","fit_gate_sha256","authorization_sha256"}
+    if not isinstance(receipt,dict) or set(receipt)!=expected or receipt["run_id"]!=run_id or receipt["status"] not in ("complete","environmental_interruption"):
         raise ValueError("invalid terminal receipt")
+    if profile_sha is not None and (receipt.get("profile_sha256")!=profile_sha or receipt.get("fit_gate_sha256")!=fit_sha or receipt.get("authorization_sha256")!=authorization_sha):
+        raise ValueError("terminal profile or fit binding")
     item=verify_checkpoint(receipt["checkpoint"])
     if receipt["status"]=="complete":
         if item.get("step")!=32: raise ValueError("incomplete checkpoint")

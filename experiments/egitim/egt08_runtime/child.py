@@ -11,7 +11,7 @@ from pathlib import Path
 
 PRODUCTION_FILES = frozenset((
  "single_run.py","checkpoint_gate.py","integration.py","production_bundle.py",
- "production_worker.py","supervisor.py","worker_envelope.py","child.py","manager_runtime.py"))
+ "production_worker.py","supervisor.py","worker_envelope.py","child.py","manager_runtime.py","fit_gate.py"))
 
 def _sha(path):
     p=Path(path)
@@ -73,7 +73,20 @@ def prepare(request_path, request_sha, envelope, safety, checkpoint_gate, shared
         raise ValueError("shared bundle identity")
     auth=safety.check_authorization(files["authorization"]["path"],files["authorization"]["sha256"],
                                     config["run_id"],request["phase"])
-    safety.require_default_profile(auth["profile"])
+    if safety.profile_digest(auth["profile"])!=config["identity"]["profile"]:
+        raise ValueError("profile authorization binding")
+    if "determinism" in auth["profile"]:
+        fit=_load(Path(__file__).with_name("fit_gate.py"),"egt08_child_fit_gate")
+        lease=safety._read_json(files["lease"]["path"],files["lease"]["sha256"])
+        fit.verify(manifest,config["gates"],config["identity"],auth["profile"],lease,repo,safety)
+    if request["resume"] is not None:
+        cp=Path(request["resume"])
+        item={"run_id":config["run_id"],"step":16,
+              "manifest_sha256":_sha(cp/"manifest.json"),"rng_sha256":_sha(cp/"rng_state.pth"),
+              "sampler_sha256":_sha(cp/"sampler.json")}
+        checkpoint_gate.verify_full_checkpoint(cp,item,config["identity"],
+            shared_guard.existing_module("egt08_early_checkpoint","checkpoint.py").verify,
+            profile_bound="determinism" in auth["profile"])
     safety.check_lease(files["lease"]["path"],files["lease"]["sha256"],config["run_id"],
         files["manifest"]["sha256"],paths["runtime_root"],paths["model_root"],
         config["phase_seconds"],config["predicted_bytes"])
@@ -96,7 +109,7 @@ def observed_profile(torch, lock, auth):
             "os_release_sha256":hashlib.sha256(Path("/etc/os-release").read_bytes()).hexdigest(),
             "lock_sha256":_sha(lock)}
 
-def execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridge,harness,builder,fixtures,torch,callback_type):
+def execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridge,harness,builder,fixtures,torch,callback_type,preflight=None):
     paths=config["paths"]; files=config["files"]; identity=config["identity"]; run_id=config["run_id"]
     if identity["dataset"]!="40f83c2f9dfb647e0cb3da2e2702bd4abfaf52108af18b36e6793e7a69abdc42":
         raise ValueError("EGT-01 dataset identity")
@@ -109,6 +122,11 @@ def execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridg
     scratch=output_base/("start" if request["phase"]=="start" else "resume")
     if scratch.exists() or scratch.is_symlink(): raise ValueError("phase scratch already exists")
     profile=observed_profile(torch,files["lock"]["path"],auth)
+    deterministic="determinism" in auth["profile"]
+    if deterministic:
+        if preflight is None: raise ValueError("deterministic context unavailable")
+        preflight._verify_deterministic_context(torch,auth["profile"])
+        profile["determinism"]=auth["profile"]["determinism"]
     if profile!=auth["profile"] or safety.profile_digest(profile)!=identity["profile"]:
         raise ValueError("observed profile mismatch")
     if Path(sys.prefix).resolve()!=Path(safety._read_json(files["lease"]["path"],files["lease"]["sha256"])["roots"]["environment"]):
@@ -123,6 +141,7 @@ def execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridg
     checkpoint_root=Path(paths["checkpoint_root"])
     class LocalGuard:
         def check_live_resources(self):
+            if deterministic: preflight._verify_deterministic_context(torch,profile)
             return safety.check_lease(files["lease"]["path"],files["lease"]["sha256"],run_id,
                 files["manifest"]["sha256"],paths["runtime_root"],paths["model_root"],1,config["predicted_bytes"])
         def verify_before_worker(self, actual_run, actual_identity, gates, model_dir, output_dir):
@@ -139,7 +158,7 @@ def execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridg
             if actual_run!=run_id or actual_identity!=identity or expected!=order: raise ValueError("resume identity")
             item=self._item(path,16)
             checkpoint_gate.verify_full_checkpoint(path,item,identity,
-                shared_guard.existing_module("egt03_verify_resume","checkpoint.py").verify)
+                shared_guard.existing_module("egt03_verify_resume","checkpoint.py").verify,profile_bound=deterministic)
             sample=json.loads((Path(path)/"sampler.json").read_text())
             if sample["order"]!=order: raise ValueError("sampler order")
             return {"step":16,"order_prefix":order[:64]}
@@ -148,14 +167,20 @@ def execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridg
             if actual_run!=run_id or actual_identity!=identity or expected!=order: raise ValueError("final identity")
             item=self._item(path,32)
             checkpoint_gate.verify_full_checkpoint(path,item,identity,
-                shared_guard.existing_module("egt03_verify_final","checkpoint.py").verify)
+                shared_guard.existing_module("egt03_verify_final","checkpoint.py").verify,profile_bound=deterministic)
             if json.loads((Path(path)/"sampler.json").read_text())["order"]!=order: raise ValueError("final sampler")
     guard=LocalGuard()
     result=worker.run(guard=guard,builder=builder,bridge=bridge,callback_type=callback_type,
         sequential_sampler=torch.utils.data.SequentialSampler,tokenizer=tokenizer,train_rows=train,dev_rows=dev,
         model_directory=paths["model_root"],output_dir=scratch,checkpoint_root=checkpoint_root,
-        identity=identity,gates=config["gates"],run_id=run_id,resume=request["resume"])
-    return {"run_id":run_id,"status":result["status"],"checkpoint":result["final_checkpoint"]}
+        identity=identity,gates=config["gates"],run_id=run_id,resume=request["resume"],
+        **({"deterministic":True} if deterministic else {}))
+    receipt={"run_id":run_id,"status":result["status"],"checkpoint":result["final_checkpoint"]}
+    if deterministic:
+        preflight._verify_deterministic_context(torch,profile)
+        receipt.update(profile_sha256=identity["profile"],fit_gate_sha256=config["gates"]["egt17"],
+                       authorization_sha256=files["authorization"]["sha256"])
+    return receipt
 
 def main():
     if len(sys.argv)!=3: raise ValueError("pinned request arguments")
@@ -173,7 +198,7 @@ def main():
     for key in ("production_bundle","shared_bundle"):
         if _sha(files[key]["path"])!=files[key]["sha256"]: raise ValueError("source manifest fingerprint")
     prefix="experiments/egitim/egt08_runtime/"
-    required=[prefix+n for n in PRODUCTION_FILES]
+    required=[prefix+n for n in PRODUCTION_FILES]+["experiments/egitim/egt04_05/sft.py"]
     _source_check(repo,files["production_bundle"]["path"],required)
     envelope=_load(Path(__file__).with_name("worker_envelope.py"),"egt08_envelope")
     config=envelope.validate(request,request_path.parent)
@@ -192,16 +217,21 @@ def main():
         os.environ[key]=lease["roots"]["cache"]
     os.environ["HF_HUB_OFFLINE"]="1"
     os.environ["TRANSFORMERS_OFFLINE"]="1"
+    if "determinism" in auth["profile"] and os.environ.get("CUBLAS_WORKSPACE_CONFIG")!=safety.CUBLAS_WORKSPACE:
+        raise ValueError("deterministic startup environment")
+    preflight=_load(repo/"experiments/egitim/egt05_runtime/preflight.py","egt08_preflight")
     sys.path.insert(0,str(repo/"experiments/egitim/egt04_05"))
     sys.path.insert(0,str(repo/"experiments/egitim"))
-    from transformers import TrainerCallback
     import torch
+    from transformers import TrainerCallback
     import harness, sft, fixtures
     worker=_load(Path(__file__).with_name("production_worker.py"),"egt08_worker")
     bridge=_load(repo/"experiments/egitim/egt05_runtime/checkpoint_bridge.py","egt08_bridge")
     log=Path(config["paths"]["runtime_root"])/(config["run_id"]+"."+request["phase"]+".worker.log")
-    with log.open("x") as stream, contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
-        receipt=execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridge,harness,sft,fixtures,torch,TrainerCallback)
+    with preflight._deterministic_context(torch,auth["profile"],safety.CUBLAS_WORKSPACE):
+        preflight._verify_deterministic_context(torch,auth["profile"])
+        with log.open("x") as stream, contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+            receipt=execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridge,harness,sft,fixtures,torch,TrainerCallback,preflight)
     print(json.dumps(receipt,sort_keys=True,separators=(",",":")))
 
 if __name__=="__main__": main()
