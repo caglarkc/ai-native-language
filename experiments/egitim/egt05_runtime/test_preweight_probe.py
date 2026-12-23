@@ -3,6 +3,8 @@ import contextlib
 import hashlib
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -20,6 +22,13 @@ class Tensor:
     def item(self): return True
 
 class Tests(unittest.TestCase):
+    def test_isolated_cli_reaches_admission(self):
+        result=subprocess.run([sys.executable,"-I","-B",str(Path(op.__file__).resolve()),"preweight",
+                               "--authorization","/does-not-exist","--authorization-sha","invalid",
+                               "--output","/does-not-exist/proof"],capture_output=True,text=True,timeout=10)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn("preweight stopped",result.stderr)
+        self.assertNotIn("ModuleNotFoundError",result.stderr)
     def test_cli_weight_free_and_nonempty_model_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp).resolve(); model=root/'model'; model.mkdir(); env=root/'env'; env.mkdir()
@@ -35,7 +44,7 @@ class Tests(unittest.TestCase):
             torch=SimpleNamespace(cuda=cuda,__version__=snapshot['torch_version'],version=SimpleNamespace(cuda='12.8'),ones=lambda *a,**k:Tensor(),bfloat16='bf16',isfinite=lambda x:x,nn=SimpleNamespace(functional=SimpleNamespace(scaled_dot_product_attention=lambda *a:Tensor())))
             old=os.getcwd(); os.chdir(root)
             try:
-                with patch.object(op.safety,'verify_bundle'), patch.object(op.safety,'check_lease'), patch.object(op.safety,'current_boot_digest',return_value=h), patch.object(op.time,'clock_gettime_ns',return_value=boot,create=True), patch.object(op.time,'CLOCK_BOOTTIME',1,create=True), patch.object(guard,'existing_module',return_value=SimpleNamespace(installed=Mock())), patch.object(preflight,'_deterministic_context',return_value=contextlib.nullcontext()), patch.object(preflight,'_verify_deterministic_context'), patch.dict('sys.modules',{'torch':torch}), patch('sys.prefix',str(env)), patch('platform.python_version',return_value='3.12.16'), patch('subprocess.run',return_value=SimpleNamespace(stdout='NVIDIA A100-SXM4-80GB, 81920, 580.82.07, 8.0\n')), patch.dict(os.environ,{'CUBLAS_WORKSPACE_CONFIG':':4096:8'}):
+                with patch.object(op.safety,'_sha',side_effect=lambda p: h if str(p).endswith('/etc/os-release') else digest(Path(p))), patch.object(op.safety,'verify_bundle'), patch.object(op.safety,'check_lease'), patch.object(op.safety,'current_boot_digest',return_value=h), patch.object(op.time,'clock_gettime_ns',return_value=boot,create=True), patch.object(op.time,'CLOCK_BOOTTIME',1,create=True), patch.object(guard,'existing_module',return_value=SimpleNamespace(installed=Mock())), patch.object(preflight,'_deterministic_context',return_value=contextlib.nullcontext()), patch.object(preflight,'_verify_deterministic_context'), patch.dict('sys.modules',{'torch':torch}), patch('sys.prefix',str(env)), patch('platform.python_version',return_value='3.12.16'), patch('subprocess.run',return_value=SimpleNamespace(stdout='NVIDIA A100-SXM4-80GB, 81920, 580.82.07, 8.0\n')), patch.dict(os.environ,{'CUBLAS_WORKSPACE_CONFIG':':4096:8'}):
                     self.assertEqual(op.preweight(str(ap),digest(ap),str(out)),digest(out))
                     self.assertEqual(json.loads(out.read_text())['snapshot'],snapshot)
                     (model/'unexpected').write_text('x')

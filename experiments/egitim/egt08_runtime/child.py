@@ -100,7 +100,7 @@ def observed_profile(torch, lock, auth):
                         check=True,capture_output=True,text=True,timeout=10)
     drivers=[x.strip() for x in smi.stdout.splitlines() if x.strip()]
     if len(drivers)!=1: raise ValueError("GPU driver identity")
-    return {"gpu_name":torch.cuda.get_device_name(0),
+    result = {"gpu_name":torch.cuda.get_device_name(0),
             "gpu_total_bytes":torch.cuda.get_device_properties(0).total_memory,
             "compute_capability":list(torch.cuda.get_device_capability(0)),
             "driver_version":drivers[0],"torch_version":torch.__version__,"cuda_version":torch.version.cuda,
@@ -108,6 +108,10 @@ def observed_profile(torch, lock, auth):
             "allocation_family":auth["profile"]["allocation_family"],
             "os_release_sha256":hashlib.sha256(Path("/etc/os-release").read_bytes()).hexdigest(),
             "lock_sha256":_sha(lock)}
+    if "candidate" in auth["profile"]:
+        safety=_load(Path(__file__).resolve().parents[1]/"egt05_runtime"/"runtime_safety.py", "egt08_candidate_safety")
+        result["candidate"]=safety.observe_candidate(torch,auth["profile"]["candidate"])
+    return result
 
 def execute(request,config,auth,safety,shared_guard,checkpoint_gate,worker,bridge,harness,builder,fixtures,torch,callback_type,preflight=None):
     paths=config["paths"]; files=config["files"]; identity=config["identity"]; run_id=config["run_id"]

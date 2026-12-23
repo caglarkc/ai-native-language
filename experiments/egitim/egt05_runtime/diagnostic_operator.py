@@ -5,7 +5,10 @@ import json
 import os
 import time
 import tempfile
+import sys
 from pathlib import Path
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runtime_safety as safety
 
 FINAL_KEYS=("adapter_sha256","optimizer_sha256","scheduler_sha256","cpu_rng_sha256","cuda_rng_sha256","logits_sha256")
@@ -103,7 +106,7 @@ def _validate_plan_shape(plan):
     """Validate the candidate plan schema without executing a phase."""
     keys={"schema","operator_sha256","bundle_path","bundle_sha256","primary","secondary",
           "model_dir","lock_path","profile","allocation","phase_seconds","predicted_bytes","new_spend"}
-    if not isinstance(plan,dict) or set(plan)!=keys or type(plan["schema"]) is not int or plan["schema"]!=1 or plan["new_spend"] is not False:
+    if not isinstance(plan,dict) or set(plan) not in (keys, keys | {"preweight"}) or type(plan["schema"]) is not int or plan["schema"]!=1 or plan["new_spend"] is not False:
         raise ValueError("plan schema")
     if not _hashes([plan["operator_sha256"],plan["bundle_sha256"]]):
         raise ValueError("plan hashes")
@@ -123,7 +126,9 @@ def _validate_plan_shape(plan):
     if allocation["deadline_wall_ns"]>allocation["wall_start_ns"]+1800*10**9:
         raise ValueError("allocation limit")
     safety.validate_profile(plan["profile"])
-    if plan["profile"]["gpu_name"] not in ("A100-SXM4-40GB", "NVIDIA A100-SXM4-40GB") or plan["profile"]["allocation_family"]!="A100":
+    if ("candidate" in plan["profile"]) != ("preweight" in plan):
+        raise ValueError("candidate proof schema")
+    if "candidate" not in plan["profile"] and (plan["profile"]["gpu_name"] not in ("A100-SXM4-40GB", "NVIDIA A100-SXM4-40GB") or plan["profile"]["allocation_family"]!="A100"):
         raise ValueError("profile")
     slotkeys={"root","manifest_path","manifest_sha256","lease_path","lease_sha256","identity"}
     for name in ("primary","secondary"):
@@ -245,6 +250,8 @@ class _LiveBackend:
             raise ValueError("authorization expiry")
         auth={"schema":1,"run_id":slot["identity"]["run"],"phase":phase,
               "issued_ns":now,"expires_ns":expires,"profile":p["profile"]}
+        if "candidate" in p["profile"]:
+            auth["preweight_plan"] = self.preweight_plan
         _exclusive(auth_path,auth)
         auth_sha=safety._sha(auth_path)
         safety.check_authorization(auth_path,auth_sha,slot["identity"]["run"],phase)
@@ -310,7 +317,13 @@ class _Ledger:
 def run_plan(plan_path, approved_plan_sha):
     plan=safety._read_json(plan_path,approved_plan_sha)
     _validate_plan_shape(plan)
+    reference = {"path":str(plan_path), "sha256":approved_plan_sha}
+    if "candidate" in plan["profile"]:
+        slot=plan["primary"]
+        safety.verify_preweight_plan(reference,plan["profile"],slot["lease_sha256"],plan["model_dir"],
+                                     plan["bundle_sha256"],slot["identity"]["run"],slot["manifest_sha256"])
     backend=_LiveBackend(plan)
+    backend.preweight_plan=reference
     root=backend.roots[0]
     _exclusive(root/"diagnostic-operator-claim.json",{"schema":1,"plan_sha256":approved_plan_sha})
     result=matrix(backend,plan["profile"],{"bundle_sha256":plan["bundle_sha256"]},
@@ -387,21 +400,7 @@ def preweight(authorization_path, authorization_sha, output):
     expected = auth["snapshot"]
     with preflight._deterministic_context(torch, {"determinism": safety.DETERMINISTIC_CUDA}):
         preflight._verify_deterministic_context(torch, {"determinism": safety.DETERMINISTIC_CUDA})
-        if not torch.cuda.is_available() or torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported(including_emulation=False):
-            raise ValueError("probe CUDA device")
-        smi = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version,compute_cap", "--format=csv,noheader,nounits"],
-                             check=True, capture_output=True, text=True, timeout=10).stdout.splitlines()
-        if len(smi) != 1: raise ValueError("probe smi count")
-        fields = [x.strip() for x in smi[0].split(",")]
-        if len(fields) != 4 or fields[0] != expected["gpu_name"] or fields[1] != str(expected["smi_total_mib"]) or fields[2] != expected["driver_version"] or fields[3] != ".".join(map(str, expected["compute_capability"])):
-            raise ValueError("probe smi identity")
-        actual = {**expected, "gpu_name": torch.cuda.get_device_name(0),
-                  "gpu_total_bytes": torch.cuda.get_device_properties(0).total_memory,
-                  "compute_capability": list(torch.cuda.get_device_capability(0)),
-                  "torch_version": torch.__version__, "cuda_version": torch.version.cuda,
-                  "python_version": platform.python_version(), "native_bf16": True,
-                  "torch_arch_list": torch.cuda.get_arch_list()}
-        if actual != expected: raise ValueError("probe observation mismatch")
+        actual = safety.observe_candidate(torch, expected)
         x = torch.ones((1, 1, 8, 8), device="cuda", dtype=torch.bfloat16)
         y = x @ x
         z = torch.nn.functional.scaled_dot_product_attention(x, x, x)
@@ -415,7 +414,8 @@ def preweight(authorization_path, authorization_sha, output):
     if (model.is_symlink() or (final_stat.st_dev, final_stat.st_ino) != (model_stat.st_dev, model_stat.st_ino) or
         any(model.iterdir())): raise ValueError("model root changed")
     proof = {"schema": 1, "authorization_sha256": authorization_sha, "bundle_sha256": auth["bundle_sha256"],
-             "model_root": str(model), "snapshot": actual, "allocation": a, "wall_ns": wall, "boot_ns": boot}
+             "model_root": str(model), "snapshot": actual, "allocation": a, "wall_ns": wall, "boot_ns": boot,
+             "os_release_sha256": safety._sha(Path("/etc/os-release").resolve()), "lock_sha256": auth["lock_sha256"]}
     fd, temp = tempfile.mkstemp(prefix=".preweight-", dir=runtime)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
