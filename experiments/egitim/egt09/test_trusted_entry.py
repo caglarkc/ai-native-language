@@ -178,7 +178,7 @@ class Tests(unittest.TestCase):
                  patch('builtins.__import__',side_effect=fake_import), \
                  patch.dict(os.environ,{'CUBLAS_WORKSPACE_CONFIG':':4096:8','HF_HUB_OFFLINE':'1','TRANSFORMERS_OFFLINE':'1'},clear=True),patch.dict(sys.modules,{}):
                 sys.modules.pop('paired',None);sys.modules.pop('generator',None);sys.modules.pop('file_handoff',None)
-                with entry.open_check_batch(f['request'],**self.kwargs(f)) as batch:
+                with entry._open_check_batch_child(f['request'],**self.kwargs(f)) as batch:
                     batch.initial('0'); ex=batch._exchange; fh=batch._fh
                     for arm,status in (('baseline','FAIL'),('sft','PASS')):
                         req=batch._stage._request(ex,'0',arm,0)
